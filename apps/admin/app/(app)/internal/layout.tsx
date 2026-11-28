@@ -3,6 +3,8 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { Banknote, Building2, LayoutDashboard, ShieldCheck } from "lucide-react";
 
+import { translateInternal } from "@/lib/internal-translations";
+import { localeFromRequestHeaders } from "@/lib/locale-request";
 import { PATHNAME_HEADER } from "@/lib/locale-request";
 import { requireSuperAdminEnrollmentSession, requireSuperAdminSession, SuperAdminAccessError } from "@/lib/superadmin";
 
@@ -27,10 +29,13 @@ export default async function InternalLayout({ children }: { children: React.Rea
     }
   }
 
+  const { locale } = localeFromRequestHeaders(requestHeaders);
+  const t = (key: string) => translateInternal(locale, key);
+
   const navigation = [
-    { href: "/internal", label: "Overview", icon: LayoutDashboard, active: pathname === "/internal" },
-    { href: "/internal/clients", label: "Clients", icon: Building2, active: pathname.startsWith("/internal/clients") },
-    { href: "/internal/commercial", label: "Billing", icon: Banknote, active: pathname.startsWith("/internal/commercial") },
+    { href: "/internal", label: t("navigation.overview"), icon: LayoutDashboard, active: pathname === "/internal" },
+    { href: "/internal/clients", label: t("navigation.clients"), icon: Building2, active: pathname.startsWith("/internal/clients") },
+    { href: "/internal/commercial", label: t("navigation.billing"), icon: Banknote, active: pathname.startsWith("/internal/commercial") },
   ];
 
   return (
@@ -43,10 +48,10 @@ export default async function InternalLayout({ children }: { children: React.Rea
             </span>
             <span>
               <span className="block text-sm font-semibold leading-tight">Kyra</span>
-              <span className="block text-xs text-muted-foreground">Super Admin</span>
+              <span className="block text-xs text-muted-foreground">{t("navigation.superAdmin")}</span>
             </span>
           </Link>
-          <nav className="flex items-center gap-1 rounded-full border border-border bg-muted/40 p-1 text-sm" aria-label="Internal navigation">
+          <nav className="flex items-center gap-1 rounded-full border border-border bg-muted/40 p-1 text-sm" aria-label={t("navigation.ariaLabel")}>
             {navigation.map((item) => (
               <Link
                 aria-current={item.active ? "page" : undefined}

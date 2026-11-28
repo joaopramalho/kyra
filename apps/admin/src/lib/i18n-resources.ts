@@ -1,5 +1,7 @@
 import frLmc from "../../public/locales/fr/lmc.json";
 import enLmc from "../../public/locales/en/lmc.json";
+import enInternal from "../../public/locales/en/internal.json";
+import frInternal from "../../public/locales/fr/internal.json";
 import type { SupportedLocale } from "./locale";
 
 import enAdmin from "../../public/locales/en/admin.json";
@@ -52,6 +54,7 @@ export const localeResources: Record<SupportedLocale, Record<string, Record<stri
     dashboard: enDashboard,
     demos: enDemos,
     inbox: enInbox,
+    internal: enInternal,
     knowledge: enKnowledge,
     messages: enMessages,
     nav: enNav,
@@ -71,6 +74,7 @@ export const localeResources: Record<SupportedLocale, Record<string, Record<stri
     dashboard: frDashboard,
     demos: frDemos,
     inbox: frInbox,
+    internal: frInternal,
     knowledge: frKnowledge,
     messages: frMessages,
     nav: frNav,

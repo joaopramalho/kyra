@@ -24,4 +24,6 @@ it("loads detail-route namespaces alongside shared navigation", () => {
 it("loads email workspace translations for the lead list and email settings", () => {
   expect(routeNamespaces("/en/leads")).toContain("lmc");
   expect(routeNamespaces("/fr/settings/email")).toContain("lmc");
+  expect(routeNamespaces("/internal")).toContain("internal");
+  expect(routeNamespaces("/internal/clients/tenant-id")).toContain("internal");
 });

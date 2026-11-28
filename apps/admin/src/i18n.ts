@@ -102,12 +102,32 @@ export async function loadRouteNamespaces(
   const settled = await Promise.allSettled(missing.map(async (namespace) => {
     const fetchBundle = async (language: string): Promise<Record<string, unknown>> => {
       const url = versionedAssetUrl(`/locales/${language}/${namespace}.json`);
-      // A retry must not replay a response the browser cached as immutable.
-      const response = options.revalidate ? await fetch(url, { cache: "reload" }) : await fetch(url);
-      if (!response.ok) throw new Error(`Unable to load the ${language}/${namespace} translations (HTTP ${response.status}).`);
-      const bundle: unknown = await response.json();
-      if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) throw new Error(`Invalid ${namespace} translations.`);
-      return bundle as Record<string, unknown>;
+      let lastError: unknown;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          // Retries bypass the browser cache so a transient or stale response
+          // cannot leave the current route without its translation bundle.
+          const revalidate = options.revalidate || attempt > 0;
+          const response = revalidate ? await fetch(url, { cache: "reload" }) : await fetch(url);
+          if (!response.ok) {
+            const error = new Error(`Unable to load the ${language}/${namespace} translations (HTTP ${response.status}).`);
+            if (attempt === 0 && (response.status === 429 || response.status >= 500)) {
+              lastError = error;
+              await new Promise((resolve) => setTimeout(resolve, 150));
+              continue;
+            }
+            throw error;
+          }
+          const bundle: unknown = await response.json();
+          if (!bundle || typeof bundle !== "object" || Array.isArray(bundle)) throw new Error(`Invalid ${namespace} translations.`);
+          return bundle as Record<string, unknown>;
+        } catch (error) {
+          lastError = error;
+          if (attempt > 0 || (error instanceof Error && /HTTP 4\d\d/.test(error.message) && !/HTTP 429/.test(error.message))) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+      }
+      throw lastError instanceof Error ? lastError : new Error(`Unable to load the ${language}/${namespace} translations.`);
     };
     try {
       return { namespace, language: locale, bundle: await fetchBundle(locale) };

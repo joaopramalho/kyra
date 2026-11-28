@@ -54,3 +54,17 @@ it("bypasses the HTTP cache when retrying", async () => {
   await loadRouteNamespaces(instance, "en", ["affiliate"], { revalidate: true });
   expect(request).toHaveBeenCalledWith("/locales/en/affiliate.json?v=development", { cache: "reload" });
 });
+
+it("retries a temporary translation server error with a fresh request", async () => {
+  const instance = createI18nInstance({ locale: "en" });
+  const request = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ title: "Operations overview" }));
+  vi.stubGlobal("fetch", request);
+
+  await loadRouteNamespaces(instance, "en", ["internal"]);
+
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith("/locales/en/internal.json?v=development", { cache: "reload" });
+  expect(instance.t("title", { ns: "internal" })).toBe("Operations overview");
+});
