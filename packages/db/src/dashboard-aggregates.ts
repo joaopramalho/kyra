@@ -5,6 +5,8 @@ export type DashboardAggregates = {
   callsPrevious: number;
   appointmentsCurrent: number;
   appointmentsPrevious: number;
+  messagesCurrent: number;
+  messagesPrevious: number;
   averageDurationCurrent: number;
   averageDurationPrevious: number;
   monthlyCalls: Array<{ month: string; total: number }>;
@@ -15,14 +17,22 @@ export type DashboardAggregates = {
  * PostgreSQL in a single statement so the dashboard never transfers raw call
  * history. The transaction keeps the operator RLS context.
  */
-export function dashboardAggregatesQuery(input: { businessId: string; currentStart: Date; previousStart: Date; chartStart: Date }) {
+export function dashboardAggregatesQuery(input: { businessId: string; currentStart: Date; previousStart: Date; chartStart: Date; includeMessages?: boolean }) {
   const durationExpression = sql`COALESCE(provider_duration_seconds, CASE WHEN ended_at IS NULL THEN 0 ELSE GREATEST(0, ROUND(EXTRACT(EPOCH FROM (ended_at - started_at))))::int END)`;
+  const messagesCurrent = input.includeMessages === false
+    ? sql`0::int AS "messagesCurrent"`
+    : sql`(SELECT count(*)::int FROM messages WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.currentStart}) AS "messagesCurrent"`;
+  const messagesPrevious = input.includeMessages === false
+    ? sql`0::int AS "messagesPrevious"`
+    : sql`(SELECT count(*)::int FROM messages WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.previousStart} AND created_at < ${input.currentStart}) AS "messagesPrevious"`;
   return sql`
     SELECT
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}) AS "callsCurrent",
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.previousStart} AND started_at < ${input.currentStart}) AS "callsPrevious",
       (SELECT count(*)::int FROM appointments WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.currentStart}) AS "appointmentsCurrent",
       (SELECT count(*)::int FROM appointments WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.previousStart} AND created_at < ${input.currentStart}) AS "appointmentsPrevious",
+      ${messagesCurrent},
+      ${messagesPrevious},
       (SELECT COALESCE(ROUND(AVG(duration)::numeric), 0)::int FROM (
         SELECT ${durationExpression} AS duration FROM calls
         WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}
