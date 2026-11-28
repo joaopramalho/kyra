@@ -115,7 +115,7 @@ describe("booking availability reference locking", () => {
     expect(recording.fromCounts.get(businessHours)).toBe(4);
     expect(recording.fromCounts.get(closures)).toBe(4);
     expect(recording.fromCounts.get(appointments)).toBe(3);
-    expect(recording.selectCount()).toBe(35);
+    expect(recording.selectCount()).toBe(36);
   });
 
   it("rechecks conflicts after the lock and stops at the first available candidate", async () => {

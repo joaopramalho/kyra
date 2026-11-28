@@ -389,7 +389,11 @@ function createAuth(adapterDatabase?: Parameters<typeof drizzleAdapter>[0]) {
       storeSessionInDatabase: true,
     },
     rateLimit: {
-      enabled: true,
+      // The exhaustive local LMC HTTP acceptance suite performs many synthetic
+      // logins from one loopback address. Allow its explicit test-server mode
+      // to avoid exhausting real account recovery/login quotas; production can
+      // never turn off these limits through this switch.
+      enabled: !(process.env.NODE_ENV !== "production" && process.env.AUTH_DISABLE_RATE_LIMIT_FOR_ACCEPTANCE_TESTS === "true"),
       window: 60,
       max: 30,
       storage: secondaryStorage ? "secondary-storage" : "memory",

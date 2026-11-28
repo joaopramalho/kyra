@@ -541,6 +541,7 @@ describe("worker handlers", () => {
   });
 
   it("delivers a resolved SMS notification and records the provider id", async () => {
+    vi.stubEnv("TWILIO_STATUS_CALLBACK_URL", "https://example.test/twilio/status");
     const businessId = randomUUID();
     const notificationId = randomUUID();
     vi.mocked(resolveNotificationDelivery).mockResolvedValue({
@@ -568,7 +569,7 @@ describe("worker handlers", () => {
     });
 
     expect(result).toEqual({ status: "completed", entityId: notificationId });
-    expect(sendSms).toHaveBeenCalledWith({ to: "+15555550123", from: "+15555550124", body: "Your appointment is confirmed." });
+    expect(sendSms).toHaveBeenCalledWith({ to: "+15555550123", from: "+15555550124", body: "Your appointment is confirmed.", statusCallback: `https://example.test/twilio/status?notificationId=${notificationId}` });
     expect(markNotificationSent).toHaveBeenCalledWith(domain, { businessId, notificationId, providerMessageId: "SM123" });
   });
 

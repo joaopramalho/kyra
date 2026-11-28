@@ -1,6 +1,8 @@
 import { isLmcEmailLeadsEnabled } from "@lobbystack/shared";
-import { asApiResponse, requireOperatorBusiness } from "./api-helpers";
+import { asApiResponse, getAppDatabase, requireOperatorBusiness } from "./api-helpers";
 import { getLmcServices } from "./lmc-runtime";
+import { requireTenantCapability } from "@lobbystack/domain";
+import { withBusinessTransaction } from "@lobbystack/db";
 
 export class LmcRequestError extends Error {
   constructor(
@@ -49,6 +51,9 @@ export async function withLmcApi(
   }
   try {
     const { session, businessId } = await requireOperatorBusiness(request);
+    await withBusinessTransaction(getAppDatabase().db, { userId: session.user.id, businessId, actorType: "operator" }, async (tx) => {
+      await requireTenantCapability(tx, businessId, "email_automation");
+    });
     const result = await operation({
       ...getLmcServices(),
       actor: { tenantId: businessId, userId: session.user.id },

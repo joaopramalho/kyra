@@ -3,16 +3,183 @@ import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
 
 import { lmcBusinessSettingsSchema, superAdminClientDraftSchema, type SuperAdminClientDraft } from "@lobbystack/contracts";
 import {
-  businessHours, businessInvitations, businesses, calendarConnections, enqueueOutbox,
-  lmcSettings, lmcTenantDrafts, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles,
+  businessHours, businessInvitations, businesses, calendarConnections, calls, billingAccounts, lmcJobs, enqueueOutbox,
+  lmcMessages, lmcSettings, lmcTenantDrafts, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles, superadminOnboardingChecklists, tenantCapabilityOverrides, tenantOperationalLimits,
   services, staff, staffServiceAssignments, withBusinessTransaction, type Database,
 } from "@lobbystack/db";
 import { defaultAppointmentChangePolicy } from "@lobbystack/shared";
 import { requirePlatformAdmin } from "../authz";
+import { getUsageStatusInTransaction, type UsageStatus } from "./usage";
+import { MANAGED_TENANT_CAPABILITIES, type ManagedTenantCapability } from "./tenant-capabilities";
 import { createReplyToken } from "./lmc/capabilities";
 
 type Context = { db: Database; now?: () => Date };
 type OperationResponse = Record<string, unknown>;
+
+export const MANAGED_ONBOARDING_ITEMS = ["paymentConfirmed", "tenantCreated", "ownerInvited", "businessConfigured", "calendarConnected", "phoneAssigned", "voiceEnabled", "inboundCallVerified", "appointmentBookingVerified", "customerReady"] as const;
+export type ManagedOnboardingItem = typeof MANAGED_ONBOARDING_ITEMS[number];
+
+export type ManagedOperationalLimits = {
+  tenantId: string;
+  configured: boolean;
+  voiceMinutesLimit: number | null;
+  voiceCallCountLimit: number | null;
+  maxConcurrentCalls: number | null;
+  unlimitedVoiceMinutes: boolean;
+  unlimitedVoiceCalls: boolean;
+  warningThresholdPercent: number;
+  limitBehavior: "warn_only" | "block_new_calls";
+};
+
+export async function readManagedOperationalDiagnostics(context: Context, input: { actorUserId: string; tenantId: string }) {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [business] = await tx.select({ status: businesses.status, voiceEnabled: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+    if (!business) throw Object.assign(new Error("CLIENT_SETTINGS_NOT_FOUND"), { status: 404, code: "not_found" });
+    const [draft] = await tx.select({ ownerEmail: lmcTenantDrafts.ownerEmail }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
+    const [ownerInvitation] = draft ? await tx.select({ status: businessInvitations.status, expiresAt: businessInvitations.expiresAt }).from(businessInvitations).where(and(eq(businessInvitations.businessId, input.tenantId), eq(businessInvitations.normalizedEmail, draft.ownerEmail.toLowerCase()))).orderBy(sql`${businessInvitations.createdAt} desc`).limit(1) : [];
+    const recentCalls = await tx.select({ status: calls.status, disposition: calls.disposition, startedAt: calls.startedAt, endedAt: calls.endedAt }).from(calls).where(eq(calls.businessId, input.tenantId)).orderBy(sql`${calls.startedAt} desc`).limit(5);
+    const recentFailures = await tx.select({ kind: lmcJobs.kind, status: lmcJobs.status, lastError: lmcJobs.lastError, updatedAt: lmcJobs.updatedAt }).from(lmcJobs).where(and(eq(lmcJobs.tenantId, input.tenantId), eq(lmcJobs.status, "failed"))).orderBy(sql`${lmcJobs.updatedAt} desc`).limit(5);
+    const recentEmailDeliveries = await tx.select({ status: lmcMessages.status, updatedAt: lmcMessages.sentAt }).from(lmcMessages).where(and(eq(lmcMessages.tenantId, input.tenantId), eq(lmcMessages.direction, "assistant"))).orderBy(sql`${lmcMessages.createdAt} desc`).limit(5);
+    const [billing] = await tx.select({ source: billingAccounts.source, subscriptionState: billingAccounts.subscriptionState, plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, input.tenantId)).limit(1);
+    return { tenant: { status: business.status, voiceEnabled: business.voiceEnabled }, ownerInvitation: ownerInvitation ? { status: ownerInvitation.status, expiresAt: ownerInvitation.expiresAt } : { status: "unavailable", expiresAt: null }, recentCalls, recentFailures: recentFailures.map(({ lastError, ...failure }) => ({ ...failure, error: lastError ? "Operational job failed." : null })), recentEmailDeliveries, billing: billing ? { associated: true, source: billing.source, subscriptionState: billing.subscriptionState, plan: billing.plan } : { associated: false, source: null, subscriptionState: null, plan: null }, worker: { status: "unknown" as const, reason: "No worker heartbeat is recorded." } };
+  });
+}
+
+export async function readManagedOperationalLimits(context: Context, input: { actorUserId: string; tenantId: string }): Promise<ManagedOperationalLimits> {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [row] = await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, input.tenantId)).limit(1);
+    return {
+      tenantId: input.tenantId, configured: Boolean(row), voiceMinutesLimit: row?.voiceMinutesLimit ?? null,
+      voiceCallCountLimit: row?.voiceCallCountLimit ?? null, unlimitedVoiceMinutes: row?.unlimitedVoiceMinutes ?? false,
+      maxConcurrentCalls: row?.maxConcurrentCalls ?? null,
+      unlimitedVoiceCalls: row?.unlimitedVoiceCalls ?? false, warningThresholdPercent: row?.warningThresholdPercent ?? 80,
+      limitBehavior: row?.limitBehavior === "block_new_calls" ? "block_new_calls" : "warn_only",
+    };
+  });
+}
+
+export async function readManagedOperationalUsage(context: Context, input: { actorUserId: string; tenantId: string; periodKey?: string }): Promise<UsageStatus> {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    return await getUsageStatusInTransaction(tx, { businessId: input.tenantId, ...(input.periodKey ? { periodKey: input.periodKey } : {}) });
+  });
+}
+
+export async function updateManagedOperationalLimits(context: Context, input: {
+  actorUserId: string; tenantId: string; requestId: string; settings: unknown;
+}): Promise<ManagedOperationalLimits> {
+  const value = input.settings && typeof input.settings === "object" && !Array.isArray(input.settings) ? input.settings as Record<string, unknown> : null;
+  const keys = ["voiceMinutesLimit", "voiceCallCountLimit", "maxConcurrentCalls", "unlimitedVoiceMinutes", "unlimitedVoiceCalls", "warningThresholdPercent", "limitBehavior"];
+  if (!value || Object.keys(value).length !== keys.length || keys.some((key) => !(key in value))) throw Object.assign(new Error("INVALID_OPERATIONAL_LIMITS"), { status: 400, code: "invalid_request" });
+  const validLimit = (limit: unknown) => limit === null || (typeof limit === "number" && Number.isSafeInteger(limit) && limit >= 0 && limit <= 10_000_000);
+  if (!validLimit(value.voiceMinutesLimit) || !validLimit(value.voiceCallCountLimit)
+    || (value.maxConcurrentCalls !== null && (!Number.isSafeInteger(value.maxConcurrentCalls) || Number(value.maxConcurrentCalls) < 1 || Number(value.maxConcurrentCalls) > 1000))
+    || typeof value.unlimitedVoiceMinutes !== "boolean" || typeof value.unlimitedVoiceCalls !== "boolean"
+    || (value.unlimitedVoiceMinutes && value.voiceMinutesLimit !== null) || (value.unlimitedVoiceCalls && value.voiceCallCountLimit !== null)
+    || !Number.isSafeInteger(value.warningThresholdPercent) || Number(value.warningThresholdPercent) < 1 || Number(value.warningThresholdPercent) > 100
+    || !["warn_only", "block_new_calls"].includes(String(value.limitBehavior))) {
+    throw Object.assign(new Error("Operational limits must use non-negative whole numbers, explicit unlimited settings, a 1–100 warning threshold, and a supported enforcement policy."), { status: 400, code: "invalid_request" });
+  }
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [tenant] = await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+    if (!tenant) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
+    const now = context.now?.() ?? new Date();
+    const previous = (await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, input.tenantId)).limit(1))[0];
+    const row = {
+      voiceMinutesLimit: value.voiceMinutesLimit as number | null,
+      voiceCallCountLimit: value.voiceCallCountLimit as number | null,
+      maxConcurrentCalls: value.maxConcurrentCalls as number | null,
+      unlimitedVoiceMinutes: value.unlimitedVoiceMinutes as boolean,
+      unlimitedVoiceCalls: value.unlimitedVoiceCalls as boolean,
+      warningThresholdPercent: value.warningThresholdPercent as number,
+      limitBehavior: value.limitBehavior as "warn_only" | "block_new_calls",
+    };
+    await tx.insert(tenantOperationalLimits).values({ businessId: input.tenantId, ...row, updatedByUserId: input.actorUserId, createdAt: now, updatedAt: now })
+      .onConflictDoUpdate({ target: tenantOperationalLimits.businessId, set: { ...row, updatedByUserId: input.actorUserId, updatedAt: now } });
+    await audit(tx, { actorUserId: input.actorUserId, action: "client.operational_limits.update", tenantId: input.tenantId, requestId: input.requestId, changes: {
+      previous: previous ? { voiceMinutesLimit: previous.voiceMinutesLimit, voiceCallCountLimit: previous.voiceCallCountLimit, maxConcurrentCalls: previous.maxConcurrentCalls, unlimitedVoiceMinutes: previous.unlimitedVoiceMinutes, unlimitedVoiceCalls: previous.unlimitedVoiceCalls, warningThresholdPercent: previous.warningThresholdPercent, limitBehavior: previous.limitBehavior } : null,
+      current: row,
+    } });
+    return { tenantId: input.tenantId, configured: true, ...row };
+  });
+}
+
+export type ManagedTenantCapabilities = Record<ManagedTenantCapability, { enabled: boolean; overridden: boolean }> & { inbound_voice: { enabled: boolean; overridden: true } };
+
+export async function readManagedTenantCapabilities(context: Context, input: { actorUserId: string; tenantId: string }): Promise<ManagedTenantCapabilities> {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [business] = await tx.select({ inboundVoice: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+    if (!business) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
+    const [row] = await tx.select({ capabilities: tenantCapabilityOverrides.capabilities }).from(tenantCapabilityOverrides).where(eq(tenantCapabilityOverrides.businessId, input.tenantId)).limit(1);
+    return Object.fromEntries([
+      ["inbound_voice", { enabled: business.inboundVoice, overridden: true }],
+      ...MANAGED_TENANT_CAPABILITIES.map((key) => [key, { enabled: row?.capabilities[key] !== false, overridden: row?.capabilities[key] !== undefined }]),
+    ]) as ManagedTenantCapabilities;
+  });
+}
+
+export async function updateManagedTenantCapabilities(context: Context, input: { actorUserId: string; tenantId: string; requestId: string; capabilities: unknown }) {
+  const candidate = input.capabilities && typeof input.capabilities === "object" && !Array.isArray(input.capabilities) ? input.capabilities as Record<string, unknown> : null;
+  const allowed = ["inbound_voice", ...MANAGED_TENANT_CAPABILITIES];
+  if (!candidate || Object.keys(candidate).length === 0 || Object.keys(candidate).some((key) => !allowed.includes(key)) || Object.values(candidate).some((value) => value !== null && typeof value !== "boolean") || (candidate.inbound_voice === null)) {
+    throw Object.assign(new Error("A valid tenant capability override is required."), { status: 400, code: "invalid_request" });
+  }
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [business] = await tx.select({ inboundVoice: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1).for("update");
+    if (!business) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
+    const [stored] = await tx.select({ capabilities: tenantCapabilityOverrides.capabilities }).from(tenantCapabilityOverrides).where(eq(tenantCapabilityOverrides.businessId, input.tenantId)).limit(1).for("update");
+    const previous = stored?.capabilities ?? {};
+    const next = { ...previous };
+    const changes: Record<string, unknown> = {};
+    if (typeof candidate.inbound_voice === "boolean" && candidate.inbound_voice !== business.inboundVoice) {
+      await tx.update(businesses).set({ lmcVoiceEnabled: candidate.inbound_voice, updatedAt: context.now?.() ?? new Date() }).where(eq(businesses.id, input.tenantId));
+      changes.inbound_voice = { from: business.inboundVoice, to: candidate.inbound_voice };
+    }
+    for (const capability of MANAGED_TENANT_CAPABILITIES) {
+      if (!(capability in candidate)) continue;
+      const before = previous[capability] ?? null;
+      if (candidate[capability] === null) delete next[capability];
+      else next[capability] = candidate[capability] as boolean;
+      if (before !== (next[capability] ?? null)) changes[capability] = { from: before, to: next[capability] ?? null };
+    }
+    if (MANAGED_TENANT_CAPABILITIES.some((key) => key in candidate)) {
+      const now = context.now?.() ?? new Date();
+      await tx.insert(tenantCapabilityOverrides).values({ businessId: input.tenantId, capabilities: next, updatedByUserId: input.actorUserId, createdAt: now, updatedAt: now })
+        .onConflictDoUpdate({ target: tenantCapabilityOverrides.businessId, set: { capabilities: next, updatedByUserId: input.actorUserId, updatedAt: now } });
+    }
+    if (Object.keys(changes).length) await audit(tx, { actorUserId: input.actorUserId, action: "client.capabilities.update", tenantId: input.tenantId, requestId: input.requestId, changes });
+    return { tenantId: input.tenantId, changed: Object.keys(changes).length > 0, changes };
+  });
+}
+
+export async function readManagedOnboardingChecklist(context: Context, input: { actorUserId: string; tenantId: string }) {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [row] = await tx.select({ items: superadminOnboardingChecklists.items, updatedAt: superadminOnboardingChecklists.updatedAt }).from(superadminOnboardingChecklists).where(eq(superadminOnboardingChecklists.tenantId, input.tenantId)).limit(1);
+    return { tenantId: input.tenantId, items: Object.fromEntries(MANAGED_ONBOARDING_ITEMS.map((key) => [key, row?.items[key] === true])), updatedAt: row?.updatedAt ?? null };
+  });
+}
+
+export async function updateManagedOnboardingChecklist(context: Context, input: { actorUserId: string; tenantId: string; items: unknown; requestId: string }) {
+  const parsed = input.items && typeof input.items === "object" && !Array.isArray(input.items) ? input.items as Record<string, unknown> : null;
+  if (!parsed || Object.keys(parsed).some((key) => !(MANAGED_ONBOARDING_ITEMS as readonly string[]).includes(key)) || Object.values(parsed).some((value) => typeof value !== "boolean")) throw Object.assign(new Error("INVALID_ONBOARDING_CHECKLIST"), { status: 400, code: "invalid_request" });
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [tenant] = await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+    if (!tenant) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
+    const now = context.now?.() ?? new Date();
+    const old = (await tx.select({ items: superadminOnboardingChecklists.items }).from(superadminOnboardingChecklists).where(eq(superadminOnboardingChecklists.tenantId, input.tenantId)).limit(1))[0]?.items ?? {};
+    const items = Object.fromEntries(MANAGED_ONBOARDING_ITEMS.map((key) => [key, parsed[key] === undefined ? old[key] === true : parsed[key] === true]));
+    await tx.insert(superadminOnboardingChecklists).values({ tenantId: input.tenantId, items, updatedByUserId: input.actorUserId, createdAt: now, updatedAt: now }).onConflictDoUpdate({ target: superadminOnboardingChecklists.tenantId, set: { items, updatedByUserId: input.actorUserId, updatedAt: now } });
+    await audit(tx, { actorUserId: input.actorUserId, action: "client.onboarding_checklist.update", tenantId: input.tenantId, changes: { changedItems: MANAGED_ONBOARDING_ITEMS.filter((key) => old[key] !== items[key]) }, requestId: input.requestId });
+    return { tenantId: input.tenantId, items, updatedAt: now };
+  });
+}
 
 function requestHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");

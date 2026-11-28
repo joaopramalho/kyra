@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { and, eq, sql } from "drizzle-orm";
 
-import { enqueueOutbox, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { enqueueOutbox, tenantCapabilityOverrides, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { businessInvitations, businessMemberships, businesses, receptionistProfiles, staff, users } from "@lobbystack/db";
 import { defaultAppointmentChangePolicy, normalizeAuthEmail } from "@lobbystack/shared";
 
@@ -98,7 +98,7 @@ export async function createBusiness(
 export async function listUserBusinesses(
   db: Database,
   userId: string,
-): Promise<Array<{ businessId: string; name: string; slug: string; role: string; active: boolean; onboardingStage?: string }>> {
+): Promise<Array<{ businessId: string; name: string; slug: string; role: string; active: boolean; onboardingStage?: string; emailAutomationEnabled?: boolean }>> {
   const result = await withBusinessTransaction(db, { userId, actorType: "operator" }, async (tx) => {
     const [user] = await tx.select({ activeBusinessId: users.activeBusinessId }).from(users).where(eq(users.id, userId)).limit(1);
     const rows = await tx.execute(sql`select business_id, name, slug, role from app.list_user_businesses(${userId})`);
@@ -114,7 +114,8 @@ export async function listUserBusinesses(
         websiteUrl: businesses.websiteUrl,
         onboardingStage: businesses.onboardingStage,
       }).from(businesses).where(eq(businesses.id, businessId)).limit(1);
-      if (detail) details.push(detail);
+      const [capability] = await tx.select({ capabilities: tenantCapabilityOverrides.capabilities }).from(tenantCapabilityOverrides).where(eq(tenantCapabilityOverrides.businessId, businessId)).limit(1);
+      if (detail) details.push({ ...detail, emailAutomationEnabled: capability?.capabilities.email_automation !== false });
     }
     return { activeBusinessId: user?.activeBusinessId ?? null, rows: rows.rows, details };
   });

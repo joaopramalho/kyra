@@ -14,6 +14,7 @@ import { consumeAppointmentChangeVerificationInTransaction } from "./appointment
 import { recordProductEvent } from "./productEvents";
 import { rescheduleAppointmentReminderInTransaction } from "./notifications";
 import { emitWebhookEventInTransaction } from "./publicApi/webhooks";
+import { requireTenantCapability } from "./tenant-capabilities";
 import { effectiveServiceIntakePolicy, validateServiceIntake, type ServiceIntake } from "./service-intake";
 import type { ServiceIntakePolicy } from "@lobbystack/shared";
 
@@ -147,6 +148,7 @@ export async function findAvailability(
   input: { userId?: string; businessId: string; serviceId: string; startsAt: string; timezone: string; staffIds?: string[] },
 ) {
   return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: input.userId ? "operator" : "worker" }, async (tx) => {
+    await requireTenantCapability(tx, input.businessId, "appointment_booking");
     if (input.userId) {
       await requireBusinessMembership(tx, { userId: input.userId, businessId: input.businessId });
     }
@@ -159,6 +161,7 @@ export async function bookAppointment(
   input: BookingInput,
 ): Promise<{ appointmentId: string; contactId: string; staffId: string; idempotent?: boolean }> {
   return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: input.userId ? "operator" : "worker" }, async (tx) => {
+    await requireTenantCapability(tx, input.businessId, "appointment_booking");
     if (input.userId) {
       await requireBusinessMembership(tx, { userId: input.userId, businessId: input.businessId, minimumRole: "scheduler" });
     }
@@ -416,6 +419,7 @@ export async function rescheduleAppointmentInTransaction(
   tx: DatabaseTransaction,
   input: { businessId: string; appointmentId: string; startsAt: string; change: AppointmentChangeSource; callerPhone?: string; staffId?: string; beforeUpdate?: () => Promise<boolean> },
 ): Promise<{ appointmentId: string; serviceId: string; startsAt: Date; endsAt: Date } | null> {
+  await requireTenantCapability(tx, input.businessId, "appointment_rescheduling");
   const row = (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, staffId: appointments.staffId, durationMinutes: services.durationMinutes }).from(appointments).innerJoin(contacts, and(eq(appointments.contactId, contacts.id), eq(contacts.businessId, input.businessId))).innerJoin(services, and(eq(appointments.serviceId, services.id), eq(services.businessId, input.businessId))).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), input.callerPhone !== undefined && !input.beforeUpdate ? eq(contacts.phone, input.callerPhone) : undefined)).limit(1))[0];
   if (!row) return null;
   // The appointment keeps its staff member unless the caller moves it to another one.
@@ -500,6 +504,7 @@ export async function bookEmailAppointmentInTransaction(
   tx: DatabaseTransaction,
   input: { businessId: string; contactId: string; contactEmail: string; serviceId: string; staffId: string; startsAt: string; now: Date },
 ): Promise<{ appointmentId: string; startsAt: string; endsAt: string } | null> {
+  await requireTenantCapability(tx, input.businessId, "appointment_booking");
   const [contact] = await tx.select({id:contacts.id}).from(contacts).where(and(eq(contacts.businessId,input.businessId),eq(contacts.id,input.contactId),eq(contacts.email,input.contactEmail))).limit(1);
   if (!contact) return null;
   await lockStaff(tx,input.staffId);
@@ -523,6 +528,7 @@ export async function rescheduleEmailAppointmentInTransaction(
   tx: DatabaseTransaction,
   input: { businessId: string; appointmentId: string; contactId: string; contactEmail: string; staffId: string; startsAt: string; now: Date },
 ): Promise<{startsAt:string;endsAt:string}|null> {
+  await requireTenantCapability(tx, input.businessId, "appointment_rescheduling");
   const [initial]=await tx.select({staffId:appointments.staffId}).from(appointments).where(and(eq(appointments.businessId,input.businessId),eq(appointments.id,input.appointmentId),eq(appointments.sourceChannel,"email"))).limit(1);
   if(!initial)return null;
   for(const id of [...new Set([initial.staffId,input.staffId])].sort())await lockStaff(tx,id);

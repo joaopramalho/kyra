@@ -9,6 +9,7 @@ import { recordAffiliateCommissionInTransaction } from "./affiliates";
 import { recordProductEventInTransaction } from "./productEvents";
 import { requireBusinessAdmin } from "../authz";
 import { correctUsageInTransaction, enqueueUsageSyncInTransaction, getUsageStatusInTransaction, reserveUsageInTransaction, type NonAiBillingUsageKind, type UsageReservationResult } from "./usage";
+import { requireTenantCapability } from "./tenant-capabilities";
 
 export type BillingCheckoutTarget = "starter" | "pro";
 export type BillingInterval = "monthly" | "annual";
@@ -73,6 +74,20 @@ async function loadWebVoiceBillingAllowance(
   const status = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
   const requested = normalizeWebCallMaxDurationMs(input.maxDurationMs);
   const entitlement = billingPlanCatalog[status.plan];
+  const hasOperationalVoiceAllowance = status.operationalUnlimitedVoiceMinutes || status.operationalVoiceMinutesLimit !== null;
+  if (hasOperationalVoiceAllowance) {
+    const operationalRemaining = status.operationalUnlimitedVoiceMinutes || status.operationalLimitBehavior === "warn_only"
+      ? Number.POSITIVE_INFINITY
+      : Math.max(0, (status.operationalVoiceMinutesLimit ?? 0) * 60 - status.voiceSecondsUsed);
+    const billableCapRemaining = entitlement.overagesBillable && status.overageSpendingCapCents !== null
+      ? (() => {
+        const ratePerSecond = (entitlement.voiceOverageRatePerMinuteCents ?? 0) / 60;
+        return ratePerSecond > 0 ? Math.floor((Math.max(0, status.overageSpendingCapCents - status.overageSpendCents) + 1e-9) / ratePerSecond) : Number.POSITIVE_INFINITY;
+      })()
+      : Number.POSITIVE_INFINITY;
+    const remaining = Math.min(requested, operationalRemaining * 1_000, billableCapRemaining * 1_000);
+    return { allowed: !status.overageSpendingCapReached && remaining >= 1, errorCode: status.overageSpendingCapReached || remaining < 1 ? billingErrorCodes.voiceLimitReached : null, maxDurationMs: Math.floor(remaining), plan: status.plan };
+  }
   const includedRemaining = status.voiceSecondsIncluded === null
     ? Number.POSITIVE_INFINITY
     : Math.max(0, status.voiceSecondsIncluded - status.voiceSecondsUsed);
@@ -372,6 +387,7 @@ export async function reserveOutboundCallAttempt(
   input: { businessId: string; sourceKey: string; recordedAt?: Date },
 ): Promise<Awaited<ReturnType<typeof reserveUsageInTransaction>>> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    await requireTenantCapability(tx, input.businessId, "outbound_voice");
     const reservation = await applyNonAiUsageInTransaction(tx, { operation: "reserve", businessId: input.businessId, usageKind: "outbound_call_attempts", sourceKey: input.sourceKey, quantity: 1, ...(input.recordedAt ? { recordedAt: input.recordedAt } : {}) });
     if (reservation.allowed && reservation.usageEventId) await enqueueUsageSyncInTransaction(tx, { businessId: input.businessId, usageEventId: reservation.usageEventId });
     return reservation;
@@ -572,6 +588,12 @@ export async function reconcileBillingProviderEvent(
       const orderId = stringField(transactionPayload, "orderId", "order_id") ?? stringField(payload, "orderId", "order_id") ?? (transactionKind === "order" ? sourceId : undefined);
       const subscriptionId = stringField(transactionPayload, "subscriptionId", "subscription_id") ?? stringField(payload, "subscriptionId", "subscription_id");
       const polarCustomerId = stringField(transactionPayload, "customerId", "customer_id") ?? stringField(payload, "customerId", "customer_id");
+      const metadata = recordObject(transactionPayload.metadata ?? payload.metadata);
+      const requestedCategory = stringField(metadata, "revenue_category", "revenueCategory");
+      const allowedRevenueCategories = new Set(["recurring", "setup_fee", "other_one_time", "discount", "refund", "unknown"]);
+      const revenueCategory = transactionKind === "refund" ? "refund" : subscriptionId ? "recurring" : requestedCategory && allowedRevenueCategories.has(requestedCategory) ? requestedCategory : "unknown";
+      const discountCents = Math.max(0, Math.trunc(numberField(transactionPayload, "discountAmount", "discount_amount", "discountCents") ?? numberField(payload, "discountAmount", "discount_amount", "discountCents") ?? 0));
+      const revenueClassificationSource = transactionKind === "refund" || subscriptionId || (requestedCategory && allowedRevenueCategories.has(requestedCategory)) ? "provider" : "legacy_unknown";
       const description = stringField(transactionPayload, "description", "reason") ?? stringField(payload, "description", "reason");
       const invoiceUrl = stringField(transactionPayload, "invoiceUrl", "invoice_url") ?? stringField(payload, "invoiceUrl", "invoice_url");
       const [transaction] = await tx.insert(billingTransactions).values({
@@ -586,6 +608,9 @@ export async function reconcileBillingProviderEvent(
         ...(orderId ? { orderId } : {}),
         ...(subscriptionId ? { subscriptionId } : {}),
         ...(polarCustomerId ? { polarCustomerId } : {}),
+        revenueCategory,
+        discountCents,
+        revenueClassificationSource,
         occurredAt,
         lastSyncedAt: new Date(),
       }).onConflictDoUpdate({
@@ -600,6 +625,9 @@ export async function reconcileBillingProviderEvent(
           ...(orderId ? { orderId } : {}),
           ...(subscriptionId ? { subscriptionId } : {}),
           ...(polarCustomerId ? { polarCustomerId } : {}),
+          revenueCategory,
+          discountCents,
+          revenueClassificationSource,
           occurredAt,
           lastSyncedAt: new Date(),
           updatedAt: new Date(),

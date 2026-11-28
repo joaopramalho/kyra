@@ -11,6 +11,7 @@ import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
 import { recordImpliedConsent } from "./assistant/missedCalls";
 import { loadAssistantSettings } from "./assistant/settings";
+import { isTenantCapabilityEnabled } from "./tenant-capabilities";
 
 export type InboundSmsMedia = { url: string; contentType: string };
 export const MAX_INBOUND_MEDIA = 10;
@@ -101,6 +102,10 @@ export async function receiveInboundSms(
       await tx.update(contacts).set({ smsConsentStatus: consentUpdate.status, smsConsentSource: consentUpdate.source, smsConsentUpdatedAt: now, updatedAt: now }).where(and(eq(contacts.id, contact.id), eq(contacts.businessId, input.businessId)));
       await tx.insert(smsConsentEvents).values({ businessId: input.businessId, contactId: contact.id, phone: input.from, recipientType: "contact", action: consentUpdate.status === "opted_out" ? "opted_out" : "resubscribed", source: consentUpdate.source });
     }
+    if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) {
+      await tx.update(providerEvents).set({ status: "processed", updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id));
+      return { messageId: message.id, duplicate: false };
+    }
     const optedOut = Boolean(contact.operatorBlockedAt) || consentUpdate?.status === "opted_out" || (contact.smsConsentStatus === "opted_out" && !consentUpdate);
     if (keywordReply && !optedOut) {
       const [replyMessage] = await tx.insert(messages).values({ businessId: input.businessId, conversationId: conversation.id, conversationSessionId: session.id, direction: "outbound", channel: "sms", body: keywordReply.body, contentExpiresAt, aiGenerated: false, status: "queued", providerStatus: "compliance_reply" }).returning({ id: messages.id });
@@ -128,6 +133,7 @@ export async function receiveInboundSms(
 
 export async function claimSmsDelivery(context: DomainContext, input: { businessId: string; messageId: string }): Promise<boolean> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) return false;
     const staleBefore = new Date(Date.now() - 10 * 60_000);
     const rows = await tx.update(messages)
       .set({ status: "sending", revision: sql`${messages.revision} + 1`, updatedAt: new Date() })
@@ -145,6 +151,7 @@ export async function claimSmsDelivery(context: DomainContext, input: { business
 
 export async function loadSmsDeliveryTarget(db: Database, input: { businessId: string; messageId: string }): Promise<{ to: string; from: string; body: string } | null> {
   return await withBusinessTransaction(db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) return null;
     const row = (await tx.select({ to: contacts.phone, from: phoneNumbers.e164, body: messages.body })
       .from(messages)
       .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.businessId, input.businessId)))

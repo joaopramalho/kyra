@@ -7,6 +7,7 @@ import type { DomainContext } from "../context";
 import { queueOperatorAlertInTransaction } from "../notifications";
 import { grantCallbackConsentInTransaction, queueAssistantSmsInTransaction } from "./missedCalls";
 import { loadAssistantSettings } from "./settings";
+import { isTenantCapabilityEnabled } from "../tenant-capabilities";
 
 // Two bots texting each other, or a customer who never stops: hand over to a person.
 export const MAX_AI_SMS_REPLIES_PER_DAY = 25;
@@ -38,6 +39,7 @@ export type SmsReplyPlan =
 export async function planAssistantSmsReply(context: DomainContext, input: { businessId: string; messageId: string; now?: Date }): Promise<SmsReplyPlan> {
   const now = input.now ?? new Date();
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) return { kind: "none", reason: "capability_disabled" };
     const inbound = (await tx.select({ id: messages.id, body: messages.body, conversationId: messages.conversationId, sessionId: messages.conversationSessionId, direction: messages.direction, channel: messages.channel, media: messages.media })
       .from(messages).where(and(eq(messages.id, input.messageId), eq(messages.businessId, input.businessId))).limit(1))[0];
     if (!inbound || inbound.direction !== "inbound" || inbound.channel !== "sms") return { kind: "none", reason: "not_inbound_sms" };
@@ -103,6 +105,7 @@ export async function queueAssistantSmsReply(context: DomainContext, input: { bu
   const body = input.body.trim().slice(0, 1200);
   if (!body) return null;
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) return null;
     const conversation = (await tx.select({ automationState: conversations.automationState }).from(conversations).where(and(eq(conversations.id, input.conversationId), eq(conversations.businessId, input.businessId))).limit(1))[0];
     // A person took over while the model was thinking.
     if (conversation?.automationState !== "ai_active") return null;

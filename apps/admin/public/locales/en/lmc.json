@@ -67,6 +67,8 @@
   "search": "Search leads",
   "loading": "Loading…",
   "noWorkspace": "Select a workspace to view leads.",
+  "emailDisabled": "Email is disabled for this workspace. Contact your administrator if you need it enabled.",
+  "refreshCapability": "Check Email status again",
   "loadFailed": "Unable to load leads. Refresh to try again.",
   "empty": "No leads found.",
   "previous": "Previous",

@@ -1,0 +1,108 @@
+import { randomUUID } from "node:crypto";
+import { and, eq } from "drizzle-orm";
+import { afterAll, describe, expect, it } from "vitest";
+import { businesses, calls, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, writeWorkerHeartbeat } from "./operationalMonitoring";
+
+const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
+if (testUrl) {
+  const url = new URL(testUrl);
+  if (process.env.NODE_ENV === "production" || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname) || !/test/i.test(url.pathname)) throw new Error("Operational monitoring integration tests require an isolated local test database.");
+}
+const client = testUrl ? createDatabaseClient("lobbystack_dispatcher", { DATABASE_URL: testUrl }) : undefined;
+afterAll(async () => { await client?.pool.end(); });
+
+async function rollbackTest(run: (tx: DatabaseTransaction) => Promise<void>) {
+  const rollback = new Error("rollback integration fixture");
+  try { await client!.db.transaction(async (tx) => { await run(tx); throw rollback; }); }
+  catch (error) { if (error !== rollback) throw error; }
+}
+
+describe.skipIf(!testUrl)("persistent operations monitoring", () => {
+  it("raises and resolves tenant call, usage, and stale-session alerts from observed data", async () => {
+    await rollbackTest(async (tx) => {
+      const db = tx as unknown as Database;
+      const adminId = randomUUID(); const businessId = randomUUID();
+      const now = new Date("2026-10-15T12:00:00.000Z");
+      await tx.insert(users).values({ id: adminId, email: `${adminId}@example.invalid`, normalizedEmail: `${adminId}@example.invalid`, platformRole: "platform_admin", emailVerified: true, twoFactorEnabled: true });
+      await tx.insert(businesses).values({ id: businessId, slug: businessId, name: "Alert trigger fixture", timezone: "UTC", businessType: "test", status: "active" });
+      await tx.insert(tenantOperationalLimits).values({ businessId, voiceMinutesLimit: 5, voiceCallCountLimit: 2, maxConcurrentCalls: 1, unlimitedVoiceMinutes: false, unlimitedVoiceCalls: false, warningThresholdPercent: 80, limitBehavior: "warn_only", updatedByUserId: adminId });
+      await tx.insert(calls).values(Array.from({ length: 3 }, (_, index) => ({ businessId, providerCallId: `failed-${randomUUID()}`, transport: "telephone", status: "failed", disposition: "setup_failed", startedAt: new Date(now.getTime() - (index + 1) * 60_000), endedAt: new Date(now.getTime() - index * 30_000) })));
+      await tx.insert(calls).values({ businessId, providerCallId: `stale-${randomUUID()}`, transport: "telephone", status: "active", startedAt: new Date(now.getTime() - 60 * 60_000) });
+      const result = await scanOperationalAlertTriggers({ db, now: () => now }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
+      expect(result.examined).toBe(1);
+      const active = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ category: operationalIncidents.category }).from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
+      expect(active.map((incident) => incident.category)).toEqual(expect.arrayContaining(["repeated_call_failures", "stale_active_calls", "usage_limit_exceeded"]));
+      await scanOperationalAlertTriggers({ db, now: () => new Date(now.getTime() + 60 * 60_000) }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
+      const recovered = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ category: operationalIncidents.category, status: operationalIncidents.status }).from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
+      expect(recovered.find((incident) => incident.category === "repeated_call_failures")?.status).toBe("resolved");
+    });
+  });
+
+  it("deduplicates incidents, sanitizes descriptions and detects stale worker heartbeats", async () => {
+    await rollbackTest(async (tx) => {
+      const db = tx as unknown as Database;
+      const event = { service: "test-worker", provider: "queue", severity: "error" as const, category: "job_failed", description: "secret-like details\nwith controls", correlationId: randomUUID() };
+      const incidentId = await withDispatcherTransaction(db, async (dispatcherTx) => await recordOperationalIncidentInTransaction(dispatcherTx, event));
+      const sameIncidentId = await withDispatcherTransaction(db, async (dispatcherTx) => await recordOperationalIncidentInTransaction(dispatcherTx, event));
+      expect(sameIncidentId).toBe(incidentId);
+      const [incident] = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select().from(operationalIncidents).where(eq(operationalIncidents.id, incidentId!)));
+      expect(incident?.occurrenceCount).toBe(2);
+      expect(incident?.description).toBe("secret-like details with controls");
+
+      const start = new Date("2026-01-01T00:00:00.000Z");
+      const staleWorkerId = randomUUID();
+      const freshWorkerId = randomUUID();
+      const heartbeat = (workerInstanceId: string, now: Date) => writeWorkerHeartbeat({ db, now: () => now }, {
+        workerInstanceId, role: "consumer", service: "test-worker", startedAt: start, ready: true,
+        redisReady: true, databaseReady: true, storageReady: true, activeJobs: 0,
+        lastJobStartedAt: null, lastJobCompletedAt: null, staleAfterSeconds: 15,
+      });
+      await heartbeat(staleWorkerId, start);
+      await heartbeat(freshWorkerId, new Date(start.getTime() + 20_000));
+      const stale = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select().from(operationalIncidents).where(and(eq(operationalIncidents.category, "worker_offline"), eq(operationalIncidents.correlationId, staleWorkerId))));
+      expect(stale).toHaveLength(1);
+      const fresh = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select().from(workerHeartbeats).where(eq(workerHeartbeats.workerInstanceId, freshWorkerId)));
+      expect(fresh[0]?.ready).toBe(true);
+    });
+  });
+
+  it("queues tenant and recovery emails with cooldown, retries, deduplication and persistent delivery status", async () => {
+    await rollbackTest(async (tx) => {
+      let now = new Date("2026-10-01T12:00:00.000Z");
+      const db = tx as unknown as Database;
+      const context = { db, now: () => now };
+      const incidentId = await withDispatcherTransaction(db, async (dispatcherTx) => await recordOperationalIncidentInTransaction(dispatcherTx, {
+        service: "calendar-sync", provider: "google_calendar", severity: "error", category: "calendar_sync_failed", description: "Calendar sync failed\naccess_token=supersecret",
+      }, now));
+      const first = await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30 });
+      expect(first.queued).toBe(1);
+      expect((await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30 })).queued).toBe(0);
+      const claimed = await claimOperationalAlertDelivery(context);
+      expect(claimed).toMatchObject({ incidentId, eventType: "opened", status: "sending", attemptCount: 1 });
+      expect(claimed?.body).toContain(`/internal?incident=${incidentId}`);
+      expect(claimed?.body).not.toContain("supersecret");
+      await finishOperationalAlertDelivery(context, { deliveryId: claimed!.id, success: false });
+      now = new Date(now.getTime() + 60_000);
+      expect(await claimOperationalAlertDelivery(context)).toBeNull();
+      now = new Date(now.getTime() + 120_000);
+      const retry = await claimOperationalAlertDelivery(context);
+      expect(retry).toMatchObject({ id: claimed!.id, status: "sending", attemptCount: 2 });
+      await finishOperationalAlertDelivery(context, { deliveryId: retry!.id, success: true });
+      now = new Date(now.getTime() + 31 * 60_000);
+      expect((await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30 })).queued).toBe(1);
+      const reminder = await claimOperationalAlertDelivery(context);
+      expect(reminder?.eventType).toBe("opened");
+      await finishOperationalAlertDelivery(context, { deliveryId: reminder!.id, success: true });
+      await resolveOperationalIncident(context, { service: "calendar-sync", provider: "google_calendar", category: "calendar_sync_failed" });
+      now = new Date(now.getTime() + 1_000);
+      expect((await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30 })).queued).toBe(1);
+      const recovery = await claimOperationalAlertDelivery(context);
+      expect(recovery?.eventType).toBe("recovery");
+      await finishOperationalAlertDelivery(context, { deliveryId: recovery!.id, success: true });
+      const deliveries = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select().from(operationalAlertDeliveries));
+      expect(deliveries.filter((delivery) => delivery.incidentId === incidentId)).toHaveLength(3);
+      expect(deliveries.filter((delivery) => delivery.incidentId === incidentId).map((delivery) => delivery.status)).toEqual(["sent", "sent", "sent"]);
+    });
+  });
+});

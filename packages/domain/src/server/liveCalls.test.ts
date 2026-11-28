@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   reserveOutboundCallAttempt: vi.fn(),
   recordUnitEconomicsEvent: vi.fn(),
   enqueueOutbox: vi.fn(),
+  requireTenantCapability: vi.fn(),
 }));
 
 vi.mock("@lobbystack/db", async (original) => ({
@@ -19,6 +20,7 @@ vi.mock("@lobbystack/db", async (original) => ({
 
 vi.mock("./voice", () => ({ completeCall: mocks.completeCall, setTransferState: mocks.setTransferState, startCall: mocks.startCall, upsertTranscript: mocks.upsertTranscript }));
 vi.mock("./billing", () => ({ reserveOutboundCallAttempt: mocks.reserveOutboundCallAttempt }));
+vi.mock("./tenant-capabilities", () => ({ requireTenantCapability: mocks.requireTenantCapability }));
 vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEvent: mocks.recordUnitEconomicsEvent }));
 vi.mock("./demos", () => ({ recordProspectDemoCallOutcome: vi.fn() }));
 

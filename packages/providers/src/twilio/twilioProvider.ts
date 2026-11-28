@@ -21,6 +21,12 @@ export type TwilioCallPricing = {
   providerCostUsd?: number;
 };
 
+export type TwilioCallState = {
+  status: string;
+  durationSeconds: number | null;
+  updatedAt?: string;
+};
+
 export type AvailablePhoneNumber = {
   phoneE164: string;
   locality?: string;
@@ -110,6 +116,12 @@ export class TwilioProvider {
       if (!best || distance < best.distance) best = { sid: call.sid, distance };
     }
     return best?.sid;
+  }
+
+  async getCallState(input: { providerCallId: string }): Promise<TwilioCallState> {
+    const call = await this.client.calls(input.providerCallId).fetch();
+    const duration = finiteNumber(call.duration);
+    return { status: String(call.status ?? "unknown").toLowerCase(), durationSeconds: duration !== undefined ? Math.max(0, Math.trunc(duration)) : null, ...(call.dateUpdated ? { updatedAt: call.dateUpdated.toISOString() } : {}) };
   }
 
   async getCallPricing(input: { providerCallId: string }): Promise<TwilioCallPricing> {

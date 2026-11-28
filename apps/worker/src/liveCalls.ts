@@ -150,7 +150,7 @@ function logError(sessionId: string, operation: string) {
  * and creates or accepts the OpenAI session, then calls this endpoint so the
  * worker holds the sideband for the rest of the call.
  */
-export function createLiveCallHandler(input: { domain: DomainContext }) {
+export function createLiveCallHandler(input: { domain: DomainContext; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
   const active = new Map<string, { request: AttachRequest; controller: LiveCallController }>();
   // Sessions whose attach is still loading, so an overlapping duplicate attach
   // doesn't open a second sideband that would answer the same delegations.
@@ -354,6 +354,7 @@ export function createLiveCallHandler(input: { domain: DomainContext }) {
       if (signal?.aborted) cancelStartup();
       await startup;
       console.info(JSON.stringify({ event: "live.call.ready", sessionId: request.sessionId, businessId: request.businessId, channel: request.channel }));
+      if (input.onProviderSuccess) void input.onProviderSuccess({ businessId: request.businessId, provider: "openai" }).catch((error) => console.error("could not record OpenAI recovery", error instanceof Error ? error.name : "Error"));
     } catch (error) {
       active.delete(request.sessionId);
       setPresence(request, false);
@@ -394,6 +395,8 @@ export function createLiveCallHandler(input: { domain: DomainContext }) {
       if (!response.destroyed && !response.writableEnded) reply(response, 202, { ok: true });
     } catch (error) {
       const startup = error instanceof LiveCallStartupError ? error : undefined;
+      const errorCode = startup?.errorCode ?? safeCode(error) ?? "";
+      if (startup && !attachAbort.signal.aborted && attachIdentity && input.onProviderFailure) void input.onProviderFailure({ businessId: attachIdentity.businessId, provider: "openai", authenticationFailure: /auth|credential|api.?key|401|403|invalid.?key/i.test(errorCode) }).catch((failure) => console.error("could not record OpenAI incident", failure instanceof Error ? failure.name : "Error"));
       console.error(JSON.stringify({
         event: "live.attach.failed",
         operation: startup ? "controller_start" : "worker_attach",

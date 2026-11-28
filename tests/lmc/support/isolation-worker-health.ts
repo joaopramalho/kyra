@@ -7,6 +7,11 @@ import {
 
 /** Real Node server and HTTP transport; health reports global operational state, never business data. */
 export async function probeWorkerHealth() {
+  // Pilot-mode allowlist behavior is covered by isolation-pilot-worker. Exercise
+  // the ordinary health contract here even when the broader acceptance run is
+  // configured with pilot mode enabled for its real HTTP route probes.
+  const previousPilotMode = process.env.LMC_PILOT_MODE;
+  delete process.env.LMC_PILOT_MODE;
   const failures: string[] = [],
     probed: string[] = [];
   const state: WorkerHealthState = {
@@ -128,5 +133,7 @@ export async function probeWorkerHealth() {
       server.close((error) => (error ? reject(error) : resolve()));
       server.closeAllConnections();
     });
+    if (previousPilotMode === undefined) delete process.env.LMC_PILOT_MODE;
+    else process.env.LMC_PILOT_MODE = previousPilotMode;
   }
 }

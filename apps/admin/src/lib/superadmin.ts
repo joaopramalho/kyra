@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 
 import { users, withBusinessTransaction } from "@lobbystack/db";
-import { requirePlatformAdmin } from "@lobbystack/domain";
+import { listManagedOperationalAlertDeliveries, listManagedOperationalIncidents, listManagedWorkerHealth, requirePlatformAdmin } from "@lobbystack/domain";
 
 import { getSession, type Session } from "./auth";
 import { getAppDatabase } from "./api-helpers";
@@ -82,7 +82,13 @@ export async function listSuperAdminClients(input: { userId: string; search?: st
 }
 
 export async function getSuperAdminOverview(userId: string) {
-  return await withBusinessTransaction(getAppDatabase().db, { userId, actorType: "operator" }, async (tx) => {
+  const db = getAppDatabase().db;
+  const [operations, incidents, alertDeliveries] = await Promise.all([
+    listManagedWorkerHealth({ db }, { actorUserId: userId }),
+    listManagedOperationalIncidents({ db }, { actorUserId: userId, status: "open", limit: 20 }),
+    listManagedOperationalAlertDeliveries({ db }, { actorUserId: userId, limit: 10 }),
+  ]);
+  const overview = await withBusinessTransaction(db, { userId, actorType: "operator" }, async (tx) => {
     const countsResult = await tx.execute<{ lifecycle: SuperAdminLifecycle; clientCount: string | number }>(sql`
       select lifecycle, client_count as "clientCount" from app.superadmin_overview()
     `);
@@ -100,4 +106,5 @@ export async function getSuperAdminOverview(userId: string) {
       recent: recent.rows.map(({ totalCount: _totalCount, ...client }) => client),
     };
   });
+  return { ...overview, operations, incidents, alertDeliveries };
 }

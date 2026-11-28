@@ -29,6 +29,7 @@ import {
   classifyWebVoiceProviderId,
   completeReconciledWebVoiceCall,
   listStalledWebVoiceCalls,
+  reconcileTerminalTelephoneCall,
   summarizeReconciliation,
   WEB_VOICE_DEFAULT_CAP_MS,
   WEB_VOICE_RECONCILE_GRACE_MS,
@@ -253,6 +254,35 @@ describe("completeReconciledWebVoiceCall", () => {
       businessId, callId: callRow().id as string,
       evidence: { kind: "provider_terminal", reference: "OPS-11", providerCallId: "rtc_real_call", providerDurationSeconds: 10 },
     })).resolves.toMatchObject({ outcome: "rejected", callId: callRow().id, code: "completion_conflict" });
+  });
+});
+
+describe("reconcileTerminalTelephoneCall", () => {
+  it("retains a capacity slot when Twilio reports that a call is still active", async () => {
+    mocks.selectRows = [callRow()];
+    await expect(reconcileTerminalTelephoneCall({} as never, { businessId, callId: callRow().id as string, expectedProviderCallId: "rtc_real_call", providerStatus: "in-progress", providerDurationSeconds: null })).resolves.toMatchObject({ outcome: "still_active" });
+    expect(mocks.completeCall).not.toHaveBeenCalled();
+  });
+
+  it("does not release capacity for unknown provider state or unknown completed duration", async () => {
+    mocks.selectRows = [callRow()];
+    await expect(reconcileTerminalTelephoneCall({} as never, { businessId, callId: callRow().id as string, expectedProviderCallId: "rtc_real_call", providerStatus: "mystery", providerDurationSeconds: null })).resolves.toMatchObject({ outcome: "unknown_provider_state" });
+    mocks.selectRows = [callRow()];
+    await expect(reconcileTerminalTelephoneCall({} as never, { businessId, callId: callRow().id as string, expectedProviderCallId: "rtc_real_call", providerStatus: "completed", providerDurationSeconds: null })).resolves.toMatchObject({ outcome: "rejected", code: "provider_duration_unknown" });
+    expect(mocks.completeCall).not.toHaveBeenCalled();
+  });
+
+  it("finalizes a Twilio terminal call once with provider duration and a binding fence", async () => {
+    mocks.selectRows = [callRow()];
+    mocks.completeCall.mockResolvedValueOnce(true);
+    await expect(reconcileTerminalTelephoneCall({} as never, { businessId, callId: callRow().id as string, expectedProviderCallId: "rtc_real_call", providerStatus: "completed", providerDurationSeconds: 42, nowMs: Date.now() })).resolves.toMatchObject({ outcome: "completed", durationSeconds: 42 });
+    expect(mocks.completeCall).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ status: "completed", providerDurationSeconds: 42, mediaDurationSeconds: 42, expectedProviderCallId: "rtc_real_call" }));
+  });
+
+  it("keeps late and duplicate reconciliation callbacks idempotent", async () => {
+    mocks.selectRows = [callRow({ endedAt: new Date() })];
+    await expect(reconcileTerminalTelephoneCall({} as never, { businessId, callId: callRow().id as string, expectedProviderCallId: "rtc_real_call", providerStatus: "completed", providerDurationSeconds: 1 })).resolves.toMatchObject({ outcome: "already_finalized" });
+    expect(mocks.completeCall).not.toHaveBeenCalled();
   });
 });
 
