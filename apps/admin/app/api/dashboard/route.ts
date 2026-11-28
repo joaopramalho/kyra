@@ -71,7 +71,6 @@ export async function GET(request: Request) {
         businessId,
         kpis: {
           calls: { total: currentCallsTotal, deltaPercent: percentageDelta(currentCallsTotal, previousCallsTotal) },
-          messages: { total: aggregates?.messagesCurrent ?? 0, deltaPercent: percentageDelta(aggregates?.messagesCurrent ?? 0, aggregates?.messagesPrevious ?? 0) },
           appointments: { total: aggregates?.appointmentsCurrent ?? 0, deltaPercent: percentageDelta(aggregates?.appointmentsCurrent ?? 0, aggregates?.appointmentsPrevious ?? 0) },
           averageDuration: { totalSeconds: currentDuration, deltaSeconds: currentDuration - previousDuration },
         },

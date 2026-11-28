@@ -43,4 +43,5 @@ it("keeps email workspace translation keys aligned across locales", () => {
       .sort();
   }
   expect(keys(localeResources.fr.lmc!)).toEqual(keys(localeResources.en.lmc!));
+  expect(keys(localeResources.fr.internal!)).toEqual(keys(localeResources.en.internal!));
 });

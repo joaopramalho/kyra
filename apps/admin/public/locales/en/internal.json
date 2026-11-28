@@ -1,0 +1,69 @@
+{
+  "navigation": {
+    "ariaLabel": "Internal operations navigation",
+    "overview": "Overview",
+    "clients": "Clients",
+    "billing": "Billing",
+    "superAdmin": "Super Admin"
+  },
+  "overview": {
+    "eyebrow": "Internal operations",
+    "title": "Operations overview",
+    "description": "A live view of customer readiness, platform health, and work that needs attention.",
+    "createClient": "Create client",
+    "viewClients": "View all clients",
+    "metrics": {
+      "total": "Managed clients",
+      "active": "Active customers",
+      "ready": "Ready to test",
+      "attention": "Needs attention"
+    },
+    "health": {
+      "title": "Worker health",
+      "description": "Latest persisted worker heartbeats. No heartbeat is shown as unknown.",
+      "healthy": "Healthy",
+      "degraded": "Degraded",
+      "offline": "Offline",
+      "unknown": "Unknown",
+      "noWorkers": "No worker heartbeat has been recorded.",
+      "heartbeat": "Last heartbeat",
+      "activeJobs": "Active jobs",
+      "workers": "Workers"
+    },
+    "incidents": {
+      "title": "Open incidents",
+      "description": "Operational failures and outages that may need intervention.",
+      "empty": "No open incidents are recorded.",
+      "platform": "Platform-wide",
+      "tenant": "Client {{id}}",
+      "occurrences": "{{count}} occurrences",
+      "viewClient": "Open client"
+    },
+    "deliveries": {
+      "title": "Internal alert delivery",
+      "description": "Recent delivery attempts for operational notifications.",
+      "empty": "No alert delivery attempts have been recorded.",
+      "attempts": "{{count}} attempts",
+      "sent": "Sent",
+      "failed": "Failed",
+      "pending": "Pending"
+    },
+    "lifecycle": {
+      "title": "Client lifecycle",
+      "description": "Current onboarding and operating state across managed clients.",
+      "draft": "Draft",
+      "needs_connection": "Needs connection",
+      "ready_for_test": "Ready for test",
+      "active": "Active",
+      "paused": "Paused",
+      "error": "Error"
+    },
+    "recent": {
+      "title": "Recently updated",
+      "emptyTitle": "No managed clients yet",
+      "emptyDescription": "Create a client to begin the onboarding workflow.",
+      "ownerUnknown": "Owner not assigned",
+      "updated": "Updated {{date}}"
+    }
+  }
+}

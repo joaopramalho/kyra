@@ -1,0 +1,69 @@
+{
+  "navigation": {
+    "ariaLabel": "Navigation des opérations internes",
+    "overview": "Vue d’ensemble",
+    "clients": "Clients",
+    "billing": "Facturation",
+    "superAdmin": "Superadministration"
+  },
+  "overview": {
+    "eyebrow": "Opérations internes",
+    "title": "Vue des opérations",
+    "description": "Suivez la préparation des clients, l’état de la plateforme et les tâches à traiter.",
+    "createClient": "Créer un client",
+    "viewClients": "Voir tous les clients",
+    "metrics": {
+      "total": "Clients gérés",
+      "active": "Clients actifs",
+      "ready": "Prêts pour un test",
+      "attention": "À traiter"
+    },
+    "health": {
+      "title": "État des workers",
+      "description": "Derniers signaux de présence enregistrés. Sans signal, l’état est inconnu.",
+      "healthy": "Opérationnel",
+      "degraded": "Dégradé",
+      "offline": "Hors ligne",
+      "unknown": "Inconnu",
+      "noWorkers": "Aucun signal de présence de worker n’a été enregistré.",
+      "heartbeat": "Dernier signal",
+      "activeJobs": "Tâches actives",
+      "workers": "Workers"
+    },
+    "incidents": {
+      "title": "Incidents ouverts",
+      "description": "Pannes et problèmes opérationnels pouvant nécessiter une intervention.",
+      "empty": "Aucun incident ouvert n’est enregistré.",
+      "platform": "Plateforme",
+      "tenant": "Client {{id}}",
+      "occurrences": "{{count}} occurrences",
+      "viewClient": "Ouvrir le client"
+    },
+    "deliveries": {
+      "title": "Envoi des alertes internes",
+      "description": "Tentatives récentes d’envoi des notifications opérationnelles.",
+      "empty": "Aucune tentative d’envoi d’alerte n’a été enregistrée.",
+      "attempts": "{{count}} tentatives",
+      "sent": "Envoyée",
+      "failed": "Échec",
+      "pending": "En attente"
+    },
+    "lifecycle": {
+      "title": "Cycle de vie des clients",
+      "description": "État actuel de l’intégration et de l’exploitation des clients gérés.",
+      "draft": "Brouillon",
+      "needs_connection": "Connexion requise",
+      "ready_for_test": "Prêt pour un test",
+      "active": "Actif",
+      "paused": "En pause",
+      "error": "Erreur"
+    },
+    "recent": {
+      "title": "Modifications récentes",
+      "emptyTitle": "Aucun client géré pour le moment",
+      "emptyDescription": "Créez un client pour commencer son intégration.",
+      "ownerUnknown": "Aucun propriétaire attribué",
+      "updated": "Mis à jour le {{date}}"
+    }
+  }
+}

@@ -37,7 +37,6 @@ type DashboardSummary = {
   businessId: string;
   kpis: {
     calls: { total: number; deltaPercent: number };
-    messages: { total: number; deltaPercent: number };
     appointments: { total: number; deltaPercent: number };
     averageDuration: { totalSeconds: number; deltaSeconds: number };
   };

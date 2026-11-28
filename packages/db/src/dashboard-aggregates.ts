@@ -5,8 +5,6 @@ export type DashboardAggregates = {
   callsPrevious: number;
   appointmentsCurrent: number;
   appointmentsPrevious: number;
-  messagesCurrent: number;
-  messagesPrevious: number;
   averageDurationCurrent: number;
   averageDurationPrevious: number;
   monthlyCalls: Array<{ month: string; total: number }>;
@@ -25,8 +23,6 @@ export function dashboardAggregatesQuery(input: { businessId: string; currentSta
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.previousStart} AND started_at < ${input.currentStart}) AS "callsPrevious",
       (SELECT count(*)::int FROM appointments WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.currentStart}) AS "appointmentsCurrent",
       (SELECT count(*)::int FROM appointments WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.previousStart} AND created_at < ${input.currentStart}) AS "appointmentsPrevious",
-      (SELECT count(*)::int FROM messages WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.currentStart}) AS "messagesCurrent",
-      (SELECT count(*)::int FROM messages WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.previousStart} AND created_at < ${input.currentStart}) AS "messagesPrevious",
       (SELECT COALESCE(ROUND(AVG(duration)::numeric), 0)::int FROM (
         SELECT ${durationExpression} AS duration FROM calls
         WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}
