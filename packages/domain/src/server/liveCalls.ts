@@ -3,6 +3,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { calls, contacts, enqueueOutbox, withBusinessTransaction } from "@lobbystack/db";
 
 import { reserveOutboundCallAttempt } from "./billing";
+import { requireTenantCapability } from "./tenant-capabilities";
 import type { DomainContext } from "./context";
 import { recordProspectDemoCallOutcome } from "./demos";
 import { recordUnitEconomicsEvent } from "./unitEconomics";
@@ -113,6 +114,7 @@ export async function saveLiveCallTurn(context: DomainContext, input: { business
  * the plan has no attempts left, so the agent can take a message instead.
  */
 export async function prepareLiveCallTransfer(context: DomainContext, input: { businessId: string; callId: string }): Promise<boolean> {
+  await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => await requireTenantCapability(tx, input.businessId, "outbound_voice"));
   await setTransferState(context, { businessId: input.businessId, callId: input.callId, transferState: "requested" });
   const reservation = await reserveOutboundCallAttempt(context, { businessId: input.businessId, sourceKey: `outbound_call:${input.callId}` });
   await setTransferState(context, { businessId: input.businessId, callId: input.callId, transferState: reservation.allowed ? "preparing" : "released" });

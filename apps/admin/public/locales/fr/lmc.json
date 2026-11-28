@@ -67,6 +67,8 @@
   "search": "Rechercher des prospects",
   "loading": "Chargement…",
   "noWorkspace": "Sélectionnez un espace de travail pour afficher les prospects.",
+  "emailDisabled": "La fonction e-mail est désactivée pour cet espace de travail. Contactez votre administrateur si vous souhaitez l’activer.",
+  "refreshCapability": "Vérifier à nouveau l’état de l’e-mail",
   "loadFailed": "Impossible de charger les prospects. Actualisez pour réessayer.",
   "empty": "Aucun prospect trouvé.",
   "previous": "Précédent",

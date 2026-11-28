@@ -85,6 +85,20 @@ function setup(role = "business_owner", options: { appointment?: unknown; events
   return { client, fetchMock };
 }
 describe("email lead workspace", () => {
+  it("stops polling and renders the disabled state when the server rejects Email access", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    clients.push(client);
+    client.setQueryData(["businesses"], { businesses: [{ businessId: "business", active: true, role: "business_owner" }] });
+    const fetchMock = vi.fn(async (url: string) => url.startsWith("/api/lmc/settings")
+      ? Response.json({ enabled: true, providerMode: "live" })
+      : Response.json({ error: "Email is disabled.", code: "tenant_capability_disabled" }, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<QueryClientProvider client={client}><LiveLmcLeadsSurface /></QueryClientProvider>);
+
+    expect(await screen.findByText("emailDisabled")).toBeTruthy();
+    expect(fetchMock.mock.calls.filter(([url]) => url.startsWith("/api/leads"))).toHaveLength(1);
+  });
+
   it("shows persisted appointment state separately from calendar sync and renders lead activity", async () => {
     setup("business_owner", {
       appointment: {

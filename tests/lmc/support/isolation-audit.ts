@@ -10,6 +10,7 @@ import { probePilotDashboardContext } from "./isolation-pilot-dashboard";
 import { probePilotIntegrationsContext } from "./isolation-pilot-integrations";
 import { probePilotVoiceContext } from "./isolation-pilot-voice";
 import { probePilotWorker } from "./isolation-pilot-worker";
+import { probePublicApiContext } from "./isolation-public-api";
 import { probeAdminHealthContext } from "./isolation-admin-health";
 import { openLmcTestDatabase } from "./database";
 import {
@@ -71,6 +72,9 @@ export async function runTenantIsolationAudit() {
         // Token-rotation controls revoke the fixture capture URLs; exercise
         // public capabilities first, without relaxing either set of assertions.
         await probePilotPublicContext(context);
+        // The managed pilot now exposes the existing tenant-scoped API-key
+        // controls; include their real bearer-key flow in the exhaustive audit.
+        await probePublicApiContext(context);
         await probePilotWebhookContext(context);
         await probeEmailMutationContext(context);
         // The integration probes enqueue calendar reconciliation and disconnect

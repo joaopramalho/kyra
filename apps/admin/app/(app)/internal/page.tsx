@@ -45,6 +45,22 @@ export default async function SuperAdminOverviewPage() {
         <MetricCard icon={FlaskConical} label="Ready for test" value={overview.counts.ready_for_test} tone="text-violet-600 dark:text-violet-400" />
         <MetricCard icon={AlertTriangle} label="Needs attention" value={overview.needsAttention} tone="text-amber-600 dark:text-amber-400" />
       </div>
+      <div className="grid gap-5 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="border-b border-border pb-5"><CardTitle>Worker availability</CardTitle><p className="mt-1 text-sm text-muted-foreground">Persisted heartbeats and dependency readiness. No heartbeat means availability is unknown.</p></CardHeader>
+          <CardContent className="space-y-3 pt-5">
+            <div className="flex gap-2 text-sm"><Badge variant="outline">{overview.operations.summary.healthy} healthy</Badge><Badge variant="outline">{overview.operations.summary.degraded} degraded</Badge><Badge variant="outline">{overview.operations.summary.offline} offline</Badge></div>
+            {overview.operations.workers.length === 0 ? <p className="text-sm text-muted-foreground">Unknown · no worker heartbeat has been recorded.</p> : overview.operations.workers.slice(0, 8).map((worker) => <div className="flex items-center justify-between gap-3 rounded-lg border border-border p-3" key={String(worker.worker_instance_id)}><div><p className="text-sm font-medium">{String(worker.service)} · {String(worker.role)}</p><p className="text-xs text-muted-foreground">Heartbeat {new Date(String(worker.heartbeat_at)).toLocaleString()} · {String(worker.active_jobs)} active jobs</p></div><Badge variant="outline">{String(worker.health_status)}</Badge></div>)}
+          </CardContent>
+        </Card>
+        <Card>
+          <CardHeader className="border-b border-border pb-5"><CardTitle>Open operational incidents</CardTitle><p className="mt-1 text-sm text-muted-foreground">Tenant scoped queue failures and worker outages.</p></CardHeader>
+          <CardContent className="divide-y divide-border">
+            {overview.incidents.data.length === 0 ? <p className="py-6 text-sm text-muted-foreground">No open incidents recorded.</p> : overview.incidents.data.slice(0, 8).map((incident) => <div className="py-3" key={incident.id}><div className="flex items-center justify-between gap-2"><p className="text-sm font-medium">{incident.category}</p><Badge variant="outline">{incident.severity}</Badge></div><p className="mt-1 text-sm text-muted-foreground">{incident.description}</p><p className="mt-1 text-xs text-muted-foreground">{incident.businessId ? `Tenant ${incident.businessId}` : "Platform wide"} · {incident.occurrenceCount} occurrences · {new Date(incident.lastSeenAt).toLocaleString()}</p></div>)}
+            <div className="pt-4"><p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Internal email delivery</p>{overview.alertDeliveries.length === 0 ? <p className="mt-2 text-sm text-muted-foreground">No alert email delivery has been recorded yet.</p> : overview.alertDeliveries.slice(0, 5).map((delivery) => <div className="flex items-center justify-between gap-3 py-2" key={delivery.id}><span className="text-xs">{delivery.eventType} · {delivery.businessId ? `tenant ${delivery.businessId.slice(0, 8)}` : "platform"} · {delivery.attemptCount} attempt(s)</span><span className={`text-xs ${delivery.status === "sent" ? "text-emerald-600" : delivery.status === "failed" ? "text-destructive" : "text-muted-foreground"}`}>{delivery.status}{delivery.lastError ? ` · ${delivery.lastError}` : ""}</span></div>)}</div>
+          </CardContent>
+        </Card>
+      </div>
       <Card>
         <CardHeader className="flex-row items-center justify-between border-b border-border pb-5">
           <div><CardTitle>Lifecycle</CardTitle><p className="mt-1 text-sm text-muted-foreground">Current state across every managed client.</p></div>

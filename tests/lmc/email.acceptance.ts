@@ -23,6 +23,16 @@ describe("LMC lead-to-booking acceptance", () => {
     expect((await h.lead(lead.id)).status).toBe("qualifying");
   });
 
+  it("does not process queued leads after the tenant email automation capability is disabled", async () => {
+    const lead = await h.capture({ email: "disabled@example.invalid", message: "Can you help with my roof?" });
+    await h.disableEmailAutomation();
+    const result = await h.work();
+    expect(result.failed).toBe(0);
+    expect(h.mail.to("disabled@example.invalid")).toHaveLength(0);
+    expect(h.model.calls).toHaveLength(0);
+    expect((await h.lead(lead.id)).status).toBe("new");
+  });
+
   it("b: declines an out-of-area ZIP, flags the lead and creates no booking", async () => {
     const lead = await h.capture({ email: "outside@example.invalid", message: "Roof repair at my home in ZIP 90210." });
     await h.work();

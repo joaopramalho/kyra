@@ -567,7 +567,7 @@ export async function probePublicApiContext({
       [tenant],
     );
     const queue = await db.admin.pool.query(
-      "select 1 from outbox_messages where business_id=$1 and topic='snapshot.refresh' and payload->>'businessId'=$1::text",
+      "select 1 from outbox_messages where business_id=$1 and topic='snapshot.refresh' and payload->>'businessId'=$1::text and payload->>'reason'='business_updated'",
       [tenant],
     );
     check(

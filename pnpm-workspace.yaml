@@ -94,6 +94,7 @@ allowBuilds:
   core-js: true
   esbuild: true
   keytar: false
+  msgpackr-extract: false
   msw: true
   protobufjs: true
   puppeteer: false

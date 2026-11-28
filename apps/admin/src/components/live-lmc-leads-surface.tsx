@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { requestJson } from "@/lib/request-json";
+import { isTenantCapabilityDisabled, requestJson } from "@/lib/request-json";
 
 type Business = { businessId: string; active: boolean; role: string };
 type Lead = {
@@ -97,7 +97,8 @@ function LeadWorkspace({ business }: { business: Business }) {
       if (view !== "all") params.set("view", view);
       return requestJson<{ items: Lead[]; summary: Record<string, number>; aiActiveCount: number; hasNext: boolean; role: string }>(`/api/leads?${params}`, { signal });
     },
-    refetchInterval: 10_000,
+    retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
+    refetchInterval: (query) => isTenantCapabilityDisabled(query.state.error) ? false : 10_000,
   });
   const summary = list.data?.summary ?? {};
   const metrics = [
@@ -144,7 +145,7 @@ function LeadWorkspace({ business }: { business: Business }) {
           </div>
           <CardContent className="flex min-h-0 flex-1 flex-col gap-3 p-3">
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {list.isError ? <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4" role="alert"><p className="text-sm text-destructive">{t("loadFailed")}</p><Button className="mt-3" size="sm" variant="outline" onClick={() => void list.refetch()}><RefreshCw data-icon="inline-start" />{t("retry")}</Button></div>
+              {list.isError ? <div className="rounded-xl border border-destructive/20 bg-destructive/5 p-4" role={isTenantCapabilityDisabled(list.error) ? "status" : "alert"}><p className="text-sm text-destructive">{isTenantCapabilityDisabled(list.error) ? t("emailDisabled") : t("loadFailed")}</p>{!isTenantCapabilityDisabled(list.error) ? <Button className="mt-3" size="sm" variant="outline" onClick={() => void list.refetch()}><RefreshCw data-icon="inline-start" />{t("retry")}</Button> : null}</div>
                 : list.isPending ? <div className="flex flex-col gap-2" role="status">{Array.from({ length: 6 }, (_, index) => <LeadRowSkeleton key={index} />)}</div>
                 : list.data.items.length === 0 ? <div className="flex min-h-64 flex-col items-center justify-center p-5 text-center"><Search className="size-5 text-muted-foreground" /><p className="mt-3 font-medium">{t(search || status !== "all" || view !== "all" ? "noMatchesTitle" : "emptyTitle")}</p><p className="mt-1 text-sm text-muted-foreground">{t(search || status !== "all" || view !== "all" ? "noMatches" : "empty")}</p></div>
                 : <ul className="flex flex-col gap-1">{list.data.items.map((lead) => <li key={lead.id}><LeadListRow lead={lead} locale={i18n.language} selected={selected === lead.id} onClick={() => setSelected(lead.id)} /></li>)}</ul>}
@@ -271,7 +272,8 @@ function LeadConversation({
         { signal },
       ),
     getNextPageParam: (page) => page.nextBefore ?? undefined,
-    refetchInterval: 5_000,
+    retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
+    refetchInterval: (query) => isTenantCapabilityDisabled(query.state.error) ? false : 5_000,
   });
   const refresh = async () => {
     await Promise.all([
@@ -305,6 +307,16 @@ function LeadConversation({
   });
 
   if (detail.isError) {
+    if (isTenantCapabilityDisabled(detail.error)) {
+      return (
+        <Card className="rounded-2xl" role="status">
+          <CardContent className="flex min-h-72 flex-col items-center justify-center gap-3 text-center">
+            <p className="text-sm text-muted-foreground">{t("emailDisabled")}</p>
+            <Button onClick={onBack} variant="outline">{t("backToLeads")}</Button>
+          </CardContent>
+        </Card>
+      );
+    }
     return (
       <Card className="rounded-2xl">
         <CardContent className="flex min-h-72 flex-col items-center justify-center gap-3 text-center">

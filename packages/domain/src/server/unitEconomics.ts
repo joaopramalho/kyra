@@ -10,6 +10,7 @@ export type UnitEconomicsEventInput = {
   eventKind: string;
   channel: string;
   costUsd?: number | null | undefined;
+  costBasis?: "actual" | "estimated" | "unknown" | undefined;
   occurredAt?: Date;
   quantity?: number;
   quantityUnit?: string;
@@ -44,11 +45,11 @@ function roundUnitCost(total: number, denominator: number): number {
   return denominator > 0 ? roundUsd(total / denominator) : 0;
 }
 
-function configuredMonthlyInfraCostUsd(): number {
-  const databaseCost = Number(process.env.UNIT_ECONOMICS_MONTHLY_DATABASE_COST_USD ?? "0");
-  const hostingCost = Number(process.env.UNIT_ECONOMICS_MONTHLY_HOSTING_COST_USD ?? "0");
-  const storageCost = Number(process.env.UNIT_ECONOMICS_MONTHLY_STORAGE_COST_USD ?? "0");
-  return roundUsd([databaseCost, hostingCost, storageCost].reduce((sum, value) => sum + (Number.isFinite(value) ? Math.max(0, value) : 0), 0));
+function configuredMonthlyInfraCosts() {
+  const names = ["UNIT_ECONOMICS_MONTHLY_DATABASE_COST_USD", "UNIT_ECONOMICS_MONTHLY_HOSTING_COST_USD", "UNIT_ECONOMICS_MONTHLY_STORAGE_COST_USD"] as const;
+  const components = Object.fromEntries(names.map((name) => [name, process.env[name]?.trim() ? Number(process.env[name]) : null]));
+  const complete = Object.values(components).every((value) => value !== null && Number.isFinite(value) && value >= 0);
+  return { components, totalUsd: complete ? roundUsd(Object.values(components).reduce<number>((sum, value) => sum + (value ?? 0), 0)) : null };
 }
 
 export async function recordUnitEconomicsEventInTransaction(tx: DatabaseTransaction, input: UnitEconomicsEventInput): Promise<string> {
@@ -61,6 +62,7 @@ export async function recordUnitEconomicsEventInTransaction(tx: DatabaseTransact
     eventKind: input.eventKind,
     channel: input.channel,
     costUsd: safeCost(input.costUsd),
+    costBasis: input.costUsd == null ? "unknown" : input.costBasis ?? (["voice_ai", "dashboard_ai"].includes(input.eventKind) ? "estimated" : "actual"),
     ...(input.quantity !== undefined ? { quantity: input.quantity } : {}),
     ...(input.quantityUnit !== undefined ? { quantityUnit: input.quantityUnit } : {}),
     ...(input.provider !== undefined ? { provider: input.provider } : {}),
@@ -78,7 +80,7 @@ export async function recordUnitEconomicsEventInTransaction(tx: DatabaseTransact
     ...(input.operatorNotificationDeliveryId !== undefined ? { operatorNotificationDeliveryId: input.operatorNotificationDeliveryId } : {}),
     updatedAt: new Date(),
   };
-  const [event] = await tx.insert(unitEconomicsEvents).values(values).onConflictDoUpdate({ target: [unitEconomicsEvents.businessId, unitEconomicsEvents.eventKey], set: { monthKey: values.monthKey, occurredAt, eventKind: input.eventKind, channel: input.channel, costUsd: values.costUsd, ...(input.quantity !== undefined ? { quantity: input.quantity } : {}), ...(input.quantityUnit !== undefined ? { quantityUnit: input.quantityUnit } : {}), ...(input.provider !== undefined ? { provider: input.provider } : {}), ...(input.model !== undefined ? { model: input.model } : {}), ...(input.operation !== undefined ? { operation: input.operation } : {}), ...(input.pricingVersion !== undefined ? { pricingVersion: input.pricingVersion } : {}), ...(input.pricingSource !== undefined ? { pricingSource: input.pricingSource } : {}), ...(input.pricingEffectiveDate !== undefined ? { pricingEffectiveDate: input.pricingEffectiveDate } : {}), ...(input.pricingRates !== undefined ? { pricingRates: input.pricingRates } : {}), ...(input.tokenUsage !== undefined ? { tokenUsage: input.tokenUsage } : {}), ...(input.callId !== undefined ? { callId: input.callId } : {}), ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}), ...(input.messageId !== undefined ? { messageId: input.messageId } : {}), updatedAt: new Date() } }).returning({ id: unitEconomicsEvents.id });
+  const [event] = await tx.insert(unitEconomicsEvents).values(values).onConflictDoUpdate({ target: [unitEconomicsEvents.businessId, unitEconomicsEvents.eventKey], set: { monthKey: values.monthKey, occurredAt, eventKind: input.eventKind, channel: input.channel, costUsd: values.costUsd, costBasis: values.costBasis, ...(input.quantity !== undefined ? { quantity: input.quantity } : {}), ...(input.quantityUnit !== undefined ? { quantityUnit: input.quantityUnit } : {}), ...(input.provider !== undefined ? { provider: input.provider } : {}), ...(input.model !== undefined ? { model: input.model } : {}), ...(input.operation !== undefined ? { operation: input.operation } : {}), ...(input.pricingVersion !== undefined ? { pricingVersion: input.pricingVersion } : {}), ...(input.pricingSource !== undefined ? { pricingSource: input.pricingSource } : {}), ...(input.pricingEffectiveDate !== undefined ? { pricingEffectiveDate: input.pricingEffectiveDate } : {}), ...(input.pricingRates !== undefined ? { pricingRates: input.pricingRates } : {}), ...(input.tokenUsage !== undefined ? { tokenUsage: input.tokenUsage } : {}), ...(input.callId !== undefined ? { callId: input.callId } : {}), ...(input.conversationId !== undefined ? { conversationId: input.conversationId } : {}), ...(input.messageId !== undefined ? { messageId: input.messageId } : {}), updatedAt: new Date() } }).returning({ id: unitEconomicsEvents.id });
   if (!event) throw new Error("Unit economics event could not be recorded.");
   await enqueueOutbox(tx, { topic: "billing.refreshUnitEconomics", businessId: input.businessId, aggregateType: "unit_economics_event", aggregateId: event.id, dedupeKey: `unit-economics:${event.id}:${values.monthKey}:${values.costUsd}`, payload: { monthKey: values.monthKey } });
   return event.id;
@@ -94,6 +96,9 @@ export async function refreshUnitEconomicsMonth(context: DomainContext, input: {
     const events = await tx.select().from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, input.businessId), eq(unitEconomicsEvents.monthKey, targetMonth))).orderBy(asc(unitEconomicsEvents.occurredAt));
     const providerCostUsd = roundUsd(events.filter((event) => event.eventKind === "voice_provider" || event.eventKind === "sms_provider" || event.eventKind === "notification_provider" || event.eventKind === "operator_notification_provider").reduce((sum, event) => sum + (event.costUsd ?? 0), 0));
     const aiCostUsd = roundUsd(events.filter((event) => event.eventKind === "voice_ai" || event.eventKind === "dashboard_ai").reduce((sum, event) => sum + (event.costUsd ?? 0), 0));
+    const costBearingEvents = events.filter((event) => ["voice_provider", "sms_provider", "notification_provider", "operator_notification_provider", "voice_ai", "dashboard_ai"].includes(event.eventKind));
+    const missingCostEventCount = costBearingEvents.filter((event) => event.costUsd === null).length;
+    const costCompleteness = costBearingEvents.length === 0 ? "unknown" : missingCostEventCount === 0 ? "complete" : "partial";
     const voiceEvents = events.filter((event) => event.channel === "voice");
     const alertSmsEvents = events.filter((event) => event.eventKind === "notification_provider" || event.eventKind === "operator_notification_provider");
     const smsEvents = events.filter((event) => event.channel === "sms");
@@ -107,9 +112,16 @@ export async function refreshUnitEconomicsMonth(context: DomainContext, input: {
     const activeUsers = await tx.select({ count: sql<string>`count(distinct ${businessMemberships.userId})` }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active")));
     const activeUserCount = Number(activeUsers[0]?.count ?? 0);
     const activeBusinesses = await tx.select({ count: sql<string>`count(*)` }).from(businesses).where(eq(businesses.status, "active"));
-    const infraCostUsd = events.length > 0 ? roundUnitCost(configuredMonthlyInfraCostUsd(), Math.max(1, Number(activeBusinesses[0]?.count ?? 0))) : 0;
+    const infrastructure = configuredMonthlyInfraCosts();
+    const tenantCount = Math.max(1, Number(activeBusinesses[0]?.count ?? 0));
+    const estimate = events.length > 0 && infrastructure.totalUsd !== null ? roundUnitCost(infrastructure.totalUsd, tenantCount) : null;
+    const [prior] = await tx.select({ sharedInfraCostUsd: unitEconomicsRollups.sharedInfraCostUsd, costAssumptions: unitEconomicsRollups.costAssumptions }).from(unitEconomicsRollups).where(and(eq(unitEconomicsRollups.businessId, input.businessId), eq(unitEconomicsRollups.monthKey, targetMonth))).limit(1);
+    // Keep the first monthly estimate and its input snapshot stable when usage is later reconciled.
+    const sharedInfraCostUsd = prior?.costAssumptions && Object.keys(prior.costAssumptions).length ? prior.sharedInfraCostUsd : estimate;
+    const infraCostUsd = sharedInfraCostUsd ?? 0;
     const totalCostUsd = roundUsd(providerCostUsd + aiCostUsd + infraCostUsd);
-    const rollupValues = { businessId: input.businessId, monthKey: targetMonth, totalCostUsd, providerCostUsd, aiCostUsd, infraCostUsd, voiceCostUsd, smsCostUsd, alertSmsCostUsd, voiceCallCount, voiceMinutes, outboundSmsCount, smsThreadCount, activeUserCount, costPerVoiceCallUsd: roundUnitCost(totalCostUsd, voiceCallCount), costPerVoiceMinuteUsd: roundUnitCost(totalCostUsd, voiceMinutes), costPerOutboundSmsUsd: roundUnitCost(totalCostUsd, outboundSmsCount), costPerSmsThreadUsd: roundUnitCost(totalCostUsd, smsThreadCount), costPerActiveUserUsd: roundUnitCost(totalCostUsd, activeUserCount), costPerBusinessUsd: totalCostUsd, recomputedAt: new Date(), updatedAt: new Date() };
+    const costAssumptions = prior?.costAssumptions && Object.keys(prior.costAssumptions).length ? prior.costAssumptions : { source: "UNIT_ECONOMICS_MONTHLY_*_COST_USD", monthlyComponentsUsd: infrastructure.components, allocationTenantCount: tenantCount, pricingSnapshotAt: new Date().toISOString() };
+    const rollupValues = { businessId: input.businessId, monthKey: targetMonth, totalCostUsd, providerCostUsd, aiCostUsd, infraCostUsd, sharedInfraCostUsd, costAssumptions, voiceCostUsd, smsCostUsd, alertSmsCostUsd, voiceCallCount, voiceMinutes, outboundSmsCount, smsThreadCount, activeUserCount, costPerVoiceCallUsd: roundUnitCost(totalCostUsd, voiceCallCount), costPerVoiceMinuteUsd: roundUnitCost(totalCostUsd, voiceMinutes), costPerOutboundSmsUsd: roundUnitCost(totalCostUsd, outboundSmsCount), costPerSmsThreadUsd: roundUnitCost(totalCostUsd, smsThreadCount), costPerActiveUserUsd: roundUnitCost(totalCostUsd, activeUserCount), costPerBusinessUsd: totalCostUsd, costCompleteness, missingCostEventCount, recomputedAt: new Date(), updatedAt: new Date() };
     const [rollup] = await tx.insert(unitEconomicsRollups).values(rollupValues).onConflictDoUpdate({ target: [unitEconomicsRollups.businessId, unitEconomicsRollups.monthKey], set: rollupValues }).returning({ id: unitEconomicsRollups.id });
     if (!rollup) throw new Error("Unit economics rollup could not be refreshed.");
     return rollup.id;

@@ -132,6 +132,17 @@ export async function startCall(
     if (!callId) {
       throw new Error("Call could not be persisted.");
     }
+    if (input.billable !== false && !blocked) {
+      const admission = await tx.execute<{ allowed: boolean }>(sql`
+        select app.admit_operational_voice_call(${input.businessId}::uuid,${callId}::uuid,${new Date(input.startedAt ?? Date.now())}::timestamptz,${!existing[0]}::boolean) as allowed
+      `);
+      if (admission.rows[0]?.allowed === false) {
+        const error = new Error("The tenant's configured voice limit has been reached.") as Error & { status: number; code: string };
+        error.status = 402;
+        error.code = "operational_call_limit_reached";
+        throw error;
+      }
+    }
     let webCallMaxDurationMs = input.transport === "web_voice" ? normalizeWebCallMaxDurationMs(input.maxDurationMs) : undefined;
     if (input.billable !== false) {
       if (input.transport === "web_voice") {

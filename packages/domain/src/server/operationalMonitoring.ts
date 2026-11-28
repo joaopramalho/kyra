@@ -1,0 +1,340 @@
+import { createHash } from "node:crypto";
+import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { requirePlatformAdmin } from "../authz";
+
+type Context = { db: Database; now?: () => Date };
+export type WorkerHeartbeatInput = {
+  workerInstanceId: string; role: string; service: string; startedAt: Date; ready: boolean;
+  redisReady: boolean; databaseReady: boolean; storageReady: boolean; activeJobs: number;
+  lastJobStartedAt: Date | null; lastJobCompletedAt: Date | null; staleAfterSeconds?: number;
+};
+export type OperationalIncidentInput = {
+  businessId?: string | null; service: string; provider?: string | null;
+  severity: "info" | "warning" | "error" | "critical"; category: string;
+  description: string; correlationId?: string | null; fingerprintKey?: string;
+};
+
+export type OperationalAlertThresholds = {
+  cooldownMinutes: number;
+  repeatedCallFailures: number;
+  repeatedCallWindowMinutes: number;
+  repeatedJobFailures: number;
+  staleCallMinutes: number;
+  excessiveProviderCostPercentOfRevenue: number;
+};
+
+export const DEFAULT_OPERATIONAL_ALERT_THRESHOLDS: OperationalAlertThresholds = {
+  cooldownMinutes: 30,
+  repeatedCallFailures: 5,
+  repeatedCallWindowMinutes: 15,
+  repeatedJobFailures: 3,
+  staleCallMinutes: 30,
+  excessiveProviderCostPercentOfRevenue: 50,
+};
+
+function fingerprint(input: Pick<OperationalIncidentInput, "businessId" | "provider" | "service" | "category" | "fingerprintKey">) {
+  const key = [input.businessId ?? "global", input.provider ?? input.service, input.service, input.category, input.fingerprintKey ?? ""].join(":");
+  return createHash("sha256").update(key).digest("hex");
+}
+
+function sanitizeIncidentDescription(value: string) {
+  return value.replaceAll(/[\r\n\t]+/g, " ")
+    .replaceAll(/(authorization\s*[:=]\s*bearer\s+)[A-Za-z0-9._~+/-]+/gi, "$1[redacted]")
+    .replaceAll(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\s*[:=]\s*)[^\s,;]+/gi, "$1[redacted]")
+    .slice(0, 500) || "Operational failure recorded.";
+}
+
+export async function recordOperationalIncidentInTransaction(tx: DatabaseTransaction, input: OperationalIncidentInput, now = new Date()) {
+  const description = sanitizeIncidentDescription(input.description);
+  const key = fingerprint(input);
+  const [row] = await tx.insert(operationalIncidents).values({
+    businessId: input.businessId ?? null, service: input.service.slice(0, 120), provider: input.provider?.slice(0, 80) ?? null,
+    severity: input.severity, category: input.category.slice(0, 120), description,
+    correlationId: input.correlationId?.slice(0, 255) ?? null, fingerprint: key,
+    firstSeenAt: now, lastSeenAt: now, occurrenceCount: 1, status: "open", createdAt: now, updatedAt: now,
+  }).onConflictDoUpdate({
+    target: operationalIncidents.fingerprint,
+    targetWhere: sql`${operationalIncidents.status} in ('open','acknowledged')`,
+    set: { lastSeenAt: now, occurrenceCount: sql`${operationalIncidents.occurrenceCount} + 1`, severity: input.severity, description, correlationId: input.correlationId?.slice(0, 255) ?? null, updatedAt: now },
+  }).returning({ id: operationalIncidents.id });
+  return row?.id ?? null;
+}
+
+export async function resolveOperationalIncident(context: Context, input: Pick<OperationalIncidentInput, "businessId" | "provider" | "service" | "category" | "fingerprintKey">) {
+  const key = fingerprint(input);
+  const now = context.now?.() ?? new Date();
+  return await withDispatcherTransaction(context.db, async (tx) => await tx.update(operationalIncidents)
+    .set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now })
+    .where(and(eq(operationalIncidents.fingerprint, key), inArray(operationalIncidents.status, ["open", "acknowledged"]))));
+}
+
+function clampThreshold(value: number, fallback: number, min: number, max: number) {
+  return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback;
+}
+
+/** Periodic bounded sampler. It only records incidents; it never changes customer state. */
+export async function scanOperationalAlertTriggers(context: Context, input: {
+  businessIds: readonly string[];
+  thresholds?: Partial<OperationalAlertThresholds>;
+  adminBaseUrl?: string;
+}) {
+  const thresholds = {
+    cooldownMinutes: clampThreshold(input.thresholds?.cooldownMinutes ?? 30, 30, 5, 1440),
+    repeatedCallFailures: clampThreshold(input.thresholds?.repeatedCallFailures ?? 5, 5, 2, 100),
+    repeatedCallWindowMinutes: clampThreshold(input.thresholds?.repeatedCallWindowMinutes ?? 15, 15, 1, 1440),
+    repeatedJobFailures: clampThreshold(input.thresholds?.repeatedJobFailures ?? 3, 3, 2, 100),
+    staleCallMinutes: clampThreshold(input.thresholds?.staleCallMinutes ?? 30, 30, 5, 1440),
+    excessiveProviderCostPercentOfRevenue: clampThreshold(input.thresholds?.excessiveProviderCostPercentOfRevenue ?? 50, 50, 1, 1000),
+  };
+  const now = context.now?.() ?? new Date();
+  const period = now.toISOString().slice(0, 7);
+  let examined = 0;
+  for (const businessId of [...new Set(input.businessIds)].slice(0, 1000)) {
+    const observed = await withBusinessTransaction(context.db, { businessId, actorType: "worker" }, async (tx) => {
+      const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+      const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+      const recentCallCutoff = new Date(now.getTime() - thresholds.repeatedCallWindowMinutes * 60_000);
+      const staleCallCutoff = new Date(now.getTime() - thresholds.staleCallMinutes * 60_000);
+      const [limit] = await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, businessId)).limit(1);
+      const callsMonth = await tx.select({ count: sql<number>`count(*)::int`, minutes: sql<number>`coalesce(sum(${calls.providerDurationSeconds}),0)::float / 60` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, monthStart), lt(calls.startedAt, monthEnd), eq(calls.billingExcluded, false), sql`${calls.status} <> 'blocked'`));
+      const failedCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, recentCallCutoff), sql`(${calls.status} in ('failed','busy','no_answer','undelivered') or ${calls.disposition} in ('connection_lost','setup_failed'))`));
+      const staleCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), isNull(calls.endedAt), lt(calls.startedAt, staleCallCutoff), sql`${calls.status} <> 'blocked'`, sql`(${calls.providerReconciledAt} is null or ${calls.providerReconciledAt} < ${new Date(now.getTime() - 5 * 60_000)} or ${calls.providerReconciliationStatus} not in ('queued','ringing','initiated','accepted','in-progress'))`));
+      const calendars = await tx.select({ id: calendarConnections.id, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
+      const monthEvents = await tx.select({ kind: unitEconomicsEvents.eventKind, cost: unitEconomicsEvents.costUsd }).from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, businessId), gte(unitEconomicsEvents.occurredAt, monthStart)));
+      const revenue = await tx.select({ amount: sql<number>`coalesce(sum(case when ${billingTransactions.kind} = 'refund' then -abs(${billingTransactions.amountCents}) when ${billingTransactions.kind} = 'order' then ${billingTransactions.amountCents} else 0 end),0)::float / 100` }).from(billingTransactions).where(and(eq(billingTransactions.businessId, businessId), inArray(billingTransactions.kind, ["order", "refund"]), inArray(billingTransactions.status, ["paid", "succeeded", "completed", "refunded"]), gte(billingTransactions.occurredAt, monthStart)));
+      const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
+      return {
+        limit,
+        callCount: Number(callsMonth[0]?.count ?? 0),
+        voiceMinutes: Number(callsMonth[0]?.minutes ?? 0),
+        failedCallCount: Number(failedCalls[0]?.count ?? 0),
+        staleCallCount: Number(staleCalls[0]?.count ?? 0),
+        calendars,
+        monthEvents,
+        revenueUsd: Number(revenue[0]?.amount ?? 0),
+        failedWebhookCount: Number(failedWebhooks[0]?.count ?? 0),
+      };
+    });
+    examined += 1;
+    const report = async (category: string, key: string, severity: OperationalIncidentInput["severity"], description: string, active: boolean) => {
+      const incident = { businessId, service: "tenant_operations", provider: category.startsWith("calendar") ? "google_calendar" : category.startsWith("cost") ? "unit_economics" : "lmc", category, severity, description, fingerprintKey: key };
+      if (active) await recordOperationalIncident(context, incident);
+      else await resolveOperationalIncident(context, incident);
+    };
+    await report("repeated_call_failures", "recent", observed.failedCallCount >= thresholds.repeatedCallFailures ? "error" : "warning", `Repeated call failures: ${observed.failedCallCount} in the last ${thresholds.repeatedCallWindowMinutes} minutes.`, observed.failedCallCount >= thresholds.repeatedCallFailures);
+    await report("stale_active_calls", "open_calls", observed.staleCallCount > 0 ? "critical" : "warning", `${observed.staleCallCount} active call record(s) are older than ${thresholds.staleCallMinutes} minutes and may be consuming concurrency slots.`, observed.staleCallCount > 0);
+    await report("billing_webhook_failures", "last_day", observed.failedWebhookCount > 0 ? "error" : "warning", `${observed.failedWebhookCount} billing webhook event(s) are marked failed in the last 24 hours.`, observed.failedWebhookCount > 0);
+    for (const metric of [
+      { name: "voice_minutes", used: observed.voiceMinutes, allowance: observed.limit?.unlimitedVoiceMinutes ? null : observed.limit?.voiceMinutesLimit },
+      { name: "voice_calls", used: observed.callCount, allowance: observed.limit?.unlimitedVoiceCalls ? null : observed.limit?.voiceCallCountLimit },
+    ]) {
+      const allowance = metric.allowance;
+      const pct = allowance && allowance > 0 ? metric.used / allowance * 100 : 0;
+      const hasAllowance = allowance !== null && allowance !== undefined && allowance > 0;
+      const amount = allowance === null || allowance === undefined ? "no customer-specific allowance" : `${metric.used.toFixed(1)} of ${allowance}`;
+      await report("usage_limit_approaching", `${metric.name}:${period}`, "warning", `${metric.name.replaceAll("_", " ")} usage is ${amount} (${pct.toFixed(0)}%).`, hasAllowance && pct >= (observed.limit?.warningThresholdPercent ?? 80) && pct < 100);
+      await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
+    }
+    for (const calendar of observed.calendars) {
+      const disconnected = ["disconnected", "expired", "revoked", "error"].includes(calendar.status) || (calendar.expiresAt !== null && calendar.expiresAt < now);
+      await report("calendar_disconnected", calendar.id, disconnected ? "error" : "warning", "A connected calendar needs attention or reauthorization.", disconnected);
+      const syncFailed = Boolean(calendar.lastSyncError);
+      await report("calendar_sync_failed", calendar.id, syncFailed ? "error" : "warning", "Calendar synchronization has a recorded failure.", syncFailed);
+    }
+    const costEvents = observed.monthEvents.filter((event) => ["voice_provider", "sms_provider", "notification_provider", "operator_notification_provider", "voice_ai", "dashboard_ai"].includes(event.kind));
+    const costsComplete = costEvents.length > 0 && costEvents.every((event) => event.cost !== null);
+    const providerCost = costsComplete ? costEvents.reduce((total, event) => total + (event.cost ?? 0), 0) : null;
+    const revenueUsd = observed.revenueUsd;
+    const costHigh = providerCost !== null && providerCost > 0 && (revenueUsd <= 0 || providerCost >= revenueUsd * thresholds.excessiveProviderCostPercentOfRevenue / 100);
+    await report("provider_cost_completeness", period, "warning", "Provider cost completeness is partial; reconcile missing events before assessing margin.", observed.callCount > 0 && !costsComplete);
+    await report("excessive_provider_cost", period, "critical", `Recorded provider costs reached ${thresholds.excessiveProviderCostPercentOfRevenue}% of collected order revenue.`, costHigh);
+  }
+  const repeatedJobs = await withDispatcherTransaction(context.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, id: operationalIncidents.id, category: operationalIncidents.category, occurrenceCount: operationalIncidents.occurrenceCount }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), sql`${operationalIncidents.category} like 'job_failed:%'`, gte(operationalIncidents.lastSeenAt, new Date(now.getTime() - 60 * 60_000)))));
+  const repeatedJobKeys = repeatedJobs.filter((row) => row.occurrenceCount >= thresholds.repeatedJobFailures);
+  for (const incident of repeatedJobKeys) {
+    await recordOperationalIncident(context, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", severity: "error", category: "repeated_background_job_failures", description: `Background processing has repeated failures (${incident.occurrenceCount} recorded within the last hour).`, correlationId: incident.id, fingerprintKey: incident.id });
+  }
+  const openRepeated = await withDispatcherTransaction(context.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, correlationId: operationalIncidents.correlationId }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), eq(operationalIncidents.category, "repeated_background_job_failures"))));
+  const currentKeys = new Set(repeatedJobKeys.map((incident) => incident.id));
+  for (const incident of openRepeated) if (incident.correlationId && !currentKeys.has(incident.correlationId)) await resolveOperationalIncident(context, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", category: "repeated_background_job_failures", fingerprintKey: incident.correlationId });
+  return { examined, thresholds };
+}
+
+export async function queueOperationalAlertNotifications(context: Context, input: { recipient: string; adminBaseUrl: string; cooldownMinutes?: number; limit?: number }) {
+  const recipient = input.recipient.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(recipient)) throw new Error("A valid internal operations email recipient is required.");
+  const baseUrl = new URL(input.adminBaseUrl);
+  if (baseUrl.protocol !== "https:" && baseUrl.hostname !== "localhost") throw new Error("Operations admin URL must use HTTPS.");
+  const now = context.now?.() ?? new Date();
+  const cooldownMinutes = clampThreshold(input.cooldownMinutes ?? 30, 30, 5, 1440);
+  const limit = clampThreshold(input.limit ?? 50, 50, 1, 200);
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    const active = await tx.select().from(operationalIncidents).where(inArray(operationalIncidents.status, ["open", "acknowledged"]))
+      .orderBy(operationalIncidents.lastSeenAt).limit(limit).for("update", { skipLocked: true });
+    let queued = 0;
+    for (const incident of active) {
+      const last = incident.lastNotificationQueuedAt?.getTime() ?? 0;
+      if (last && now.getTime() - last < cooldownMinutes * 60_000) continue;
+      const scopeUrl = incident.businessId
+        ? new URL(`/internal/clients/${encodeURIComponent(incident.businessId)}`, baseUrl).toString()
+        : new URL(`/internal?incident=${encodeURIComponent(incident.id)}`, baseUrl).toString();
+      const key = `${incident.id}:opened:${Math.floor(now.getTime() / (cooldownMinutes * 60_000))}`;
+      const [delivery] = await tx.insert(operationalAlertDeliveries).values({ incidentId: incident.id, businessId: incident.businessId, eventType: "opened", dedupeKey: key, recipient, subject: `[LMC ${incident.severity.toUpperCase()}] ${incident.category}`, body: `${incident.description}\n\nService: ${incident.service}\nProvider: ${incident.provider ?? "unknown"}\nOccurrences: ${incident.occurrenceCount}\n\nOpen internal operations: ${scopeUrl}`, status: "pending", attemptCount: 0, nextAttemptAt: now, createdAt: now, updatedAt: now }).onConflictDoNothing({ target: operationalAlertDeliveries.dedupeKey }).returning({ id: operationalAlertDeliveries.id });
+      if (delivery) queued += 1;
+      await tx.update(operationalIncidents).set({ lastNotificationQueuedAt: now, updatedAt: now }).where(eq(operationalIncidents.id, incident.id));
+    }
+    const recovered = await tx.select().from(operationalIncidents).where(and(eq(operationalIncidents.status, "resolved"), isNull(operationalIncidents.lastRecoveryNotificationQueuedAt), sql`${operationalIncidents.lastNotificationQueuedAt} is not null`))
+      .orderBy(operationalIncidents.resolvedAt).limit(limit).for("update", { skipLocked: true });
+    for (const incident of recovered) {
+      const scopeUrl = incident.businessId
+        ? new URL(`/internal/clients/${encodeURIComponent(incident.businessId)}`, baseUrl).toString()
+        : new URL(`/internal?incident=${encodeURIComponent(incident.id)}`, baseUrl).toString();
+      const key = `${incident.id}:recovery`;
+      const [delivery] = await tx.insert(operationalAlertDeliveries).values({ incidentId: incident.id, businessId: incident.businessId, eventType: "recovery", dedupeKey: key, recipient, subject: `[LMC RECOVERED] ${incident.category}`, body: `The operational issue has recovered.\n\nService: ${incident.service}\nProvider: ${incident.provider ?? "unknown"}\nOccurrences: ${incident.occurrenceCount}\n\nOpen internal operations: ${scopeUrl}`, status: "pending", attemptCount: 0, nextAttemptAt: now, createdAt: now, updatedAt: now }).onConflictDoNothing({ target: operationalAlertDeliveries.dedupeKey }).returning({ id: operationalAlertDeliveries.id });
+      if (delivery) queued += 1;
+      await tx.update(operationalIncidents).set({ lastRecoveryNotificationQueuedAt: now, updatedAt: now }).where(eq(operationalIncidents.id, incident.id));
+    }
+    return { queued };
+  });
+}
+
+export async function claimOperationalAlertDelivery(context: Context) {
+  const now = context.now?.() ?? new Date();
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    const [delivery] = await tx.select().from(operationalAlertDeliveries).where(and(
+      inArray(operationalAlertDeliveries.status, ["pending", "failed", "sending"]),
+      lt(operationalAlertDeliveries.nextAttemptAt, new Date(now.getTime() + 1)),
+      sql`(${operationalAlertDeliveries.status} <> 'sending' or ${operationalAlertDeliveries.leaseUntil} < ${now})`,
+      lt(operationalAlertDeliveries.attemptCount, 8),
+    )).orderBy(operationalAlertDeliveries.nextAttemptAt).limit(1).for("update", { skipLocked: true });
+    if (!delivery) return null;
+    const [claimed] = await tx.update(operationalAlertDeliveries).set({ status: "sending", attemptCount: delivery.attemptCount + 1, leaseUntil: new Date(now.getTime() + 60_000), updatedAt: now }).where(eq(operationalAlertDeliveries.id, delivery.id)).returning();
+    return claimed ?? null;
+  });
+}
+
+export async function finishOperationalAlertDelivery(context: Context, input: { deliveryId: string; success: boolean }) {
+  const now = context.now?.() ?? new Date();
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    const [current] = await tx.select({ attempts: operationalAlertDeliveries.attemptCount }).from(operationalAlertDeliveries).where(eq(operationalAlertDeliveries.id, input.deliveryId)).limit(1).for("update");
+    if (!current) return false;
+    const delayMinutes = Math.min(360, 2 ** Math.min(current.attempts, 8));
+    await tx.update(operationalAlertDeliveries).set({
+      status: input.success ? "sent" : "failed",
+      ...(input.success ? { sentAt: now, lastError: null, leaseUntil: null } : { lastError: "Internal email delivery failed; retry scheduled.", nextAttemptAt: new Date(now.getTime() + delayMinutes * 60_000), leaseUntil: null }),
+      updatedAt: now,
+    }).where(eq(operationalAlertDeliveries.id, input.deliveryId));
+    return true;
+  });
+}
+
+export async function recordOperationalIncident(context: Context, input: OperationalIncidentInput) {
+  return await withDispatcherTransaction(context.db, async (tx) => await recordOperationalIncidentInTransaction(tx, input, context.now?.() ?? new Date()));
+}
+
+export async function writeWorkerHeartbeat(context: Context, input: WorkerHeartbeatInput) {
+  const now = context.now?.() ?? new Date();
+  const staleAfterSeconds = Math.min(3600, Math.max(15, Math.trunc(input.staleAfterSeconds ?? 90)));
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    await tx.insert(workerHeartbeats).values({
+      workerInstanceId: input.workerInstanceId, role: input.role, service: input.service, startedAt: input.startedAt,
+      heartbeatAt: now, stoppedAt: null, ready: input.ready, redisReady: input.redisReady,
+      databaseReady: input.databaseReady, storageReady: input.storageReady, activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
+      lastJobStartedAt: input.lastJobStartedAt, lastJobCompletedAt: input.lastJobCompletedAt, createdAt: now, updatedAt: now,
+    }).onConflictDoUpdate({ target: workerHeartbeats.workerInstanceId, set: {
+      role: input.role, service: input.service, heartbeatAt: now, stoppedAt: null, ready: input.ready,
+      redisReady: input.redisReady, databaseReady: input.databaseReady, storageReady: input.storageReady,
+      activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
+      ...(input.lastJobStartedAt ? { lastJobStartedAt: input.lastJobStartedAt } : {}),
+      ...(input.lastJobCompletedAt ? { lastJobCompletedAt: input.lastJobCompletedAt } : {}), updatedAt: now,
+    } });
+    const stale = await tx.select({ workerInstanceId: workerHeartbeats.workerInstanceId }).from(workerHeartbeats).where(and(isNull(workerHeartbeats.stoppedAt), lt(workerHeartbeats.heartbeatAt, new Date(now.getTime() - staleAfterSeconds * 1000))));
+    for (const item of stale) {
+      await recordOperationalIncidentInTransaction(tx, { service: "lobbystack-worker", provider: "worker", severity: "critical", category: "worker_offline", description: "Worker heartbeat expired.", correlationId: item.workerInstanceId, fingerprintKey: item.workerInstanceId }, now);
+    }
+    const ownFingerprint = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_offline", fingerprintKey: input.workerInstanceId });
+    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, ownFingerprint), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+    const degradedKey = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_degraded", fingerprintKey: input.workerInstanceId });
+    if (input.ready && input.redisReady && input.databaseReady && input.storageReady) {
+      await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, degradedKey), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+    } else {
+      await recordOperationalIncidentInTransaction(tx, { service: "lobbystack-worker", provider: "worker", severity: "error", category: "worker_degraded", description: "Worker readiness check reports one or more required dependencies unavailable.", correlationId: input.workerInstanceId, fingerprintKey: input.workerInstanceId }, now);
+    }
+    return { workerInstanceId: input.workerInstanceId, heartbeatAt: now };
+  });
+}
+
+export async function stopWorkerHeartbeat(context: Context, workerInstanceId: string) {
+  const now = context.now?.() ?? new Date();
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    await tx.update(workerHeartbeats).set({ stoppedAt: now, ready: false, activeJobs: 0, updatedAt: now }).where(eq(workerHeartbeats.workerInstanceId, workerInstanceId));
+    const key = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_offline", fingerprintKey: workerInstanceId });
+    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, key), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+    const degradedKey = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_degraded", fingerprintKey: workerInstanceId });
+    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, degradedKey), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+  });
+}
+
+export async function listManagedWorkerHealth(context: Context, input: { actorUserId: string; staleAfterSeconds?: number }) {
+  const staleAfterSeconds = Math.min(3600, Math.max(15, Math.trunc(input.staleAfterSeconds ?? 90)));
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const result = await tx.execute(sql`select * from app.superadmin_worker_health(${staleAfterSeconds})`);
+    return { staleAfterSeconds, workers: result.rows, summary: {
+      healthy: result.rows.filter((row) => row.health_status === "healthy").length,
+      degraded: result.rows.filter((row) => row.health_status === "degraded").length,
+      offline: result.rows.filter((row) => row.health_status === "offline").length,
+      unknown: result.rows.length === 0,
+    } };
+  });
+}
+
+export async function listManagedOperationalIncidents(context: Context, input: {
+  actorUserId: string; businessId?: string; severity?: string; provider?: string;
+  status?: "open" | "acknowledged" | "resolved"; from?: Date; to?: Date; limit?: number; offset?: number;
+}) {
+  const limit = Math.min(100, Math.max(1, Math.trunc(input.limit ?? 50)));
+  const offset = Math.max(0, Math.trunc(input.offset ?? 0));
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const rows = await tx.select().from(operationalIncidents).where(and(
+      input.businessId ? eq(operationalIncidents.businessId, input.businessId) : undefined,
+      input.severity ? eq(operationalIncidents.severity, input.severity) : undefined,
+      input.provider ? eq(operationalIncidents.provider, input.provider) : undefined,
+      input.status ? eq(operationalIncidents.status, input.status) : undefined,
+      input.from ? gte(operationalIncidents.lastSeenAt, input.from) : undefined,
+      input.to ? lt(operationalIncidents.lastSeenAt, input.to) : undefined,
+    )).orderBy(desc(operationalIncidents.lastSeenAt)).limit(limit).offset(offset);
+    const activeCount = await tx.select({ id: operationalIncidents.id }).from(operationalIncidents).where(inArray(operationalIncidents.status, ["open", "acknowledged"]));
+    return { data: rows, activeCount: activeCount.length, limit, offset };
+  });
+}
+
+export async function listManagedOperationalAlertDeliveries(context: Context, input: { actorUserId: string; limit?: number }) {
+  const limit = Math.min(100, Math.max(1, Math.trunc(input.limit ?? 30)));
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    return await tx.select({ id: operationalAlertDeliveries.id, incidentId: operationalAlertDeliveries.incidentId, businessId: operationalAlertDeliveries.businessId, eventType: operationalAlertDeliveries.eventType, status: operationalAlertDeliveries.status, attemptCount: operationalAlertDeliveries.attemptCount, sentAt: operationalAlertDeliveries.sentAt, lastError: operationalAlertDeliveries.lastError, createdAt: operationalAlertDeliveries.createdAt, updatedAt: operationalAlertDeliveries.updatedAt }).from(operationalAlertDeliveries).orderBy(desc(operationalAlertDeliveries.createdAt)).limit(limit);
+  });
+}
+
+async function changeIncident(context: Context, input: { actorUserId: string; incidentId: string; requestId: string; status: "acknowledged" | "resolved" }) {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const [row] = await tx.select({ id: operationalIncidents.id, status: operationalIncidents.status, service: operationalIncidents.service, category: operationalIncidents.category }).from(operationalIncidents).where(eq(operationalIncidents.id, input.incidentId)).limit(1).for("update");
+    if (!row) throw Object.assign(new Error("Operational incident not found."), { status: 404, code: "not_found" });
+    if (row.status === "resolved") return row;
+    const now = context.now?.() ?? new Date();
+    await tx.update(operationalIncidents).set({ status: input.status, ...(input.status === "acknowledged" ? { acknowledgedAt: now, acknowledgedByUserId: input.actorUserId } : { resolvedAt: now, resolvedByUserId: input.actorUserId }), updatedAt: now }).where(eq(operationalIncidents.id, input.incidentId));
+    await tx.insert(platformAdminAuditEvents).values({ actorUserId: input.actorUserId, action: `operational_incident.${input.status}`, targetType: "operational_incident", targetId: input.incidentId, requestId: input.requestId, changes: { previousStatus: row.status, status: input.status, service: row.service, category: row.category }, createdAt: now });
+    return { ...row, status: input.status };
+  });
+}
+
+export async function acknowledgeManagedOperationalIncident(context: Context, input: { actorUserId: string; incidentId: string; requestId: string }) {
+  return await changeIncident(context, { ...input, status: "acknowledged" });
+}
+export async function resolveManagedOperationalIncident(context: Context, input: { actorUserId: string; incidentId: string; requestId: string }) {
+  return await changeIncident(context, { ...input, status: "resolved" });
+}

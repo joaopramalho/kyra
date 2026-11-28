@@ -10,6 +10,11 @@ export const PILOT_WORKER_HEALTH_PATHS: ReadonlySet<string> = new Set([
 export type PilotAdminRoute = { pattern: string; match: RegExp; methods: readonly string[] };
 const read = ["GET", "HEAD"];
 const apiRead = [...read, "OPTIONS"];
+// The v1 handlers explicitly return safe 405 responses for unsupported methods.
+// Let those requests reach the matched handler so bearer-authenticated clients
+// receive the API's documented error body and Allow header.
+const publicApiHandlerMethods = ["GET", "HEAD", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"];
+const uuidPath = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const post = ["POST", "OPTIONS"];
 
 // Deliberately enumerate auth endpoints: the inherited catch-all also hosts OAuth/MCP.
@@ -28,6 +33,10 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/account", match: /^\/api\/account$/, methods: apiRead },
   { pattern: "/api/businesses", match: /^\/api\/businesses$/, methods: [...apiRead, "PATCH"] },
   { pattern: "/api/businesses/switch", match: /^\/api\/businesses\/switch$/, methods: post },
+  // Keep the existing customer API-key management flow available to pilot
+  // tenants; all mutations remain authenticated and tenant-scoped in handlers.
+  { pattern: "/api/api-keys", match: /^\/api\/api-keys$/, methods: [...apiRead, "POST"] },
+  { pattern: "/api/api-keys/[apiKeyId]", match: new RegExp(`^/api/api-keys/${uuidPath}$`, "i"), methods: ["DELETE", "OPTIONS"] },
   { pattern: "/api/leads", match: /^\/api\/leads$/, methods: apiRead },
   { pattern: "/api/leads/[leadId]", match: /^\/api\/leads\/[A-Za-z0-9_-]+$/, methods: apiRead },
   { pattern: "/api/leads/[leadId]/automation", match: /^\/api\/leads\/[A-Za-z0-9_-]+\/automation$/, methods: ["PATCH", "OPTIONS"] },
@@ -42,6 +51,14 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/uploads", match: /^\/api\/uploads$/, methods: ["POST", "PUT", "OPTIONS"] },
   { pattern: "/api/contacts", match: /^\/api\/contacts$/, methods: apiRead },
   { pattern: "/api/contacts/[contactId]", match: /^\/api\/contacts\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, methods: [...apiRead, "PATCH", "DELETE"] },
+  // Public bearer-key API remains available in pilot mode; each handler enforces
+  // its own key scopes, tenant binding, rate limits and idempotency.
+  { pattern: "/api/v1/contacts", match: /^\/api\/v1\/contacts$/, methods: publicApiHandlerMethods },
+  { pattern: "/api/v1/contacts/[contact_id]", match: new RegExp(`^/api/v1/contacts/${uuidPath}$`, "i"), methods: publicApiHandlerMethods },
+  { pattern: "/api/v1/services", match: /^\/api\/v1\/services$/, methods: publicApiHandlerMethods },
+  { pattern: "/api/v1/staff", match: /^\/api\/v1\/staff$/, methods: publicApiHandlerMethods },
+  { pattern: "/api/v1/me", match: /^\/api\/v1\/me$/, methods: publicApiHandlerMethods },
+  { pattern: "/api/v1/business", match: /^\/api\/v1\/business$/, methods: publicApiHandlerMethods },
   { pattern: "/api/lmc/settings", match: /^\/api\/lmc\/settings$/, methods: [...apiRead, "PUT"] },
   { pattern: "/api/agent", match: /^\/api\/agent$/, methods: [...apiRead, "PATCH"] },
   { pattern: "/api/appointments", match: /^\/api\/appointments$/, methods: apiRead },

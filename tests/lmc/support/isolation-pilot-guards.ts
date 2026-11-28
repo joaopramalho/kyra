@@ -34,6 +34,8 @@ export async function probePilotMethodGuards(context: HttpAuditContext, routes: 
     const path = route.path
       .replace("[leadId]", one.id)
       .replace("[contactId]", one.id)
+      .replace("[contact_id]", one.id)
+      .replace("[apiKeyId]", one.id)
       .replace("[serviceId]", one.id)
       .replace("[documentId]", one.id)
       .replace("[snippetId]", one.id)

@@ -9,8 +9,9 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Surface } from "@/components/ui/surface";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { requestJson } from "@/lib/request-json";
+import { isTenantCapabilityDisabled, requestJson } from "@/lib/request-json";
 import { createLmcFormSnippet } from "@/lib/lmc-form-snippet";
 
 type Settings = {
@@ -32,7 +33,7 @@ export function LiveLmcSettingsSurface() {
   const businesses = useQuery({
     queryKey: ["businesses"],
     queryFn: ({ signal }) =>
-      requestJson<{ businesses: { businessId: string; active: boolean }[] }>(
+      requestJson<{ businesses: { businessId: string; active: boolean; emailAutomationEnabled?: boolean }[] }>(
         "/api/businesses",
         { signal },
       ),
@@ -43,6 +44,8 @@ export function LiveLmcSettingsSurface() {
     return (
       <p role="status">{t(businesses.isPending ? "loading" : "noWorkspace")}</p>
     );
+  if (business.emailAutomationEnabled === false)
+    return <Surface className="p-6 text-sm text-muted-foreground" role="status">{t("emailDisabled")}</Surface>;
   return (
     <EmailSettings key={business.businessId} businessId={business.businessId} />
   );
@@ -57,7 +60,9 @@ function EmailSettings({ businessId }: { businessId: string }) {
         `/api/lmc/settings?businessId=${encodeURIComponent(businessId)}`,
         { signal },
       ),
+    retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
   });
+  if (settings.isError && isTenantCapabilityDisabled(settings.error)) return <Surface className="p-6 text-sm text-muted-foreground" role="status">{t("emailDisabled")}</Surface>;
   if (settings.isError) return <p role="alert">{t("loadFailed")}</p>;
   if (!settings.data) return <p role="status">{t("loading")}</p>;
   return <SettingsForm businessId={businessId} initial={settings.data} />;

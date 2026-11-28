@@ -8,15 +8,16 @@ const mocks = vi.hoisted(() => {
   const verificationCreate = vi.fn();
   const verificationCheckCreate = vi.fn();
   const lookupFetch = vi.fn();
+  const callFetch = vi.fn();
   const client = {
     incomingPhoneNumbers,
     availablePhoneNumbers: vi.fn(() => ({ local: { list: localList }, tollFree: { list: tollFreeList } })),
     verify: { v2: { services: vi.fn(() => ({ verifications: { create: verificationCreate }, verificationChecks: { create: verificationCheckCreate } })) } },
     lookups: { v2: { phoneNumbers: vi.fn(() => ({ fetch: lookupFetch })) } },
     messages: Object.assign(vi.fn(), { create: vi.fn() }),
-    calls: vi.fn(),
+    calls: vi.fn(() => ({ fetch: callFetch })),
   };
-  return { client, incomingPhoneNumbers, numberResource, localList, tollFreeList, verificationCreate, verificationCheckCreate, lookupFetch };
+  return { client, incomingPhoneNumbers, numberResource, localList, tollFreeList, verificationCreate, verificationCheckCreate, lookupFetch, callFetch };
 });
 
 vi.mock("twilio", () => ({ default: vi.fn(() => mocks.client) }));
@@ -76,6 +77,13 @@ describe("TwilioProvider phone provisioning", () => {
     expect(await twilio.verifyPhone({ to: "+14165550100", serviceSid: "VA123" })).toEqual({ verificationSid: "VE123", status: "pending" });
     expect(await twilio.checkPhone({ serviceSid: "VA123", verificationSid: "VE123", code: "123456" })).toEqual({ status: "approved", approved: true });
     expect(mocks.verificationCheckCreate).toHaveBeenCalledWith({ verificationSid: "VE123", code: "123456" });
+  });
+
+  it("reads call state without changing provider state", async () => {
+    mocks.callFetch.mockResolvedValue({ status: "completed", duration: "37", dateUpdated: new Date("2026-11-01T00:00:00Z") });
+    await expect(provider().getCallState({ providerCallId: "CA123" })).resolves.toMatchObject({ status: "completed", durationSeconds: 37 });
+    expect(mocks.client.calls).toHaveBeenCalledWith("CA123");
+    expect(mocks.callFetch).toHaveBeenCalledTimes(1);
   });
 
   it("removes emergency configuration before retrying release", async () => {

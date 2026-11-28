@@ -108,6 +108,80 @@ export async function listStalledWebVoiceCalls(
   });
 }
 
+export type StalledTelephoneCall = { callId: string; businessId: string; providerCallId: string; localStatus: string; startedAt: string; ageMs: number };
+
+/** Bounded candidate list; no contact, transcript, or caller data is selected. */
+export async function listStalledTelephoneCalls(db: Database, input: { businessId: string; olderThanMs: number; limit?: number; nowMs?: number }): Promise<StalledTelephoneCall[]> {
+  const nowMs = input.nowMs ?? Date.now();
+  const limit = Math.min(Math.max(1, Math.floor(input.limit ?? 10)), 50);
+  const cutoff = new Date(nowMs - Math.max(0, input.olderThanMs));
+  return await withBusinessTransaction(db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    await tx.execute(sql`set local statement_timeout = '5s'`);
+    const rows = await tx.select({ id: calls.id, businessId: calls.businessId, provider: calls.provider, providerCallId: calls.providerCallId, status: calls.status, startedAt: calls.startedAt }).from(calls).where(and(
+      eq(calls.businessId, input.businessId), eq(calls.transport, "telephone"), eq(calls.provider, "twilio"), isNull(calls.endedAt),
+      lt(calls.startedAt, cutoff), inArray(calls.status, reconcilableStatuses), sql`${calls.providerCallId} not like 'webcall_%'`,
+      sql`(${calls.providerReconciledAt} is null or ${calls.providerReconciledAt} < ${new Date(nowMs - 5 * 60_000)})`,
+    )).orderBy(asc(calls.startedAt)).limit(limit);
+    return rows.map((row) => ({ callId: row.id, businessId: row.businessId, providerCallId: row.providerCallId, localStatus: row.status, startedAt: row.startedAt.toISOString(), ageMs: Math.max(0, nowMs - row.startedAt.getTime()) }));
+  });
+}
+
+export async function recordTelephoneProviderStateEvidence(db: Database, input: { businessId: string; callId: string; providerCallId: string; status: string; checkedAt?: Date; providerUpdatedAt?: Date | null }) {
+  const checkedAt = input.checkedAt ?? new Date();
+  const status = input.status.trim().toLowerCase().slice(0, 32);
+  return await withBusinessTransaction(db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    const [updated] = await tx.update(calls).set({ providerReconciliationStatus: status, providerReconciledAt: checkedAt, ...(input.providerUpdatedAt ? { providerUpdatedAt: input.providerUpdatedAt } : {}), updatedAt: checkedAt }).where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId), eq(calls.providerCallId, input.providerCallId), eq(calls.provider, "twilio"), eq(calls.transport, "telephone"), isNull(calls.endedAt))).returning({ id: calls.id });
+    return Boolean(updated);
+  });
+}
+
+export type TelephoneReconciliationOutcome =
+  | { outcome: "completed"; callId: string; providerStatus: string; durationSeconds: number }
+  | { outcome: "already_finalized" | "not_found" | "still_active" | "unknown_provider_state"; callId: string }
+  | { outcome: "rejected"; callId: string; code: string };
+
+/** Finalizes only on an authoritative terminal state returned by Twilio. */
+export async function reconcileTerminalTelephoneCall(db: Database, input: {
+  businessId: string;
+  callId: string;
+  expectedProviderCallId: string;
+  providerStatus: string;
+  providerDurationSeconds: number | null;
+  providerUpdatedAt?: string;
+  minimumAgeMs?: number;
+  nowMs?: number;
+}): Promise<TelephoneReconciliationOutcome> {
+  const nowMs = input.nowMs ?? Date.now();
+  const current = await withBusinessTransaction(db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    const [row] = await tx.select({ id: calls.id, providerCallId: calls.providerCallId, status: calls.status, startedAt: calls.startedAt, endedAt: calls.endedAt }).from(calls).where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId), eq(calls.provider, "twilio"), eq(calls.transport, "telephone"))).limit(1);
+    return row ?? null;
+  });
+  if (!current) return { outcome: "not_found", callId: input.callId };
+  if (current.endedAt) return { outcome: "already_finalized", callId: input.callId };
+  if (current.providerCallId !== input.expectedProviderCallId) return { outcome: "rejected", callId: input.callId, code: "provider_binding_changed" };
+  if (!reconcilableStatuses.includes(current.status)) return { outcome: "rejected", callId: input.callId, code: "call_not_reconcilable" };
+  if (nowMs - current.startedAt.getTime() < Math.max(5 * 60_000, input.minimumAgeMs ?? 10 * 60_000)) return { outcome: "rejected", callId: input.callId, code: "call_not_stale" };
+  const providerStatus = input.providerStatus.trim().toLowerCase();
+  if (["queued", "ringing", "in-progress", "initiated", "accepted"].includes(providerStatus)) return { outcome: "still_active", callId: input.callId };
+  if (!new Set(["completed", "busy", "failed", "no-answer", "canceled"]).has(providerStatus)) return { outcome: "unknown_provider_state", callId: input.callId };
+  const completed = providerStatus === "completed";
+  if (completed && (input.providerDurationSeconds === null || !Number.isFinite(input.providerDurationSeconds))) return { outcome: "rejected", callId: input.callId, code: "provider_duration_unknown" };
+  const durationSeconds = Math.max(0, Math.floor(input.providerDurationSeconds ?? 0));
+  const providerEndedAt = input.providerUpdatedAt ? new Date(input.providerUpdatedAt) : null;
+  const endedAt = providerEndedAt && Number.isFinite(providerEndedAt.getTime()) && providerEndedAt.getTime() <= nowMs ? providerEndedAt : new Date(nowMs);
+  const finalized = await completeCall({ db }, {
+    businessId: input.businessId,
+    callId: input.callId,
+    status: completed ? "completed" : "failed",
+    endedAt: endedAt.toISOString(),
+    disposition: `reconciled_provider_${providerStatus.replaceAll("-", "_")}`,
+    providerDurationSeconds: durationSeconds,
+    mediaDurationSeconds: durationSeconds,
+    expectedProviderCallId: input.expectedProviderCallId,
+  });
+  return finalized ? { outcome: "completed", callId: input.callId, providerStatus, durationSeconds } : { outcome: "rejected", callId: input.callId, code: "completion_conflict" };
+}
+
 /**
  * Provider-reported seconds bounded by the reservation. Returns null when no reported duration
  * exists, which forces the caller into the manual path instead of guessing from elapsed time.

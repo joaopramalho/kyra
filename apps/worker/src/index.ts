@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "drizzle-orm";
 import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, withDispatcherTransaction } from "@lobbystack/db";
 import { createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
-import { loadCallRouting, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, listStalledTelephoneCalls, loadCallRouting, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
@@ -144,8 +146,18 @@ async function main(): Promise<void> {
   const schedulerRefresh = setInterval(() => void refreshSchedulers().catch((error) => console.error("scheduler refresh failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), 5 * 60_000);
   schedulerRefresh.unref();
   const state = { ready: false, redis: false, database: false, storage: false, activeJobs: 0 };
+  const workerInstanceId = randomUUID();
+  const workerStartedAt = new Date();
+  let lastJobStartedAt: Date | null = null;
+  let lastJobCompletedAt: Date | null = null;
   const embeddings = createEmbeddingProvider();
-  const liveCalls = createLiveCallHandler({ domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) } });
+  const liveCalls = createLiveCallHandler({
+    domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) },
+    onProviderFailure: async ({ businessId, authenticationFailure }) => { await recordOperationalIncident({ db: dispatcherDatabase.db }, { businessId, service: "provider:openai", provider: "openai", severity: "critical", category: authenticationFailure ? "provider_auth_failure" : "provider_outage", description: authenticationFailure ? "OpenAI rejected authorization while starting a live call." : "OpenAI failed to start a live call session.", fingerprintKey: "openai" }); },
+    onProviderSuccess: async ({ businessId }) => {
+      await Promise.all(["provider_auth_failure", "provider_outage"].map((category) => resolveOperationalIncident({ db: dispatcherDatabase.db }, { businessId, service: "provider:openai", provider: "openai", category, fingerprintKey: "openai" })));
+    },
+  });
   const verifiedAttach = createVerifiedLiveAttachHandler({ domain: { db: database.db }, handle: liveCalls.handle });
   const health = startHealthServer(Number(process.env.PORT ?? 3002), state, verifiedAttach);
   const email = createEmailProvider();
@@ -225,6 +237,7 @@ async function main(): Promise<void> {
     }
     const worker = new Worker<JobEnvelope>(queueName, async (job) => await withSpan(`job.${job.data.type}`, { attributes: { "messaging.system": "bullmq", "messaging.destination.name": queueName, "lobbystack.job_type": job.data.type } }, async () => {
       state.activeJobs += 1;
+      lastJobStartedAt = new Date();
       const started = performance.now();
       let outcome = "success";
       const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
@@ -242,13 +255,39 @@ async function main(): Promise<void> {
       } finally {
         duration.record(performance.now() - started, { queue: queueName, type, outcome });
         state.activeJobs -= 1;
+        lastJobCompletedAt = new Date();
       }
     }), createWorkerOptions(queueName));
     const failedJobs = getMeter("lobbystack-worker").createCounter("lobbystack.worker.jobs.failed");
-    worker.on("failed", (job) => failedJobs.add(1, {
-      "messaging.destination.name": queueName,
-      ...(job?.data.type ? { "lobbystack.job_type": job.data.type } : {}),
-    }));
+    worker.on("failed", (job, error) => {
+      failedJobs.add(1, {
+        "messaging.destination.name": queueName,
+        ...(job?.data.type ? { "lobbystack.job_type": job.data.type } : {}),
+      });
+      if (!job) return;
+      const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
+      const finalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
+      void recordOperationalIncident({ db: dispatcherDatabase.db }, {
+        ...(job.data.businessId ? { businessId: job.data.businessId } : {}),
+        service: `bullmq:${queueName}`, provider: "background_queue",
+        severity: finalAttempt ? "error" : "warning", category: `job_failed:${type}`,
+        description: finalAttempt ? `Background job ${type} failed after its configured attempts.` : `Background job ${type} failed and will retry.`,
+        ...(job.id ? { correlationId: String(job.id) } : {}),
+      }).catch((error) => console.error("could not record background job incident", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+      const provider = type.startsWith("calendar.") ? "google_calendar" : type.startsWith("billing.") ? "polar" : type.startsWith("email.") ? "email" : type === "call.syncPrice" || type.startsWith("sms.") ? "twilio" : type.startsWith("assistant.") ? "openai" : null;
+      const statusCode = error && typeof error === "object" && "statusCode" in error ? Number(error.statusCode) : error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
+      const providerCode = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      if (provider && (statusCode === 401 || statusCode === 403 || providerCode === "20003" || (finalAttempt && (statusCode === undefined || statusCode >= 429)))) {
+        const category = statusCode === 401 || statusCode === 403 || providerCode === "20003" ? "provider_auth_failure" : "provider_outage";
+        void recordOperationalIncident({ db: dispatcherDatabase.db }, { ...(job.data.businessId ? { businessId: job.data.businessId } : {}), service: `provider:${provider}`, provider, severity: "critical", category, description: category === "provider_auth_failure" ? `${provider} rejected a configured credential or authorization.` : `${provider} failed a background operation after configured retries.`, fingerprintKey: provider }).catch((failure) => console.error("could not record provider incident", redactOtelExceptionText(failure instanceof Error ? failure.message : String(failure))));
+      }
+    });
+    worker.on("completed", (job) => {
+      const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
+      const provider = type.startsWith("calendar.") ? "google_calendar" : type.startsWith("billing.") ? "polar" : type.startsWith("email.") ? "email" : type === "call.syncPrice" || type.startsWith("sms.") ? "twilio" : type.startsWith("assistant.") ? "openai" : null;
+      if (!provider) return;
+      void Promise.all(["provider_auth_failure", "provider_outage"].map((category) => resolveOperationalIncident({ db: dispatcherDatabase.db }, { businessId: job.data.businessId, service: `provider:${provider}`, provider, category, fingerprintKey: provider }))).catch((error) => console.error("could not resolve provider incident", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+    });
     return worker;
   });
   const dispatcher = new OutboxDispatcher(dispatcherDatabase.db, new Map(queues));
@@ -268,6 +307,18 @@ async function main(): Promise<void> {
   state.database = (await databaseHealthCheck(database)).ok;
   state.storage = await storage.ensureReady().then(() => true).catch(() => false);
   state.ready = state.redis && state.database && state.storage && emailReady;
+  const heartbeatStaleAfterSeconds = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))
+    ? Math.min(3600, Math.max(15, Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))) : 90;
+  const heartbeatIntervalMs = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))
+    ? Math.min(60_000, Math.max(5_000, Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))) : 15_000;
+  const writeHeartbeat = () => writeWorkerHeartbeat({ db: dispatcherDatabase.db }, {
+    workerInstanceId, role: "consumer", service: "lobbystack-worker", startedAt: workerStartedAt,
+    ready: state.ready, redisReady: state.redis, databaseReady: state.database, storageReady: state.storage,
+    activeJobs: state.activeJobs, lastJobStartedAt, lastJobCompletedAt, staleAfterSeconds: heartbeatStaleAfterSeconds,
+  });
+  await writeHeartbeat().catch((error) => console.error("worker heartbeat write failed; consumers continue", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+  const heartbeatRefresh = setInterval(() => void writeHeartbeat().catch((error) => console.error("worker heartbeat write failed; consumers continue", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), heartbeatIntervalMs);
+  heartbeatRefresh.unref();
   const healthRefresh = setInterval(() => void (async () => {
     const [databaseStatus, storageStatus, ...queueStatuses] = await Promise.all([
       databaseHealthCheck(database).then((result) => result.ok).catch(() => false),
@@ -281,16 +332,97 @@ async function main(): Promise<void> {
     state.ready = state.database && state.redis && state.storage && emailReady;
   })(), 10_000);
   healthRefresh.unref();
+  const operationsAlertRecipient = process.env.OPS_ALERT_EMAIL?.trim();
+  const operationsAlertBaseUrl = process.env.APP_BASE_URL?.trim();
+  const operationsAlertIntervalMs = Number.isSafeInteger(Number(process.env.OPS_ALERT_SCAN_INTERVAL_MS)) ? Math.min(5 * 60_000, Math.max(15_000, Number(process.env.OPS_ALERT_SCAN_INTERVAL_MS))) : 30_000;
+  const configuredThreshold = (name: string, fallback: number, minimum: number, maximum: number) => {
+    const value = Number(process.env[name] ?? fallback);
+    return Number.isFinite(value) ? Math.min(maximum, Math.max(minimum, Math.trunc(value))) : fallback;
+  };
+  const alertTenantBatchSize = configuredThreshold("OPS_ALERT_SCAN_TENANT_BATCH", 100, 10, 1000);
+  let alertTenantOffset = 0;
+  let alertCycleRunning = false;
+  const runOperationalAlertCycle = async () => {
+    if (alertCycleRunning) return;
+    alertCycleRunning = true;
+    try {
+    if (!operationsAlertRecipient || !operationsAlertBaseUrl || !email) {
+      await recordOperationalIncident({ db: dispatcherDatabase.db }, { service: "operations_alerts", provider: "email", severity: "critical", category: "alert_delivery_unconfigured", description: "Internal alert delivery is missing its recipient, admin URL, or configured email provider.", fingerprintKey: "delivery-configuration" });
+    } else {
+      await resolveOperationalIncident({ db: dispatcherDatabase.db }, { service: "operations_alerts", provider: "email", category: "alert_delivery_unconfigured", fingerprintKey: "delivery-configuration" });
+    }
+    const businessRows = await withDispatcherTransaction(dispatcherDatabase.db, async (tx) => await tx.select({ id: businesses.id }).from(businesses).where(sql`${businesses.status} <> 'deleted'`).limit(1000));
+    const thresholds = {
+      cooldownMinutes: configuredThreshold("OPS_ALERT_COOLDOWN_MINUTES", 30, 5, 1440),
+      repeatedCallFailures: configuredThreshold("OPS_ALERT_FAILED_CALL_THRESHOLD", 5, 2, 100),
+      repeatedCallWindowMinutes: configuredThreshold("OPS_ALERT_FAILED_CALL_WINDOW_MINUTES", 15, 1, 1440),
+      repeatedJobFailures: configuredThreshold("OPS_ALERT_FAILED_JOB_THRESHOLD", 3, 2, 100),
+      staleCallMinutes: configuredThreshold("OPS_ALERT_STALE_CALL_MINUTES", 30, 5, 1440),
+      excessiveProviderCostPercentOfRevenue: configuredThreshold("OPS_ALERT_PROVIDER_COST_REVENUE_PERCENT", 50, 1, 1000),
+    };
+    const businessesToScan = businessRows.length <= alertTenantBatchSize
+      ? businessRows
+      : Array.from({ length: alertTenantBatchSize }, (_, index) => businessRows[(alertTenantOffset + index) % businessRows.length]!);
+    alertTenantOffset = businessRows.length ? (alertTenantOffset + businessesToScan.length) % businessRows.length : 0;
+    let reconciledCallCount = 0;
+    if (twilio?.getCallState) for (const business of businessesToScan) {
+      if (reconciledCallCount >= 5) break;
+      const candidates = await listStalledTelephoneCalls(database.db, { businessId: business.id, olderThanMs: thresholds.staleCallMinutes * 60_000, limit: 5 }).catch(() => []);
+      for (const call of candidates) {
+        if (reconciledCallCount >= 5) break;
+        reconciledCallCount += 1;
+        const unresolved = { businessId: business.id, service: "voice_reconciliation", provider: "twilio", severity: "critical" as const, category: "stale_call_reconciliation_unresolved", description: "Twilio could not confirm a terminal state for a stale telephone session; its concurrency slot was retained.", correlationId: call.callId, fingerprintKey: call.callId };
+        try {
+          const providerState = await twilio.getCallState({ providerCallId: call.providerCallId });
+          await recordTelephoneProviderStateEvidence(database.db, { businessId: business.id, callId: call.callId, providerCallId: call.providerCallId, status: providerState.status, ...(providerState.updatedAt ? { providerUpdatedAt: new Date(providerState.updatedAt) } : {}) });
+          const outcome = await reconcileTerminalTelephoneCall(database.db, { businessId: business.id, callId: call.callId, expectedProviderCallId: call.providerCallId, providerStatus: providerState.status, providerDurationSeconds: providerState.durationSeconds, ...(providerState.updatedAt ? { providerUpdatedAt: providerState.updatedAt } : {}) });
+          if (outcome.outcome === "rejected" && outcome.code === "completion_conflict") await resolveOperationalIncident({ db: dispatcherDatabase.db }, unresolved);
+          else if (outcome.outcome === "rejected" || outcome.outcome === "unknown_provider_state") await recordOperationalIncident({ db: dispatcherDatabase.db }, { ...unresolved, description: `Stale telephone session reconciliation needs review (${outcome.outcome === "rejected" ? outcome.code : "unknown_provider_state"}); concurrency was retained.` });
+          else await resolveOperationalIncident({ db: dispatcherDatabase.db }, unresolved);
+          await Promise.all(["provider_auth_failure", "provider_outage"].map((category) => resolveOperationalIncident({ db: dispatcherDatabase.db }, { businessId: business.id, service: "provider:twilio", provider: "twilio", category, fingerprintKey: "twilio" })));
+        } catch (error) {
+          await recordTelephoneProviderStateEvidence(database.db, { businessId: business.id, callId: call.callId, providerCallId: call.providerCallId, status: "unknown" }).catch(() => undefined);
+          const status = error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
+          const category = status === 401 || status === 403 ? "provider_auth_failure" : "provider_outage";
+          await recordOperationalIncident({ db: dispatcherDatabase.db }, { businessId: business.id, service: "provider:twilio", provider: "twilio", severity: "critical", category, description: category === "provider_auth_failure" ? "Twilio rejected an authorization check for call-state reconciliation." : "Twilio call-state reconciliation failed; active session capacity was retained.", fingerprintKey: "twilio" });
+        }
+      }
+    }
+    await scanOperationalAlertTriggers({ db: database.db }, { businessIds: businessesToScan.map((row) => row.id), thresholds });
+    if (!operationsAlertRecipient || !operationsAlertBaseUrl) return;
+    await queueOperationalAlertNotifications({ db: dispatcherDatabase.db }, { recipient: operationsAlertRecipient, adminBaseUrl: operationsAlertBaseUrl, cooldownMinutes: thresholds.cooldownMinutes });
+    if (!email) return;
+    for (let index = 0; index < 5; index += 1) {
+      const delivery = await claimOperationalAlertDelivery({ db: dispatcherDatabase.db });
+      if (!delivery) break;
+      try {
+        await email.sendTemplate({ template: "operator_alert", to: delivery.recipient, subject: delivery.subject, variables: { message: delivery.body }, idempotencyKey: `operational-alert:${delivery.id}` });
+        await finishOperationalAlertDelivery({ db: dispatcherDatabase.db }, { deliveryId: delivery.id, success: true });
+      } catch (error) {
+        await finishOperationalAlertDelivery({ db: dispatcherDatabase.db }, { deliveryId: delivery.id, success: false }).catch(() => undefined);
+        console.error("operations alert email delivery failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)));
+      }
+    }
+    } finally {
+      alertCycleRunning = false;
+    }
+  };
+  const operationalAlertRefresh = setInterval(() => void runOperationalAlertCycle().catch((error) => console.error("operations alert cycle failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), operationsAlertIntervalMs);
+  operationalAlertRefresh.unref();
+  void runOperationalAlertCycle().catch((error) => console.error("initial operations alert cycle failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
 
   const shutdown = async () => {
     clearInterval(schedulerRefresh);
     clearInterval(healthRefresh);
+    clearInterval(heartbeatRefresh);
+    clearInterval(operationalAlertRefresh);
     abort.abort();
     dispatcher.stop();
     // Finalize live calls while the database pool is still open.
     await liveCalls.closeAll();
     // Finish the current email lease before closing either database pool.
     await emailLoop;
+    await stopWorkerHeartbeat({ db: dispatcherDatabase.db }, workerInstanceId).catch((error) => console.error("worker shutdown heartbeat failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
     await Promise.allSettled([dispatchLoop, ...workers.map((worker) => worker.close()), ...[...queues.values()].map((queue) => queue.close()), realtime.quit(), database.pool.end(), dispatcherDatabase.pool.end(), new Promise<void>((resolve) => health.close(() => resolve())), shutdownTelemetry()]);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));

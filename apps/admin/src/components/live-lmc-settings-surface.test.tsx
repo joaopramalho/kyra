@@ -64,6 +64,16 @@ function setup(role = "business_owner") {
   );
   return { fetchMock };
 }
+it("shows a disabled state without loading email settings", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  clients.push(client);
+  client.setQueryData(["businesses"], { businesses: [{ businessId: "business", active: true, emailAutomationEnabled: false }] });
+  const fetchMock = vi.fn();
+  vi.stubGlobal("fetch", fetchMock);
+  render(<QueryClientProvider client={client}><LiveLmcSettingsSurface /></QueryClientProvider>);
+  expect((await screen.findByRole("status")).textContent).toContain("emailDisabled");
+  expect(fetchMock).not.toHaveBeenCalled();
+});
 it("keeps comma-separated drafts editable and saves canonical service aliases and the platform sender", async () => {
   const { fetchMock } = setup();
   const cities = await screen.findByLabelText("emailSettings.cities");

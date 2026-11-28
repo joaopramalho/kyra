@@ -11,6 +11,7 @@ import { classifyLmcJobFailure, enqueueLmcJob, LMC_JOB_LEASE_MS, LmcJobQueue, ty
 import { buildEmailQualificationPrompt } from "./conversation";
 import { classifyLmcProcessingError } from "./failure";
 import { summarizeLmcActions } from "./observability";
+import { isTenantCapabilityEnabled } from "../tenant-capabilities";
 
 type Lead = typeof lmcLeads.$inferSelect;
 type Message = typeof lmcMessages.$inferSelect;
@@ -112,6 +113,7 @@ export class LmcEmailWorker {
   private async process(job: LmcJob) {
     const payload = lmcProcessJobSchema.parse(job.payload);
     const snapshot = await this.scoped(job.tenantId,async tx => {
+      if (!await isTenantCapabilityEnabled(tx, job.tenantId, "email_automation")) return null;
       const [processed] = await tx.select({id:lmcEvents.id}).from(lmcEvents).where(and(eq(lmcEvents.tenantId,job.tenantId),eq(lmcEvents.externalId,`processed:${job.id}`))).limit(1);
       if (processed) return null;
       const [lead] = await tx.select().from(lmcLeads).where(and(eq(lmcLeads.tenantId,job.tenantId),eq(lmcLeads.id,job.leadId))).limit(1);
@@ -278,6 +280,7 @@ export class LmcEmailWorker {
     const payload=lmcFollowupJobSchema.parse(job.payload);
     await this.scoped(job.tenantId,async tx=>{
       await this.lease(tx,job);
+      if (!await isTenantCapabilityEnabled(tx, job.tenantId, "email_automation")) return;
       const [lead]=await tx.select().from(lmcLeads).where(and(eq(lmcLeads.tenantId,job.tenantId),eq(lmcLeads.id,job.leadId))).for("update");
       const [settings]=await tx.select().from(lmcSettings).where(eq(lmcSettings.tenantId,job.tenantId)).limit(1);
       const [message]=await tx.select().from(lmcMessages).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.leadId,job.leadId),eq(lmcMessages.id,payload.messageId))).limit(1);
@@ -322,6 +325,10 @@ export class LmcEmailWorker {
       try {
         return await this.scoped(job.tenantId,async tx=>{
       await this.lease(tx,job);
+      if (!await isTenantCapabilityEnabled(tx, job.tenantId, "email_automation")) {
+        await tx.update(lmcMessages).set({status:"cancelled"}).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.id,payload.messageId)));
+        return null;
+      }
       stage="load_records";
       const [lead]=await tx.select().from(lmcLeads).where(and(eq(lmcLeads.tenantId,job.tenantId),eq(lmcLeads.id,job.leadId))).for("update");
       const [message]=await tx.select().from(lmcMessages).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.leadId,job.leadId),eq(lmcMessages.id,payload.messageId))).for("update");

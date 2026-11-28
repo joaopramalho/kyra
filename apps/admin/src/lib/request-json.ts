@@ -9,9 +9,16 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   });
 
   if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { error?: string } | null;
-    throw new Error(payload?.error ?? "Request failed.");
+    const payload = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+    const error = new Error(payload?.error ?? "Request failed.") as Error & { code?: string; status?: number };
+    if (payload?.code) error.code = payload.code;
+    error.status = response.status;
+    throw error;
   }
 
   return await response.json() as T;
+}
+
+export function isTenantCapabilityDisabled(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "tenant_capability_disabled";
 }
