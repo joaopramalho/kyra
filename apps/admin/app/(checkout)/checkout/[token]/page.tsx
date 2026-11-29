@@ -2,7 +2,7 @@ import { PublicCommercialCheckout } from "@/components/public-commercial-checkou
 
 export const dynamic = "force-dynamic";
 
-export default async function CheckoutOfferPage({ params }: { params: Promise<{ token: string }> }) {
+export default async function CheckoutOfferPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ canceled?: string }> }) {
   const { token } = await params;
-  return <PublicCommercialCheckout token={token} />;
+  return <PublicCommercialCheckout token={token} canceled={(await searchParams).canceled === "1"} />;
 }

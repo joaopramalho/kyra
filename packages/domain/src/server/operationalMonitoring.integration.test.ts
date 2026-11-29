@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businesses, calls, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, writeWorkerHeartbeat } from "./operationalMonitoring";
+import { businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, listManagedWorkerHealth, writeWorkerHeartbeat } from "./operationalMonitoring";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
 if (testUrl) {
@@ -32,12 +32,22 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
     const dispatcher = createDatabaseClient("lobbystack_dispatcher");
     const id = randomUUID();
     const businessId = randomUUID();
+    const customerId = randomUUID();
     const now = new Date("2026-11-10T12:00:00.000Z");
     try {
       const role = await dispatcher.pool.query<{ current_user: string; worker_bypass: boolean; dispatcher_bypass: boolean; worker_update: boolean; dispatcher_update: boolean; force_rls: boolean }>(`select current_user, (select rolbypassrls from pg_roles where rolname='lobbystack_worker') worker_bypass, (select rolbypassrls from pg_roles where rolname='lobbystack_dispatcher') dispatcher_bypass, has_table_privilege('lobbystack_worker','public.operational_incidents','UPDATE') worker_update, has_table_privilege('lobbystack_dispatcher','public.operational_incidents','UPDATE') dispatcher_update, (select relforcerowsecurity from pg_class where oid='public.operational_incidents'::regclass) force_rls`);
       expect(role.rows[0]).toMatchObject({ current_user: "lobbystack_dispatcher", worker_bypass: false, dispatcher_bypass: false, worker_update: false, dispatcher_update: true, force_rls: true });
       await fixtureClient!.db.insert(stripeWebhookEvents).values({ stripeEventId: `evt_${id}`, eventType: "invoice.payment_failed", status: "failed", payload: {}, lastError: "provider failure", createdAt: new Date(now.getTime() - 20 * 60_000), updatedAt: now });
       await fixtureClient!.db.insert(businesses).values({ id: businessId, slug: businessId, name: "Restricted scanner fixture", timezone: "UTC", businessType: "test", status: "active" });
+      await fixtureClient!.db.insert(commercialCustomers).values({ id: customerId, name: "Scanner fixture", tenantId: businessId });
+      await fixtureClient!.db.insert(commercialPayments).values({ customerId, stripeObjectId: `in_${id}`, kind: "invoice", status: "paid", amountCents: 100_000, occurredAt: now });
+      const range = [new Date(now.getTime() - 1), new Date(now.getTime() + 1)] as const;
+      const aggregate = sql`select * from app.dispatcher_stripe_revenue(array[${businessId}]::uuid[], ${range[0]}, ${range[1]})`;
+      const noContext = await dispatcher.db.execute(aggregate);
+      expect(noContext.rows).toEqual([]);
+      const withContext = await withDispatcherTransaction(dispatcher.db, async (tx) => tx.execute(aggregate));
+      expect(withContext.rows).toEqual([{ business_id: businessId, net_usd_cents: "100000", non_usd: false }]);
+      expect((await dispatcher.pool.query("select has_table_privilege(current_user, 'public.commercial_payments', 'SELECT')")).rows[0].has_table_privilege).toBe(false);
       await fixtureClient!.db.insert(calls).values(Array.from({ length: 2 }, (_, i) => ({ businessId, providerCallId: `restricted-${id}-${i}`, transport: "telephone", status: "failed", disposition: "setup_failed", startedAt: new Date(now.getTime() - (i + 1) * 60_000), endedAt: new Date(now.getTime() - i * 30_000) })));
       await scanOperationalAlertTriggers({ worker: { db: worker.db }, dispatcher: { db: dispatcher.db }, now: () => now }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 2 } });
       const incidents = await withDispatcherTransaction(dispatcher.db, async (tx) => tx.select().from(operationalIncidents).where(eq(operationalIncidents.provider, "stripe")));
@@ -47,6 +57,7 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       await expect(withDispatcherTransaction(worker.db, async (tx) => tx.update(operationalIncidents).set({ status: "resolved" }).where(eq(operationalIncidents.id, id)))).rejects.toMatchObject({ cause: { code: "42501" } });
     } finally {
       await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.businessId, businessId));
+      await fixtureClient!.db.delete(commercialCustomers).where(eq(commercialCustomers.id, customerId));
       await fixtureClient!.db.delete(calls).where(eq(calls.businessId, businessId));
       await fixtureClient!.db.delete(businesses).where(eq(businesses.id, businessId));
       await fixtureClient!.db.delete(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, `evt_${id}`));
@@ -88,7 +99,7 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       expect(incident?.occurrenceCount).toBe(2);
       expect(incident?.description).toBe("secret-like details with controls");
 
-      const start = new Date("2026-01-01T00:00:00.000Z");
+      const start = new Date();
       const staleWorkerId = randomUUID();
       const freshWorkerId = randomUUID();
       const heartbeat = (workerInstanceId: string, now: Date) => writeWorkerHeartbeat({ db, now: () => now }, {
@@ -103,6 +114,54 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       const fresh = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select().from(workerHeartbeats).where(eq(workerHeartbeats.workerInstanceId, freshWorkerId)));
       expect(fresh[0]?.ready).toBe(true);
     });
+  });
+
+  it("excludes stopped workers, replaces only the matching stale replica, and keeps other outages visible", async () => {
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const app = createDatabaseClient("lobbystack_app");
+    const ids = Array.from({ length: 5 }, () => randomUUID());
+    const [replaced, missing, stopped, replacement, overlapping] = ids as [string, string, string, string, string];
+    const adminId = randomUUID();
+    const deploymentId = randomUUID();
+    const service = `worker-test-${adminId}`;
+    const now = new Date();
+    const contextAt = (at: Date) => ({ db: dispatcher.db, now: () => at });
+    const past = new Date(now.getTime() - 120_000);
+    const beat = (id: string, at: Date, slot: string, deployment = deploymentId) => writeWorkerHeartbeat(contextAt(at), {
+      workerInstanceId: id, role: "consumer", service, startedAt: at,
+      deploymentId: deployment, replicaId: slot,
+      ready: true, redisReady: true, databaseReady: true, storageReady: true,
+      activeJobs: 0, lastJobCompletedAt: null, lastJobStartedAt: null,
+    });
+    try {
+      await fixtureClient!.db.insert(users).values({ id: adminId, email: `${adminId}@example.invalid`, normalizedEmail: `${adminId}@example.invalid`,
+        platformRole: "platform_admin", emailVerified: true, twoFactorEnabled: true });
+      await beat(replaced, past, "a");
+      await beat(missing, past, "b");
+      await beat(stopped, past, "c");
+      await stopWorkerHeartbeat(contextAt(past), stopped, service);
+      await beat(overlapping, now, "a", randomUUID());
+      const overlappingState = await listManagedWorkerHealth({ db: app.db }, { actorUserId: adminId });
+      expect(overlappingState.workers.find((row) => row.worker_instance_id === replaced)?.health_status).toBe("offline");
+      await beat(replacement, now, "a");
+      const health = await listManagedWorkerHealth({ db: app.db }, { actorUserId: adminId });
+      expect(health.historicalWorkers.find((row) => row.worker_instance_id === replaced)?.health_status).toBe("retired");
+      expect(health.historicalWorkers.find((row) => row.worker_instance_id === stopped)?.health_status).toBe("stopped");
+      expect(health.workers.find((row) => row.worker_instance_id === missing)?.health_status).toBe("offline");
+      expect(health.workers.find((row) => row.worker_instance_id === replacement)?.health_status).toBe("healthy");
+      expect(health.workers.find((row) => row.worker_instance_id === overlapping)?.health_status).toBe("healthy");
+      expect(await beat(stopped, new Date(now.getTime() + 1000), "c")).toBeNull();
+      const incidents = await withDispatcherTransaction(dispatcher.db, async (tx) => tx.select().from(operationalIncidents).where(eq(operationalIncidents.service, service)));
+      expect(incidents.find((row) => row.correlationId === replaced)?.status).toBe("resolved");
+      expect(incidents.find((row) => row.correlationId === missing)?.status).toBe("open");
+      expect(incidents.find((row) => row.correlationId === stopped)).toBeUndefined();
+    } finally {
+      await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.service, service));
+      await fixtureClient!.db.delete(workerHeartbeats).where(eq(workerHeartbeats.service, service));
+      await fixtureClient!.db.delete(users).where(eq(users.id, adminId));
+      await app.pool.end();
+      await dispatcher.pool.end();
+    }
   });
 
   it("queues tenant and recovery emails with cooldown, retries, deduplication and persistent delivery status", async () => {

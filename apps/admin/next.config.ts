@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
   // long-lived instance. Avoid retaining Next.js' default 50 MB response cache
   // in addition to the durable application caches in Postgres and Redis.
   cacheMaxMemorySize: 0,
+  logging: { incomingRequests: { ignore: [/^\/(?:api\/)?checkout(?:[/?]|$)/] } },
   env: {
     NEXT_PUBLIC_SERVICE_VERSION: serviceVersion,
     // Keys the immutable `?v=` asset URLs to the files' content, not to a

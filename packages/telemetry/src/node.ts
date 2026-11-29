@@ -21,7 +21,7 @@ import { HttpInstrumentation } from "@opentelemetry/instrumentation-http";
 import { UndiciInstrumentation } from "@opentelemetry/instrumentation-undici";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 
-import { maskString, redactOtelAttributes, redactSignedStorageUrls, shouldRedactKey } from "./redaction.js";
+import { maskString, redactCheckoutUrls, redactOtelAttributes, redactSignedStorageUrls, shouldRedactKey } from "./redaction.js";
 
 export { redactOtelAttributes } from "./redaction.js";
 
@@ -127,7 +127,7 @@ export function isStorageHttpRequest(request: unknown): boolean {
 }
 
 export function redactOtelExceptionText(value: string): string {
-  return redactSignedStorageUrls(value)
+  return redactCheckoutUrls(redactSignedStorageUrls(value))
     // Drizzle appends every bound parameter (tokens, ids, emails) to query errors.
     .replace(/(^|\n)params: [\s\S]*?(?=\n\s+at |$)/, "$1params: [omitted]")
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [redacted]")

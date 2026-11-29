@@ -11,6 +11,8 @@ describe("pilot affiliate and commercial route policy", () => {
     expect(pilotAdminRoute("/api/billing")).toBeUndefined();
     expect(pilotAdminRoute("/api/webhooks/stripe", { affiliateProgramEnabled: true })).toBeDefined();
     expect(pilotAdminRoute("/api/internal/superadmin/commercial/offers", { affiliateProgramEnabled: true })?.methods).toContain("POST");
+    expect(pilotAdminRoute("/api/checkout/confirmation", { affiliateProgramEnabled: false })).toBeUndefined();
+    expect(pilotAdminRoute("/api/checkout/confirmation", { affiliateProgramEnabled: true })?.methods).toEqual(["GET", "HEAD", "OPTIONS"]);
     expect(pilotAdminRoute("/internal/commercial", { affiliateProgramEnabled: true })).toBeDefined();
     expect(pilotAdminRoute("/locales/en/affiliate.json", { affiliateProgramEnabled: true })).toBeDefined();
     expect(pilotAdminRoute("/api/billing", { affiliateProgramEnabled: true })?.methods).toEqual(["GET", "HEAD", "OPTIONS"]);

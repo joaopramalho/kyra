@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import Stripe from "stripe";
 
 export const STRIPE_CHECKOUT_FAILURE_STAGES = [
@@ -11,6 +12,7 @@ export const STRIPE_CHECKOUT_FAILURE_STAGES = [
   "stripe_coupon_creation",
   "stripe_session_creation",
   "stripe_session_response",
+  "stripe_session_lookup",
   "checkout_route",
   "offer_state_reset",
 ] as const;
@@ -67,7 +69,7 @@ async function atStage<T>(stage: StripeCheckoutFailureStage, operation: () => Pr
 export type StripeCheckoutInput = {
   customerEmail: string;
   customerId?: string | undefined;
-  customerName: string;
+  customerName?: string;
   planName: string;
   monthlyAmountCents: number;
   setupAmountCents: number;
@@ -119,17 +121,27 @@ export class StripeBillingProvider {
 
     let couponId: string | undefined;
     if (input.discountAmountCents > 0) {
-      const coupon = await atStage("stripe_coupon_creation", () => this.stripe.coupons.create({
-        amount_off: input.discountAmountCents,
-        currency,
-        duration: "once",
-        name: `Offer ${input.offerId}`,
-        metadata: { offer_id: input.offerId },
-      }, { idempotencyKey: `commercial-offer-discount:${input.offerId}` }));
+      const discountKey = createHash("sha256").update(`${input.offerId}:${currency}:${input.discountAmountCents}`).digest("hex");
+      const stableCouponId = `lmc_${discountKey}`;
+      const coupon = await atStage("stripe_coupon_creation", async () => {
+        try {
+          return await this.stripe.coupons.create({
+            id: stableCouponId, amount_off: input.discountAmountCents, currency,
+            duration: "once", name: `Offer ${input.offerId}`, metadata: { offer_id: input.offerId },
+          }, { idempotencyKey: `commercial-offer-discount:${discountKey}` });
+        } catch (error) {
+          if (objectValue(error)?.code !== "resource_already_exists") throw error;
+          const existing = await this.stripe.coupons.retrieve(stableCouponId);
+          if (!existing.valid || existing.amount_off !== input.discountAmountCents || existing.currency !== currency || existing.duration !== "once") throw error;
+          return existing;
+        }
+      });
       couponId = coupon.id;
     }
 
     const idempotencyKey = input.checkoutAttemptKey ?? input.offerId;
+    const metadata = { offer_id: input.offerId, customer_id: input.customerRecordId,
+      ...(input.checkoutAttemptKey ? { checkout_attempt_key: input.checkoutAttemptKey } : {}) };
     const session = await atStage("stripe_session_creation", () => this.stripe.checkout.sessions.create({
       mode: "subscription",
       ...(input.customerId ? { customer: input.customerId } : { customer_email: input.customerEmail }),
@@ -138,8 +150,8 @@ export class StripeBillingProvider {
       success_url: input.successUrl,
       cancel_url: input.cancelUrl,
       client_reference_id: input.customerRecordId,
-      metadata: { offer_id: input.offerId, customer_id: input.customerRecordId },
-      subscription_data: { metadata: { offer_id: input.offerId, customer_id: input.customerRecordId } },
+      metadata,
+      subscription_data: { metadata },
       allow_promotion_codes: input.discountAmountCents === 0 && input.allowPromotionCodes !== false,
       billing_address_collection: "required",
       ...(input.checkoutExpiresAt !== undefined ? { expires_at: input.checkoutExpiresAt } : {}),
@@ -153,8 +165,33 @@ export class StripeBillingProvider {
     return { url: portal.url };
   }
 
+  async retrieveCheckoutSession(sessionId: string) {
+    return await atStage("stripe_session_lookup", () => this.stripe.checkout.sessions.retrieve(sessionId));
+  }
+
+  async findCheckoutSession(input: { offerId: string; attemptKey: string | null; from: Date; to?: Date }) {
+    return await atStage("stripe_session_lookup", async () => {
+      const sessions = this.stripe.checkout.sessions.list({ limit: 100,
+        created: { gte: Math.floor(input.from.getTime() / 1000), ...(input.to ? { lte: Math.ceil(input.to.getTime() / 1000) } : {}) },
+      });
+      let scanned = 0;
+      let match: Stripe.Checkout.Session | null = null;
+      for await (const session of sessions) {
+        if (++scanned > 1_000) throw new Error("STRIPE_CHECKOUT_LOOKUP_LIMIT");
+        if (session.metadata?.offer_id !== input.offerId) continue;
+        if (input.attemptKey && session.metadata?.checkout_attempt_key !== input.attemptKey) continue;
+        if (session.status !== "expired") return session;
+        match ??= session;
+      }
+      return match;
+    });
+  }
+
   async expireCheckoutSession(sessionId: string): Promise<void> {
-    await this.stripe.checkout.sessions.expire(sessionId);
+    const session = await this.retrieveCheckoutSession(sessionId);
+    if (session.status === "expired") return;
+    if (session.status !== "open") throw new Error("STRIPE_CHECKOUT_IS_COMPLETE");
+    await atStage("stripe_session_lookup", () => this.stripe.checkout.sessions.expire(sessionId));
   }
 
   async retrieveCharge(chargeId: string): Promise<{ id: string; customer: string | null; paymentIntentId: string | null }> {

@@ -32,6 +32,13 @@ export function redactSignedStorageUrls(value: string): string {
   return value.replace(/https?:\/\/[^\s"'<>]+/gi, (url) => (url.toLowerCase().includes("x-amz-") ? "[redacted-signed-url]" : url));
 }
 
+/** Checkout access and confirmation links are bearer credentials. */
+export function redactCheckoutUrls(value: string): string {
+  return value
+    .replace(/(\/(?:api\/checkout\/offers|checkout)\/)[a-zA-Z0-9_-]{40,60}(?=[/?#\s"'<>]|$)/g, "$1[redacted]")
+    .replace(/(\/(?:api\/checkout\/confirmation|checkout\/success)\?[^\s"'<>]*?)(confirmation|offer)=[a-zA-Z0-9_-]{40,60}(?=[&#\s"'<>]|$)/g, "$1$2=[redacted]");
+}
+
 export function redactOtelAttributes(
   attributes: Record<string, string | number | boolean | undefined>,
 ): Record<string, string | number | boolean | undefined> {
@@ -42,7 +49,7 @@ export function redactOtelAttributes(
       sanitized[key] = typeof value === "string" && key.toLowerCase().includes("phone") ? maskString(value) : "[redacted]";
       continue;
     }
-    sanitized[key] = typeof value === "string" && key.toLowerCase().includes("phone") ? maskString(value) : typeof value === "string" ? redactSignedStorageUrls(value) : value;
+    sanitized[key] = typeof value === "string" && key.toLowerCase().includes("phone") ? maskString(value) : typeof value === "string" ? redactCheckoutUrls(redactSignedStorageUrls(value)) : value;
   }
   return sanitized;
 }
