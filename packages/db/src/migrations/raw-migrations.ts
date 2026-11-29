@@ -98,6 +98,7 @@ export const SCHEMA_MIGRATIONS = [
   "0090_operational_monitoring.sql",
   "0091_tenant_concurrent_call_limits.sql",
   "0092_operational_alert_delivery_and_financial_classification.sql",
+  "0093_dispatcher_stripe_webhook_read.sql",
 ] as const;
 
 const CONCURRENT_INDEX_DIRECTIVE = /^-- lobbystack:concurrent-index ([a-z][a-z0-9_]*)$/m;

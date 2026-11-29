@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
-import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
 
 type Context = { db: Database; now?: () => Date };
+type OperationalScannerContext = { worker: Context; dispatcher: Context; now?: () => Date };
 export type WorkerHeartbeatInput = {
   workerInstanceId: string; role: string; service: string; startedAt: Date; ready: boolean;
   redisReady: boolean; databaseReady: boolean; storageReady: boolean; activeJobs: number;
@@ -32,6 +33,11 @@ export const DEFAULT_OPERATIONAL_ALERT_THRESHOLDS: OperationalAlertThresholds = 
   staleCallMinutes: 30,
   excessiveProviderCostPercentOfRevenue: 50,
 };
+
+export function calendarRequiresReauthorization(input: { status: string; expiresAt: Date | null; hasRefreshToken: boolean }, now = new Date()) {
+  if (["disconnected", "expired", "revoked"].includes(input.status)) return true;
+  return !input.hasRefreshToken && input.expiresAt !== null && input.expiresAt < now;
+}
 
 function fingerprint(input: Pick<OperationalIncidentInput, "businessId" | "provider" | "service" | "category" | "fingerprintKey">) {
   const key = [input.businessId ?? "global", input.provider ?? input.service, input.service, input.category, input.fingerprintKey ?? ""].join(":");
@@ -74,7 +80,7 @@ function clampThreshold(value: number, fallback: number, min: number, max: numbe
 }
 
 /** Periodic bounded sampler. It only records incidents; it never changes customer state. */
-export async function scanOperationalAlertTriggers(context: Context, input: {
+export async function scanOperationalAlertTriggers(context: OperationalScannerContext, input: {
   businessIds: readonly string[];
   thresholds?: Partial<OperationalAlertThresholds>;
   adminBaseUrl?: string;
@@ -87,11 +93,11 @@ export async function scanOperationalAlertTriggers(context: Context, input: {
     staleCallMinutes: clampThreshold(input.thresholds?.staleCallMinutes ?? 30, 30, 5, 1440),
     excessiveProviderCostPercentOfRevenue: clampThreshold(input.thresholds?.excessiveProviderCostPercentOfRevenue ?? 50, 50, 1, 1000),
   };
-  const now = context.now?.() ?? new Date();
+  const now = context.now?.() ?? context.worker.now?.() ?? context.dispatcher.now?.() ?? new Date();
   const period = now.toISOString().slice(0, 7);
   let examined = 0;
   for (const businessId of [...new Set(input.businessIds)].slice(0, 1000)) {
-    const observed = await withBusinessTransaction(context.db, { businessId, actorType: "worker" }, async (tx) => {
+    const observed = await withBusinessTransaction(context.worker.db, { businessId, actorType: "worker" }, async (tx) => {
       const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
       const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
       const recentCallCutoff = new Date(now.getTime() - thresholds.repeatedCallWindowMinutes * 60_000);
@@ -100,7 +106,7 @@ export async function scanOperationalAlertTriggers(context: Context, input: {
       const callsMonth = await tx.select({ count: sql<number>`count(*)::int`, minutes: sql<number>`coalesce(sum(${calls.providerDurationSeconds}),0)::float / 60` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, monthStart), lt(calls.startedAt, monthEnd), eq(calls.billingExcluded, false), sql`${calls.status} <> 'blocked'`));
       const failedCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, recentCallCutoff), sql`(${calls.status} in ('failed','busy','no_answer','undelivered') or ${calls.disposition} in ('connection_lost','setup_failed'))`));
       const staleCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), isNull(calls.endedAt), lt(calls.startedAt, staleCallCutoff), sql`${calls.status} <> 'blocked'`, sql`(${calls.providerReconciledAt} is null or ${calls.providerReconciledAt} < ${new Date(now.getTime() - 5 * 60_000)} or ${calls.providerReconciliationStatus} not in ('queued','ringing','initiated','accepted','in-progress'))`));
-      const calendars = await tx.select({ id: calendarConnections.id, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
+      const calendars = await tx.select({ id: calendarConnections.id, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, hasRefreshToken: sql<boolean>`${calendarConnections.encryptedRefreshToken} is not null`, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
       const monthEvents = await tx.select({ kind: unitEconomicsEvents.eventKind, cost: unitEconomicsEvents.costUsd }).from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, businessId), gte(unitEconomicsEvents.occurredAt, monthStart)));
       const revenue = await tx.select({ amount: sql<number>`coalesce(sum(case when ${billingTransactions.kind} = 'refund' then -abs(${billingTransactions.amountCents}) when ${billingTransactions.kind} = 'order' then ${billingTransactions.amountCents} else 0 end),0)::float / 100` }).from(billingTransactions).where(and(eq(billingTransactions.businessId, businessId), inArray(billingTransactions.kind, ["order", "refund"]), inArray(billingTransactions.status, ["paid", "succeeded", "completed", "refunded"]), gte(billingTransactions.occurredAt, monthStart)));
       const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
@@ -117,14 +123,14 @@ export async function scanOperationalAlertTriggers(context: Context, input: {
       };
     });
     examined += 1;
-    const report = async (category: string, key: string, severity: OperationalIncidentInput["severity"], description: string, active: boolean) => {
-      const incident = { businessId, service: "tenant_operations", provider: category.startsWith("calendar") ? "google_calendar" : category.startsWith("cost") ? "unit_economics" : "lmc", category, severity, description, fingerprintKey: key };
-      if (active) await recordOperationalIncident(context, incident);
-      else await resolveOperationalIncident(context, incident);
+    const report = async (category: string, key: string, severity: OperationalIncidentInput["severity"], description: string, active: boolean, provider = category.startsWith("calendar") ? "google_calendar" : category.startsWith("cost") ? "unit_economics" : "lmc") => {
+      const incident = { businessId, service: "tenant_operations", provider, category, severity, description, fingerprintKey: key };
+      if (active) await recordOperationalIncident(context.dispatcher, incident);
+      else await resolveOperationalIncident(context.dispatcher, incident);
     };
     await report("repeated_call_failures", "recent", observed.failedCallCount >= thresholds.repeatedCallFailures ? "error" : "warning", `Repeated call failures: ${observed.failedCallCount} in the last ${thresholds.repeatedCallWindowMinutes} minutes.`, observed.failedCallCount >= thresholds.repeatedCallFailures);
     await report("stale_active_calls", "open_calls", observed.staleCallCount > 0 ? "critical" : "warning", `${observed.staleCallCount} active call record(s) are older than ${thresholds.staleCallMinutes} minutes and may be consuming concurrency slots.`, observed.staleCallCount > 0);
-    await report("billing_webhook_failures", "last_day", observed.failedWebhookCount > 0 ? "error" : "warning", `${observed.failedWebhookCount} billing webhook event(s) are marked failed in the last 24 hours.`, observed.failedWebhookCount > 0);
+    await report("billing_webhook_failures", "polar:last_day", observed.failedWebhookCount > 0 ? "error" : "warning", `${observed.failedWebhookCount} Polar billing webhook event(s) are marked failed in the last 24 hours.`, observed.failedWebhookCount > 0, "polar");
     for (const metric of [
       { name: "voice_minutes", used: observed.voiceMinutes, allowance: observed.limit?.unlimitedVoiceMinutes ? null : observed.limit?.voiceMinutesLimit },
       { name: "voice_calls", used: observed.callCount, allowance: observed.limit?.unlimitedVoiceCalls ? null : observed.limit?.voiceCallCountLimit },
@@ -137,7 +143,7 @@ export async function scanOperationalAlertTriggers(context: Context, input: {
       await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
     }
     for (const calendar of observed.calendars) {
-      const disconnected = ["disconnected", "expired", "revoked", "error"].includes(calendar.status) || (calendar.expiresAt !== null && calendar.expiresAt < now);
+      const disconnected = calendarRequiresReauthorization(calendar, now);
       await report("calendar_disconnected", calendar.id, disconnected ? "error" : "warning", "A connected calendar needs attention or reauthorization.", disconnected);
       const syncFailed = Boolean(calendar.lastSyncError);
       await report("calendar_sync_failed", calendar.id, syncFailed ? "error" : "warning", "Calendar synchronization has a recorded failure.", syncFailed);
@@ -150,14 +156,19 @@ export async function scanOperationalAlertTriggers(context: Context, input: {
     await report("provider_cost_completeness", period, "warning", "Provider cost completeness is partial; reconcile missing events before assessing margin.", observed.callCount > 0 && !costsComplete);
     await report("excessive_provider_cost", period, "critical", `Recorded provider costs reached ${thresholds.excessiveProviderCostPercentOfRevenue}% of collected order revenue.`, costHigh);
   }
-  const repeatedJobs = await withDispatcherTransaction(context.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, id: operationalIncidents.id, category: operationalIncidents.category, occurrenceCount: operationalIncidents.occurrenceCount }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), sql`${operationalIncidents.category} like 'job_failed:%'`, gte(operationalIncidents.lastSeenAt, new Date(now.getTime() - 60 * 60_000)))));
+  const stripeWebhookFailures = await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ count: sql<number>`count(*)::int` }).from(stripeWebhookEvents).where(and(inArray(stripeWebhookEvents.status, ["failed", "received", "processing"]), lt(stripeWebhookEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(stripeWebhookEvents.createdAt, new Date(now.getTime() - 24 * 60 * 60_000)))));
+  const stripeFailureCount = Number(stripeWebhookFailures[0]?.count ?? 0);
+  const stripeIncident = { service: "commercial_billing", provider: "stripe", category: "billing_webhook_failures", fingerprintKey: "stripe:last_day" };
+  if (stripeFailureCount > 0) await recordOperationalIncident(context.dispatcher, { ...stripeIncident, severity: "error", description: `${stripeFailureCount} Stripe billing webhook event(s) are failed or have remained unprocessed for over 10 minutes in the last 24 hours.` });
+  else await resolveOperationalIncident(context.dispatcher, stripeIncident);
+  const repeatedJobs = await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, id: operationalIncidents.id, category: operationalIncidents.category, occurrenceCount: operationalIncidents.occurrenceCount }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), sql`${operationalIncidents.category} like 'job_failed:%'`, gte(operationalIncidents.lastSeenAt, new Date(now.getTime() - 60 * 60_000)))));
   const repeatedJobKeys = repeatedJobs.filter((row) => row.occurrenceCount >= thresholds.repeatedJobFailures);
   for (const incident of repeatedJobKeys) {
-    await recordOperationalIncident(context, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", severity: "error", category: "repeated_background_job_failures", description: `Background processing has repeated failures (${incident.occurrenceCount} recorded within the last hour).`, correlationId: incident.id, fingerprintKey: incident.id });
+    await recordOperationalIncident(context.dispatcher, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", severity: "error", category: "repeated_background_job_failures", description: `Background processing has repeated failures (${incident.occurrenceCount} recorded within the last hour).`, correlationId: incident.id, fingerprintKey: incident.id });
   }
-  const openRepeated = await withDispatcherTransaction(context.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, correlationId: operationalIncidents.correlationId }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), eq(operationalIncidents.category, "repeated_background_job_failures"))));
+  const openRepeated = await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, correlationId: operationalIncidents.correlationId }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), eq(operationalIncidents.category, "repeated_background_job_failures"))));
   const currentKeys = new Set(repeatedJobKeys.map((incident) => incident.id));
-  for (const incident of openRepeated) if (incident.correlationId && !currentKeys.has(incident.correlationId)) await resolveOperationalIncident(context, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", category: "repeated_background_job_failures", fingerprintKey: incident.correlationId });
+  for (const incident of openRepeated) if (incident.correlationId && !currentKeys.has(incident.correlationId)) await resolveOperationalIncident(context.dispatcher, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", category: "repeated_background_job_failures", fingerprintKey: incident.correlationId });
   return { examined, thresholds };
 }
 

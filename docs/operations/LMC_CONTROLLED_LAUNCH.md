@@ -20,11 +20,13 @@ Optional alert controls and defaults: `OPS_ALERT_COOLDOWN_MINUTES=30`, `OPS_ALER
 
 Require verified superadmin access and MFA for every person using `/internal`. Configure the operations inbox before onboarding; the dashboard records missing email configuration, but cannot email an unconfigured recipient.
 
+`OPS_ALERT_EMAIL` is currently a missing deployment value per the incident report. `.railway/railway.ts` uses `preserve()` for this setting, which retains an existing Railway value but does not create one. Until it is set to a monitored inbox, incidents may be recorded but operational alert email delivery cannot work. `.env.example` intentionally leaves the value blank.
+
 ## Migration and release order
 
 1. Test from the exact release checkout against an isolated PostgreSQL database: run `pnpm db:migrate`, `pnpm db:check`, and `pnpm db:verify-rls`.
 2. Review the migration journal and confirm `0086` through `0092` applied in order. Migrations `0086`–`0092` are additive; do not manually delete their tables or columns during application rollback.
-3. Review `.railway/railway.ts` with `railway config plan` while linked to the intended environment. The worker definition requests two replicas so one can observe another worker's lost heartbeat. Check cost, plan support, and PostgreSQL connection headroom before applying.
+3. Review `.railway/railway.ts` with `railway config plan` while linked to the intended environment. The checked-in worker definition requests two replicas so one can observe another worker's lost heartbeat. The reported deployed configuration currently has one worker; this could not be independently checked from this workspace. Confirm the live count and plan/cost/database headroom before applying the two-replica declaration.
 4. Apply the approved database migration job before deploying application services. The migration job is run once; do not point it at production outside the authorized release process.
 5. Deploy admin and worker from the same commit. No production deployment was performed as part of this implementation.
 
@@ -53,9 +55,9 @@ Do not use real customer calls, messages, billing actions, or production provide
 
 ## Capacity and scaling
 
-Declared configuration is one Railway region, two worker replicas, one admin replica, standard BullMQ concurrency 8 per worker process, and bulk concurrency 2 per worker process. Thus the nominal queue processor ceilings are 16 standard and 4 bulk processors across two workers; that is a configuration count, not a throughput result. Live voice sessions use worker-held sockets and are not bounded by BullMQ concurrency. Per-tenant call admission is PostgreSQL-serialized when a maximum is configured.
+Declared configuration is one Railway region, two worker replicas, one admin replica, standard BullMQ concurrency 8 per worker process, and bulk concurrency 2 per worker process. The reported live state is one worker (not independently verifiable here); at one replica, queue concurrency is 8 standard and 2 bulk processors. At the declared two replicas, nominal ceilings are 16 and 4; neither is a throughput result. A single worker cannot observe its own total outage through heartbeats. Keep Railway service health notifications as the out-of-band alert for loss of all workers. Live voice sessions use worker-held sockets and are not bounded by BullMQ concurrency. Per-tenant call admission is PostgreSQL-serialized when a maximum is configured.
 
-The database client defaults to pool maxima of 12 for worker/app roles and 4 for dispatcher. With two workers, the worker can reserve up to 24 worker-role and 8 dispatcher-role connections before actual usage; admin/auth replicas add their own pools. Confirm the production database connection limit and set `LOBBYSTACK_*_POOL_MAX` with headroom before launch. Railway's deployed CPU/memory and database plan limits must be read from the target environment; they are not declared as measurable throughput here.
+The database client defaults to pool maxima of 12 for worker/app roles and 4 for dispatcher. At the reported one-worker state, those pools reserve up to 12 worker-role and 4 dispatcher-role connections; with two workers this becomes up to 24 and 8 before actual usage. Admin/auth replicas add their own pools. Confirm the production database connection limit and set `LOBBYSTACK_*_POOL_MAX` with headroom before launch. Railway's deployed CPU/memory and database plan limits must be read from the target environment; they are not declared as measurable throughput here.
 
 | Managed tenants | Readiness assessment | Watch closely |
 |---:|---|---|

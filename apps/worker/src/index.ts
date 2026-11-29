@@ -388,7 +388,7 @@ async function main(): Promise<void> {
         }
       }
     }
-    await scanOperationalAlertTriggers({ db: database.db }, { businessIds: businessesToScan.map((row) => row.id), thresholds });
+    await scanOperationalAlertTriggers({ worker: { db: database.db }, dispatcher: { db: dispatcherDatabase.db } }, { businessIds: businessesToScan.map((row) => row.id), thresholds });
     if (!operationsAlertRecipient || !operationsAlertBaseUrl) return;
     await queueOperationalAlertNotifications({ db: dispatcherDatabase.db }, { recipient: operationsAlertRecipient, adminBaseUrl: operationsAlertBaseUrl, cooldownMinutes: thresholds.cooldownMinutes });
     if (!email) return;
