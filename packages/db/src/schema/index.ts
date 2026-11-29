@@ -1240,6 +1240,22 @@ export const commercialPlans = pgTable(
   (table) => [uniqueIndex("commercial_plans_slug_unique").on(table.slug), index("commercial_plans_public_idx").on(table.publiclyAvailable, table.visible)],
 );
 
+export type CommercialCheckoutAttempt = {
+  origin: string;
+  customerId: string | null;
+  customerEmail: string;
+  planName: string;
+  monthlyAmountCents: number;
+  setupAmountCents: number;
+  discountAmountCents: number;
+  allowPromotionCodes: boolean;
+  stripePriceId: string | null;
+  currency: string;
+  expiresAt: number;
+  stripeMode: "test" | "live";
+  affiliateCode: string | null;
+};
+
 export const commercialOffers = pgTable(
   "commercial_offers",
   {
@@ -1258,6 +1274,11 @@ export const commercialOffers = pgTable(
     status: varchar("status", { length: 24 }).default("open").notNull(),
     submissionKey: text("submission_key"),
     expiresAt: timestamp("expires_at", { withTimezone: true }),
+    checkoutAttemptKey: uuid("checkout_attempt_key"),
+    checkoutAttemptStartedAt: timestamp("checkout_attempt_started_at", { withTimezone: true }),
+    checkoutAttempt: jsonb("checkout_attempt").$type<CommercialCheckoutAttempt>(),
+    checkoutConfirmationHash: text("checkout_confirmation_hash"),
+    checkoutFailedAt: timestamp("checkout_failed_at", { withTimezone: true }),
     checkoutSessionId: text("checkout_session_id"),
     checkoutUrl: text("checkout_url"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
@@ -1951,6 +1972,9 @@ export const workerHeartbeats = pgTable("worker_heartbeats", {
   startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
   heartbeatAt: timestamp("heartbeat_at", { withTimezone: true }).notNull(),
   stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  deploymentId: text("deployment_id"),
+  replicaId: text("replica_id"),
+  retiredAt: timestamp("retired_at", { withTimezone: true }),
   ready: boolean("ready").notNull(),
   redisReady: boolean("redis_ready").notNull(),
   databaseReady: boolean("database_ready").notNull(),

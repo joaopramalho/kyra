@@ -1,39 +1,83 @@
 "use client";
-/* eslint-disable jsx-a11y/label-has-associated-control -- labels wrap the custom Input controls. */
 
 import { useEffect, useState } from "react";
-import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { CheckCircle2, CircleAlert } from "lucide-react";
 
+import { CheckoutLoading, CheckoutSummary, type CheckoutPricing } from "@/components/commercial-checkout-layout";
+import { CheckoutContactForm } from "@/components/checkout-contact-form";
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 
-type Offer = { status: string; planName: string; monthlyAmountCents: number; setupAmountCents: number; discountAmountCents: number; amountDueTodayCents: number; currency: string; expiresAt: string | null };
-const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(amount / 100);
+type Offer = CheckoutPricing & { status: string; canResume: boolean };
+const unavailable: Record<string, { heading: string; description: string }> = {
+  expired: { heading: "This offer has expired", description: "Ask the person who shared the offer to send a new payment link." },
+  revoked: { heading: "This offer was withdrawn", description: "Contact the person who shared the offer if you have questions." },
+  unavailable: { heading: "We couldn’t find this offer", description: "Check that you opened the full link supplied with your offer." },
+  temporary_error: { heading: "We couldn’t load this offer", description: "Check your connection and try again." },
+  rate_limited: { heading: "Please wait a moment", description: "There have been too many requests. Try opening this offer again shortly." },
+};
 
-export function PublicCommercialCheckout({ token }: { token: string }) {
-  const [offer, setOffer] = useState<Offer | null>(null);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const canceled = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("canceled") === "1";
+export function PublicCommercialCheckout({ token, canceled }: { token: string; canceled: boolean }) {
+  const [result, setResult] = useState<{ offer?: Offer; status: string }>({ status: "loading" });
+  const [revision, setRevision] = useState(0);
+  const endpoint = `/api/checkout/offers/${encodeURIComponent(token)}`;
   useEffect(() => {
-    void fetch(`/api/checkout/offers/${encodeURIComponent(token)}`, { cache: "no-store" }).then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "This offer is unavailable.");
-      setOffer(data);
-    }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "This offer is unavailable.")).finally(() => setLoading(false));
-  }, [token]);
+    const abort = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(endpoint, { cache: "no-store", signal: abort.signal });
+        const payload = await response.json();
+        if (!abort.signal.aborted) setResult(response.ok ? { offer: payload, status: payload.status } : { status: payload.status });
+      } catch {
+        if (!abort.signal.aborted) setResult({ status: "temporary_error" });
+      }
+    }
+    void load();
+    return () => abort.abort();
+  }, [endpoint, revision]);
 
-  async function startCheckout(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setSubmitting(true); setError("");
-    const form = new FormData(event.currentTarget);
-    try {
-      const response = await fetch(`/api/checkout/offers/${encodeURIComponent(token)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: form.get("name"), email: form.get("email") }) });
-      const data = await response.json();
-      if (!response.ok || typeof data.checkoutUrl !== "string") throw new Error(data.error ?? "Checkout could not be started.");
-      window.location.assign(data.checkoutUrl);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout could not be started."); setSubmitting(false); }
-  }
-
-  return <main className="min-h-screen bg-muted/30 px-4 py-12 text-foreground sm:py-20"><div className="mx-auto max-w-xl"><div className="mb-8 text-center"><p className="text-sm font-semibold tracking-wide text-emerald-700 dark:text-emerald-400">LEAD MY COMPANY</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">Secure checkout</h1><p className="mt-2 text-sm text-muted-foreground">Review the offer and continue to Stripe’s hosted payment page.</p></div><section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{loading ? <div className="flex items-center justify-center py-12 text-muted-foreground"><LoaderCircle className="mr-2 size-4 animate-spin" /> Loading offer…</div> : offer ? <><div className="border-b border-border pb-5"><p className="text-sm text-muted-foreground">Subscription plan</p><h2 className="mt-1 text-xl font-semibold">{offer.planName}</h2></div><dl className="space-y-3 py-5 text-sm"><div className="flex justify-between gap-4"><dt className="text-muted-foreground">Monthly subscription</dt><dd className="font-medium">{money(offer.monthlyAmountCents, offer.currency)} / month</dd></div>{offer.setupAmountCents > 0 && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">One-time setup</dt><dd className="font-medium">{money(offer.setupAmountCents, offer.currency)}</dd></div>}{offer.discountAmountCents > 0 && <div className="flex justify-between gap-4"><dt className="text-muted-foreground">One-time offer discount</dt><dd className="font-medium text-emerald-700 dark:text-emerald-400">−{money(offer.discountAmountCents, offer.currency)}</dd></div>}<div className="flex justify-between gap-4 border-t border-border pt-4 text-base"><dt className="font-semibold">Due today</dt><dd className="font-semibold">{money(offer.amountDueTodayCents, offer.currency)}</dd></div></dl>{offer.status === "paid" ? <p className="rounded-lg bg-emerald-500/10 p-4 text-sm">Payment confirmed. Our team will contact you about onboarding.</p> : <><p className="mb-5 text-xs leading-relaxed text-muted-foreground">Your subscription renews monthly at {money(offer.monthlyAmountCents, offer.currency)}. The setup fee and offer discount apply once. Subscription management and cancellation are available through the customer portal.</p>{offer.status === "checkout_pending" && <p className="mb-4 rounded-lg bg-muted p-3 text-sm">A checkout for this offer is already open. Continue below to return to it.</p>}{canceled && <p className="mb-4 rounded-lg bg-muted p-3 text-sm">Checkout was canceled. No payment was confirmed.</p>}<form className="space-y-4" onSubmit={startCheckout}><label className="block space-y-1.5 text-sm"><span className="font-medium">Name or company</span><Input autoComplete="name" maxLength={180} name="name" required /></label><label className="block space-y-1.5 text-sm"><span className="font-medium">Email</span><Input autoComplete="email" name="email" required type="email" /></label><Button className="w-full" disabled={submitting} type="submit">{submitting && <LoaderCircle className="size-4 animate-spin" />}Continue to secure payment</Button></form><p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="size-3.5" />Payment details are entered on Stripe’s secure checkout.</p></>}</> : <div className="py-10 text-center"><h2 className="font-semibold">Offer unavailable</h2><p className="mt-2 text-sm text-muted-foreground">This payment link may have expired or already been used.</p></div>}{error && <p className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{error}</p>}</section><p className="mt-5 text-center text-xs text-muted-foreground">Questions about this offer? Contact the person who shared this link.</p></div></main>;
+  const { offer, status } = result;
+  const issue = unavailable[status] ?? unavailable.unavailable!;
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-14">
+      <div className="mb-6 max-w-xl sm:mb-8">
+        <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Review your offer</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">Review the subscription and one-time charges before continuing to payment.</p>
+      </div>
+      {status === "loading" ? <CheckoutLoading /> : offer ? (
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <div className="md:col-start-2 md:row-start-1"><CheckoutSummary pricing={offer} /></div>
+          <section className={cn(surfaceClassName, "p-5 shadow-sm sm:p-7 md:col-start-1 md:row-start-1")}>
+            {status === "paid" ? (
+              <>
+                <CheckCircle2 aria-hidden="true" className="size-6 text-emerald-700 dark:text-emerald-400" />
+                <h2 className="mt-3 text-xl font-semibold">Payment confirmed</h2>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">This offer has been paid. Contact support if you need help with onboarding or billing.</p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-xl font-semibold tracking-tight">{offer.canResume ? "Continue payment" : "Billing contact"}</h2>
+                <p className="mb-5 mt-1 text-sm leading-6 text-muted-foreground">{offer.canResume ? "Continue with the contact details already on this offer." : "Use the contact who should receive billing and onboarding information."}</p>
+                {canceled && <p className="mb-4 rounded-lg bg-muted p-3 text-sm" role="status">You returned from Stripe before completing checkout. You can continue here.</p>}
+                <CheckoutContactForm resume={offer.canResume} submit={(details) => fetch(endpoint, {
+                  method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(details),
+                })} />
+                <p className="mt-5 border-t border-border pt-4 text-sm leading-6 text-muted-foreground">After payment is confirmed, Lead My Company will follow up about onboarding.</p>
+              </>
+            )}
+          </section>
+        </div>
+      ) : (
+        <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")} role="status">
+          <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
+          <h2 className="mt-3 text-xl font-semibold">{issue.heading}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{issue.description}</p>
+          {(status === "temporary_error" || status === "rate_limited") && <Button variant="outline" className="mt-4" onClick={() => {
+            setResult({ status: "loading" });
+            setRevision((value) => value + 1);
+          }}>Try again</Button>}
+        </section>
+      )}
+    </main>
+  );
 }

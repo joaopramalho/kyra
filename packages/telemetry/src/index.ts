@@ -1,4 +1,4 @@
-import { maskString, redactOtelAttributes, redactSignedStorageUrls, shouldRedactKey } from "./redaction";
+import { maskString, redactCheckoutUrls, redactOtelAttributes, redactSignedStorageUrls, shouldRedactKey } from "./redaction";
 
 export type DeploymentMode =
   | "cloud"
@@ -650,6 +650,8 @@ function hasUrlParam(value: string, params: Set<string>): boolean {
 }
 
 export function redactSensitiveUrlValue(value: string): string {
+  const checkoutRedacted = redactCheckoutUrls(value);
+  if (checkoutRedacted !== value) return checkoutRedacted;
   const storageRedacted = redactSignedStorageUrls(value);
   if (storageRedacted !== value) return storageRedacted;
   let embeddedRedacted = value.replace(

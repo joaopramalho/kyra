@@ -26,6 +26,11 @@
       "offline": "Offline",
       "unknown": "Unknown",
       "noWorkers": "No worker heartbeat has been recorded.",
+      "starting": "Starting",
+      "stopped": "Stopped",
+      "retired": "Replaced",
+      "history": "Worker history",
+      "noActiveWorkers": "No active worker has reported in.",
       "heartbeat": "Last heartbeat",
       "activeJobs": "Active jobs",
       "workers": "Workers"

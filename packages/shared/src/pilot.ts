@@ -130,6 +130,7 @@ export const PILOT_AFFILIATE_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/checkout/affiliate/[code]", match: /^\/api\/checkout\/affiliate\/[a-z0-9-]{1,64}$/i, methods: [...apiRead, "POST"] },
   { pattern: "/checkout/[token]", match: /^\/checkout\/[A-Za-z0-9_-]{20,128}$/, methods: read },
   { pattern: "/checkout/success", match: /^\/checkout\/success$/, methods: read },
+  { pattern: "/api/checkout/confirmation", match: /^\/api\/checkout\/confirmation$/, methods: apiRead },
   { pattern: "/api/checkout/offers/[token]", match: /^\/api\/checkout\/offers\/[A-Za-z0-9_-]{20,128}$/, methods: [...apiRead, "POST"] },
   { pattern: "/api/billing/commercial", match: /^\/api\/billing\/commercial$/, methods: apiRead },
   { pattern: "/api/billing", match: /^\/api\/billing$/, methods: apiRead },

@@ -129,6 +129,28 @@ async function main(): Promise<void> {
   const database = createDatabaseClient("lobbystack_worker");
   const dispatcherDatabase = createDatabaseClient("lobbystack_dispatcher");
   await Promise.all([assertDatabaseRole(database), assertDatabaseRole(dispatcherDatabase)]);
+  const state = { ready: false, redis: false, database: false, storage: false, activeJobs: 0 };
+  const workerInstanceId = randomUUID();
+  const workerStartedAt = new Date();
+  const deploymentId = process.env.RAILWAY_DEPLOYMENT_ID?.trim() || null;
+  const replicaId = process.env.RAILWAY_REPLICA_ID?.trim() || null;
+  let lastJobStartedAt: Date | null = null;
+  let lastJobCompletedAt: Date | null = null;
+  const heartbeatStaleAfterSeconds = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))
+    ? Math.min(3600, Math.max(15, Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))) : 90;
+  const heartbeatIntervalMs = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))
+    ? Math.min(60_000, Math.max(5_000, Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))) : 15_000;
+  let heartbeatInFlight: Promise<unknown> | undefined;
+  const refreshHeartbeat = () => {
+    heartbeatInFlight ??= writeWorkerHeartbeat({ db: dispatcherDatabase.db }, {
+      workerInstanceId, role: "consumer", service: "lobbystack-worker", startedAt: workerStartedAt, deploymentId, replicaId,
+      ready: state.ready, redisReady: state.redis, databaseReady: state.database, storageReady: state.storage,
+      activeJobs: state.activeJobs, lastJobStartedAt, lastJobCompletedAt, staleAfterSeconds: heartbeatStaleAfterSeconds,
+    }).catch((error) => console.error("worker heartbeat write failed; consumers continue", redactOtelExceptionText(error instanceof Error ? error.message : String(error))))
+      .finally(() => { heartbeatInFlight = undefined; });
+    return heartbeatInFlight;
+  };
+  await refreshHeartbeat();
   const emailDomain = { db: database.db, snapshotCache: getWorkerSnapshotCache() };
   const emailRuntime = emailWorkerEnabled() ? createLmcEmailRuntime({ database: database.db, dispatcher: dispatcherDatabase.db, domain: emailDomain }) : undefined;
   let emailReady = true;
@@ -145,11 +167,6 @@ async function main(): Promise<void> {
   await refreshSchedulers();
   const schedulerRefresh = setInterval(() => void refreshSchedulers().catch((error) => console.error("scheduler refresh failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), 5 * 60_000);
   schedulerRefresh.unref();
-  const state = { ready: false, redis: false, database: false, storage: false, activeJobs: 0 };
-  const workerInstanceId = randomUUID();
-  const workerStartedAt = new Date();
-  let lastJobStartedAt: Date | null = null;
-  let lastJobCompletedAt: Date | null = null;
   const embeddings = createEmbeddingProvider();
   const liveCalls = createLiveCallHandler({
     domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) },
@@ -307,17 +324,8 @@ async function main(): Promise<void> {
   state.database = (await databaseHealthCheck(database)).ok;
   state.storage = await storage.ensureReady().then(() => true).catch(() => false);
   state.ready = state.redis && state.database && state.storage && emailReady;
-  const heartbeatStaleAfterSeconds = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))
-    ? Math.min(3600, Math.max(15, Number(process.env.WORKER_HEARTBEAT_STALE_AFTER_SECONDS))) : 90;
-  const heartbeatIntervalMs = Number.isSafeInteger(Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))
-    ? Math.min(60_000, Math.max(5_000, Number(process.env.WORKER_HEARTBEAT_INTERVAL_MS))) : 15_000;
-  const writeHeartbeat = () => writeWorkerHeartbeat({ db: dispatcherDatabase.db }, {
-    workerInstanceId, role: "consumer", service: "lobbystack-worker", startedAt: workerStartedAt,
-    ready: state.ready, redisReady: state.redis, databaseReady: state.database, storageReady: state.storage,
-    activeJobs: state.activeJobs, lastJobStartedAt, lastJobCompletedAt, staleAfterSeconds: heartbeatStaleAfterSeconds,
-  });
-  await writeHeartbeat().catch((error) => console.error("worker heartbeat write failed; consumers continue", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
-  const heartbeatRefresh = setInterval(() => void writeHeartbeat().catch((error) => console.error("worker heartbeat write failed; consumers continue", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), heartbeatIntervalMs);
+  await refreshHeartbeat();
+  const heartbeatRefresh = setInterval(() => void refreshHeartbeat(), heartbeatIntervalMs);
   heartbeatRefresh.unref();
   const healthRefresh = setInterval(() => void (async () => {
     const [databaseStatus, storageStatus, ...queueStatuses] = await Promise.all([
@@ -416,14 +424,20 @@ async function main(): Promise<void> {
     clearInterval(healthRefresh);
     clearInterval(heartbeatRefresh);
     clearInterval(operationalAlertRefresh);
+    state.ready = false;
     abort.abort();
     dispatcher.stop();
-    // Finalize live calls while the database pool is still open.
-    await liveCalls.closeAll();
-    // Finish the current email lease before closing either database pool.
-    await emailLoop;
+    // Stop accepting work immediately. Keep provider and database connections
+    // available while already claimed jobs and calls finish.
+    const draining = Promise.allSettled([dispatchLoop, emailLoop, liveCalls.closeAll(), ...workers.map((worker) => worker.close()),
+      new Promise<void>((resolve) => health.close(() => resolve()))]);
+    await heartbeatInFlight;
     await stopWorkerHeartbeat({ db: dispatcherDatabase.db }, workerInstanceId).catch((error) => console.error("worker shutdown heartbeat failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
-    await Promise.allSettled([dispatchLoop, ...workers.map((worker) => worker.close()), ...[...queues.values()].map((queue) => queue.close()), realtime.quit(), database.pool.end(), dispatcherDatabase.pool.end(), new Promise<void>((resolve) => health.close(() => resolve())), shutdownTelemetry()]);
+    const drained = await draining;
+    for (const result of drained) {
+      if (result.status === "rejected") console.error("worker shutdown drain failed", redactOtelExceptionText(result.reason instanceof Error ? result.reason.message : String(result.reason)));
+    }
+    await Promise.allSettled([...Array.from(queues.values(), (queue) => queue.close()), realtime.quit(), database.pool.end(), dispatcherDatabase.pool.end(), shutdownTelemetry()]);
   };
   process.once("SIGINT", () => void shutdown().finally(() => process.exit(0)));
   process.once("SIGTERM", () => void shutdown().finally(() => process.exit(0)));

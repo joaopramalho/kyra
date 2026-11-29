@@ -20,6 +20,7 @@ import { POST } from "./route";
 
 function makeTx(eventStatus: string | null = null) {
   const tx = {
+    execute: async () => undefined,
     select: () => ({ from: () => ({ where: () => ({ limit: async () => eventStatus ? [{ status: eventStatus }] : [] }) }) }),
     insert: () => ({ values: () => { mocks.writes(); return { onConflictDoNothing: async () => undefined }; } }),
     update: () => ({ set: () => ({ where: async () => { mocks.writes(); } }) }),
@@ -36,7 +37,7 @@ describe("Stripe commercial webhook ingress", () => {
     vi.clearAllMocks();
     mocks.config.mockReturnValue({ secretKey: "sk_test_unit", webhookSecret: "whsec_test", appBaseUrl: "https://app.example.test" });
     mocks.withBusinessTransaction.mockImplementation(async (_db: unknown, _scope: unknown, callback: (tx: unknown) => unknown) => callback(makeTx()));
-    mocks.constructEvent.mockReturnValue({ id: "evt_1", type: "unhandled.event", created: 1, data: { object: { id: "obj_1" } } });
+    mocks.constructEvent.mockReturnValue({ id: "evt_1", livemode: false, type: "unhandled.event", created: 1, data: { object: { id: "obj_1" } } });
   });
   afterEach(() => vi.unstubAllEnvs());
 

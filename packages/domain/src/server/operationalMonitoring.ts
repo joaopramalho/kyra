@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
 import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
 
@@ -7,6 +7,7 @@ type Context = { db: Database; now?: () => Date };
 type OperationalScannerContext = { worker: Context; dispatcher: Context; now?: () => Date };
 export type WorkerHeartbeatInput = {
   workerInstanceId: string; role: string; service: string; startedAt: Date; ready: boolean;
+  deploymentId?: string | null; replicaId?: string | null;
   redisReady: boolean; databaseReady: boolean; storageReady: boolean; activeJobs: number;
   lastJobStartedAt: Date | null; lastJobCompletedAt: Date | null; staleAfterSeconds?: number;
 };
@@ -95,11 +96,17 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
   };
   const now = context.now?.() ?? context.worker.now?.() ?? context.dispatcher.now?.() ?? new Date();
   const period = now.toISOString().slice(0, 7);
+  const businessIds = [...new Set(input.businessIds)].slice(0, 1000);
+  const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+  const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
+  const stripeRevenue = await withDispatcherTransaction(context.dispatcher.db, async (tx) => {
+    const { rows } = await tx.execute<{ business_id: string; net_usd_cents: string; non_usd: boolean }>(sql`
+      select * from app.dispatcher_stripe_revenue(array[${sql.join(businessIds.map((id) => sql`${id}`), sql`, `)}]::uuid[], ${monthStart}, ${monthEnd})`);
+    return new Map(rows.map((row) => [row.business_id, row]));
+  });
   let examined = 0;
-  for (const businessId of [...new Set(input.businessIds)].slice(0, 1000)) {
+  for (const businessId of businessIds) {
     const observed = await withBusinessTransaction(context.worker.db, { businessId, actorType: "worker" }, async (tx) => {
-      const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-      const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
       const recentCallCutoff = new Date(now.getTime() - thresholds.repeatedCallWindowMinutes * 60_000);
       const staleCallCutoff = new Date(now.getTime() - thresholds.staleCallMinutes * 60_000);
       const [limit] = await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, businessId)).limit(1);
@@ -108,7 +115,15 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const staleCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), isNull(calls.endedAt), lt(calls.startedAt, staleCallCutoff), sql`${calls.status} <> 'blocked'`, sql`(${calls.providerReconciledAt} is null or ${calls.providerReconciledAt} < ${new Date(now.getTime() - 5 * 60_000)} or ${calls.providerReconciliationStatus} not in ('queued','ringing','initiated','accepted','in-progress'))`));
       const calendars = await tx.select({ id: calendarConnections.id, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, hasRefreshToken: sql<boolean>`${calendarConnections.encryptedRefreshToken} is not null`, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
       const monthEvents = await tx.select({ kind: unitEconomicsEvents.eventKind, cost: unitEconomicsEvents.costUsd }).from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, businessId), gte(unitEconomicsEvents.occurredAt, monthStart)));
-      const revenue = await tx.select({ amount: sql<number>`coalesce(sum(case when ${billingTransactions.kind} = 'refund' then -abs(${billingTransactions.amountCents}) when ${billingTransactions.kind} = 'order' then ${billingTransactions.amountCents} else 0 end),0)::float / 100` }).from(billingTransactions).where(and(eq(billingTransactions.businessId, businessId), inArray(billingTransactions.kind, ["order", "refund"]), inArray(billingTransactions.status, ["paid", "succeeded", "completed", "refunded"]), gte(billingTransactions.occurredAt, monthStart)));
+      const [revenue] = await tx.select({
+        cents: sql<number>`coalesce(sum(case when lower(${billingTransactions.currency}) = 'usd' then
+          case when ${billingTransactions.kind} = 'refund' then -abs(${billingTransactions.amountCents}) else ${billingTransactions.amountCents} end
+          end),0)::float`,
+        nonUsd: sql<boolean>`bool_or(lower(${billingTransactions.currency}) <> 'usd')`,
+        count: sql<number>`count(*)::int`,
+      }).from(billingTransactions).where(and(eq(billingTransactions.businessId, businessId),
+        inArray(billingTransactions.kind, ["order", "refund"]), inArray(billingTransactions.status, ["paid", "succeeded", "completed", "refunded"]),
+        gte(billingTransactions.occurredAt, monthStart), lt(billingTransactions.occurredAt, monthEnd)));
       const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
       return {
         limit,
@@ -118,7 +133,8 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
         staleCallCount: Number(staleCalls[0]?.count ?? 0),
         calendars,
         monthEvents,
-        revenueUsd: Number(revenue[0]?.amount ?? 0),
+        revenueUsd: revenue?.nonUsd || stripeRevenue.get(businessId)?.non_usd || (!revenue?.count && !stripeRevenue.has(businessId))
+          ? null : (Number(revenue?.cents ?? 0) + Number(stripeRevenue.get(businessId)?.net_usd_cents ?? 0)) / 100,
         failedWebhookCount: Number(failedWebhooks[0]?.count ?? 0),
       };
     });
@@ -152,7 +168,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
     const costsComplete = costEvents.length > 0 && costEvents.every((event) => event.cost !== null);
     const providerCost = costsComplete ? costEvents.reduce((total, event) => total + (event.cost ?? 0), 0) : null;
     const revenueUsd = observed.revenueUsd;
-    const costHigh = providerCost !== null && providerCost > 0 && (revenueUsd <= 0 || providerCost >= revenueUsd * thresholds.excessiveProviderCostPercentOfRevenue / 100);
+    const costHigh = providerCost !== null && providerCost > 0 && revenueUsd !== null && (revenueUsd <= 0 || providerCost >= revenueUsd * thresholds.excessiveProviderCostPercentOfRevenue / 100);
     await report("provider_cost_completeness", period, "warning", "Provider cost completeness is partial; reconcile missing events before assessing margin.", observed.callCount > 0 && !costsComplete);
     await report("excessive_provider_cost", period, "critical", `Recorded provider costs reached ${thresholds.excessiveProviderCostPercentOfRevenue}% of collected order revenue.`, costHigh);
   }
@@ -244,59 +260,102 @@ export async function recordOperationalIncident(context: Context, input: Operati
   return await withDispatcherTransaction(context.db, async (tx) => await recordOperationalIncidentInTransaction(tx, input, context.now?.() ?? new Date()));
 }
 
+const WORKER_STARTUP_GRACE_MS = 120_000;
+const WORKER_HEARTBEAT_RETENTION_DAYS = 30;
+const workerIncidentCategories = ["worker_offline", "worker_degraded"] as const;
+
+async function resolveWorkerIncidents(tx: DatabaseTransaction, service: string, instanceIds: string[], now: Date, categories: readonly (typeof workerIncidentCategories)[number][] = workerIncidentCategories) {
+  if (instanceIds.length === 0) return;
+  const keys = instanceIds.flatMap((id) => categories.map((category) => fingerprint({ service, provider: "worker", category, fingerprintKey: id })));
+  await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now })
+    .where(and(inArray(operationalIncidents.fingerprint, keys), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+}
+
 export async function writeWorkerHeartbeat(context: Context, input: WorkerHeartbeatInput) {
   const now = context.now?.() ?? new Date();
-  const staleAfterSeconds = Math.min(3600, Math.max(15, Math.trunc(input.staleAfterSeconds ?? 90)));
+  const staleAfterSeconds = clampThreshold(input.staleAfterSeconds ?? 90, 90, 15, 3600);
+  const staleCutoff = new Date(now.getTime() - staleAfterSeconds * 1000);
+  const healthy = input.ready && input.redisReady && input.databaseReady && input.storageReady;
   return await withDispatcherTransaction(context.db, async (tx) => {
-    await tx.insert(workerHeartbeats).values({
+    // Serialize writes and lifecycle decisions across replicas without locking unrelated jobs.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`worker-heartbeats:${input.service}`}, 0))`);
+    const [written] = await tx.insert(workerHeartbeats).values({
       workerInstanceId: input.workerInstanceId, role: input.role, service: input.service, startedAt: input.startedAt,
-      heartbeatAt: now, stoppedAt: null, ready: input.ready, redisReady: input.redisReady,
-      databaseReady: input.databaseReady, storageReady: input.storageReady, activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
+      heartbeatAt: now, deploymentId: input.deploymentId ?? null, replicaId: input.replicaId ?? null,
+      ready: input.ready, redisReady: input.redisReady, databaseReady: input.databaseReady,
+      storageReady: input.storageReady, activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
       lastJobStartedAt: input.lastJobStartedAt, lastJobCompletedAt: input.lastJobCompletedAt, createdAt: now, updatedAt: now,
-    }).onConflictDoUpdate({ target: workerHeartbeats.workerInstanceId, set: {
-      role: input.role, service: input.service, heartbeatAt: now, stoppedAt: null, ready: input.ready,
-      redisReady: input.redisReady, databaseReady: input.databaseReady, storageReady: input.storageReady,
-      activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
-      ...(input.lastJobStartedAt ? { lastJobStartedAt: input.lastJobStartedAt } : {}),
-      ...(input.lastJobCompletedAt ? { lastJobCompletedAt: input.lastJobCompletedAt } : {}), updatedAt: now,
-    } });
-    const stale = await tx.select({ workerInstanceId: workerHeartbeats.workerInstanceId }).from(workerHeartbeats).where(and(isNull(workerHeartbeats.stoppedAt), lt(workerHeartbeats.heartbeatAt, new Date(now.getTime() - staleAfterSeconds * 1000))));
-    for (const item of stale) {
-      await recordOperationalIncidentInTransaction(tx, { service: "lobbystack-worker", provider: "worker", severity: "critical", category: "worker_offline", description: "Worker heartbeat expired.", correlationId: item.workerInstanceId, fingerprintKey: item.workerInstanceId }, now);
+    }).onConflictDoUpdate({ target: workerHeartbeats.workerInstanceId,
+      setWhere: sql`${workerHeartbeats.stoppedAt} is null and ${workerHeartbeats.retiredAt} is null and ${workerHeartbeats.heartbeatAt} < ${now}`,
+      set: {
+        heartbeatAt: now, ready: input.ready, redisReady: input.redisReady, databaseReady: input.databaseReady,
+        storageReady: input.storageReady, activeJobs: Math.max(0, Math.trunc(input.activeJobs)),
+        ...(input.lastJobStartedAt ? { lastJobStartedAt: input.lastJobStartedAt } : {}),
+        ...(input.lastJobCompletedAt ? { lastJobCompletedAt: input.lastJobCompletedAt } : {}), updatedAt: now,
+      },
+    }).returning({ workerInstanceId: workerHeartbeats.workerInstanceId });
+    if (!written) return null;
+
+    // Railway replica IDs identify a replica within a deployment. A new
+    // deployment alone gives no evidence about the fate of any older replica.
+    if (healthy && input.deploymentId && input.replicaId) {
+      const retired = await tx.update(workerHeartbeats).set({ retiredAt: now, ready: false, activeJobs: 0, updatedAt: now })
+        .where(and(eq(workerHeartbeats.service, input.service), eq(workerHeartbeats.deploymentId, input.deploymentId),
+          eq(workerHeartbeats.replicaId, input.replicaId), ne(workerHeartbeats.workerInstanceId, input.workerInstanceId),
+          lt(workerHeartbeats.startedAt, input.startedAt), lt(workerHeartbeats.heartbeatAt, staleCutoff),
+          isNull(workerHeartbeats.stoppedAt), isNull(workerHeartbeats.retiredAt)))
+        .returning({ id: workerHeartbeats.workerInstanceId });
+      await resolveWorkerIncidents(tx, input.service, retired.map(({ id }) => id), now);
     }
-    const ownFingerprint = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_offline", fingerprintKey: input.workerInstanceId });
-    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, ownFingerprint), inArray(operationalIncidents.status, ["open", "acknowledged"])));
-    const degradedKey = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_degraded", fingerprintKey: input.workerInstanceId });
-    if (input.ready && input.redisReady && input.databaseReady && input.storageReady) {
-      await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, resolvedByUserId: null, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, degradedKey), inArray(operationalIncidents.status, ["open", "acknowledged"])));
-    } else {
-      await recordOperationalIncidentInTransaction(tx, { service: "lobbystack-worker", provider: "worker", severity: "error", category: "worker_degraded", description: "Worker readiness check reports one or more required dependencies unavailable.", correlationId: input.workerInstanceId, fingerprintKey: input.workerInstanceId }, now);
+
+    const pruned = await tx.delete(workerHeartbeats).where(and(eq(workerHeartbeats.service, input.service),
+      sql`coalesce(${workerHeartbeats.retiredAt}, ${workerHeartbeats.stoppedAt}, ${workerHeartbeats.heartbeatAt}) < now() - make_interval(days => ${WORKER_HEARTBEAT_RETENTION_DAYS})`))
+      .returning({ id: workerHeartbeats.workerInstanceId });
+    await resolveWorkerIncidents(tx, input.service, pruned.map(({ id }) => id), now);
+
+    const stale = await tx.select({ id: workerHeartbeats.workerInstanceId }).from(workerHeartbeats)
+      .where(and(eq(workerHeartbeats.service, input.service), isNull(workerHeartbeats.stoppedAt),
+        isNull(workerHeartbeats.retiredAt), lt(workerHeartbeats.heartbeatAt, staleCutoff)));
+    for (const { id } of stale) {
+      await recordOperationalIncidentInTransaction(tx, { service: input.service, provider: "worker", severity: "critical", category: "worker_offline", description: "Worker heartbeat expired.", correlationId: id, fingerprintKey: id }, now);
+    }
+    await resolveWorkerIncidents(tx, input.service, [input.workerInstanceId], now, ["worker_offline"]);
+    if (healthy) {
+      await resolveWorkerIncidents(tx, input.service, [input.workerInstanceId], now, ["worker_degraded"]);
+    } else if (now.getTime() - input.startedAt.getTime() >= WORKER_STARTUP_GRACE_MS) {
+      await recordOperationalIncidentInTransaction(tx, { service: input.service, provider: "worker", severity: "error", category: "worker_degraded", description: "Worker readiness check reports one or more required dependencies unavailable.", correlationId: input.workerInstanceId, fingerprintKey: input.workerInstanceId }, now);
     }
     return { workerInstanceId: input.workerInstanceId, heartbeatAt: now };
   });
 }
 
-export async function stopWorkerHeartbeat(context: Context, workerInstanceId: string) {
+export async function stopWorkerHeartbeat(context: Context, workerInstanceId: string, service = "lobbystack-worker") {
   const now = context.now?.() ?? new Date();
   return await withDispatcherTransaction(context.db, async (tx) => {
-    await tx.update(workerHeartbeats).set({ stoppedAt: now, ready: false, activeJobs: 0, updatedAt: now }).where(eq(workerHeartbeats.workerInstanceId, workerInstanceId));
-    const key = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_offline", fingerprintKey: workerInstanceId });
-    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, key), inArray(operationalIncidents.status, ["open", "acknowledged"])));
-    const degradedKey = fingerprint({ service: "lobbystack-worker", provider: "worker", category: "worker_degraded", fingerprintKey: workerInstanceId });
-    await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now }).where(and(eq(operationalIncidents.fingerprint, degradedKey), inArray(operationalIncidents.status, ["open", "acknowledged"])));
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`worker-heartbeats:${service}`}, 0))`);
+    await tx.update(workerHeartbeats).set({ stoppedAt: now, ready: false, activeJobs: 0, updatedAt: now })
+      .where(and(eq(workerHeartbeats.workerInstanceId, workerInstanceId), eq(workerHeartbeats.service, service), isNull(workerHeartbeats.stoppedAt)));
+    await resolveWorkerIncidents(tx, service, [workerInstanceId], now);
   });
 }
 
 export async function listManagedWorkerHealth(context: Context, input: { actorUserId: string; staleAfterSeconds?: number }) {
-  const staleAfterSeconds = Math.min(3600, Math.max(15, Math.trunc(input.staleAfterSeconds ?? 90)));
+  const staleAfterSeconds = clampThreshold(input.staleAfterSeconds ?? 90, 90, 15, 3600);
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const result = await tx.execute(sql`select * from app.superadmin_worker_health(${staleAfterSeconds})`);
-    return { staleAfterSeconds, workers: result.rows, summary: {
-      healthy: result.rows.filter((row) => row.health_status === "healthy").length,
-      degraded: result.rows.filter((row) => row.health_status === "degraded").length,
-      offline: result.rows.filter((row) => row.health_status === "offline").length,
-      unknown: result.rows.length === 0,
+    const { rows } = await tx.execute(sql`select * from app.superadmin_worker_health(${staleAfterSeconds})`);
+    const historicalWorkers = rows.filter((row) => row.health_status === "stopped" || row.health_status === "retired");
+    const workers = rows.filter((row) => row.health_status !== "stopped" && row.health_status !== "retired");
+    const count = (status: string) => workers.filter((row) => row.health_status === status).length;
+    const healthy = count("healthy");
+    const degraded = count("degraded");
+    const offline = count("offline");
+    const starting = count("starting");
+    const serviceStatus = rows.length === 0 ? "unknown" : healthy > 0
+      ? (degraded || offline ? "degraded" : "healthy")
+      : degraded || starting ? (degraded ? "degraded" : "starting") : "offline";
+    return { staleAfterSeconds, workers, historicalWorkers, serviceStatus, summary: {
+      healthy, degraded, offline, starting, unknown: rows.length === 0,
     } };
   });
 }

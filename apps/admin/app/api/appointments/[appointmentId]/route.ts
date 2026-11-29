@@ -19,10 +19,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ap
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const [appointment] = await tx.select({ serviceId: appointments.serviceId, status: appointments.status, endsAt: appointments.endsAt, intakeAnswers: appointments.intakeAnswers, contactName: contacts.name, contactPhone: contacts.phone }).from(appointments).leftJoin(contacts, and(eq(contacts.id, appointments.contactId), eq(contacts.businessId, businessId))).where(and(eq(appointments.id, appointmentId), eq(appointments.businessId, businessId))).limit(1);
       if (!appointment) throw jsonError("Appointment not found.", 404);
-      const [[service], [profile]] = await Promise.all([
-        tx.select({ intakePolicy: services.intakePolicy }).from(services).where(and(eq(services.id, appointment.serviceId), eq(services.businessId, businessId))).limit(1),
-        tx.select({ intakePolicy: receptionistProfiles.intakePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, businessId)).limit(1),
-      ]);
+      const [service] = await tx.select({ intakePolicy: services.intakePolicy }).from(services).where(and(eq(services.id, appointment.serviceId), eq(services.businessId, businessId))).limit(1);
+      const [profile] = await tx.select({ intakePolicy: receptionistProfiles.intakePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, businessId)).limit(1);
       const policy = effectiveServiceIntakePolicy(profile?.intakePolicy, service?.intakePolicy);
       const checked = validateServiceIntake(policy, { serviceLocation: location, answers: { ...(appointment.intakeAnswers ?? {}), ...(appointment.contactName ? { customerName: appointment.contactName } : {}), ...(appointment.contactPhone ? { callbackPhone: appointment.contactPhone } : {}) } });
       if (!checked.ok || !checked.serviceLocation) throw jsonError(!checked.ok && checked.reason === "outside_service_area" ? "The service location is outside the configured service area." : "The service location is incomplete or invalid.", 400, !checked.ok ? checked.reason : "invalid_service_address");

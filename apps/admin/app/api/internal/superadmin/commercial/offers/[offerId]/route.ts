@@ -6,6 +6,7 @@ import { commercialOffers, platformAdminAuditEvents, withBusinessTransaction } f
 import { StripeBillingProvider } from "@lobbystack/providers";
 import { asApiResponse, getAppDatabase } from "@/lib/api-helpers";
 import { requireSuperAdminSession } from "@/lib/superadmin";
+import { clearCheckoutAttempt } from "@/lib/commercial-checkout-attempt";
 import { stripeCommercialConfig } from "@/lib/stripe-commercial";
 
 export const dynamic = "force-dynamic";
@@ -16,24 +17,26 @@ export async function DELETE(request: Request, context: RouteContext) {
   try {
     const session = await requireSuperAdminSession(request.headers);
     const { offerId } = await context.params;
-    const config = stripeCommercialConfig();
-    const current = await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id }, async (tx) => (await tx.select({ id: commercialOffers.id, status: commercialOffers.status, checkoutSessionId: commercialOffers.checkoutSessionId }).from(commercialOffers).where(eq(commercialOffers.id, offerId)).limit(1))[0] ?? null);
-    if (!current) throw new Error("Offer not found.");
-    if (current.status === "paid") throw new Error("A paid offer cannot be revoked.");
-    if (current.status === "checkout_pending" && current.checkoutSessionId) {
-      if (!config) return NextResponse.json({ error: "Stripe is not configured to revoke this active checkout." }, { status: 503 });
-      try { await new StripeBillingProvider(config.secretKey).expireCheckoutSession(current.checkoutSessionId); }
-      catch { return NextResponse.json({ error: "The Stripe checkout could not be expired. It may already be complete." }, { status: 409 }); }
-    }
-    await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id }, async (tx) => {
-      const offer = (await tx.select({ id: commercialOffers.id, status: commercialOffers.status }).from(commercialOffers).where(eq(commercialOffers.id, offerId)).for("update").limit(1))[0];
-      if (!offer) throw new Error("Offer not found.");
-      if (offer.status === "paid") throw new Error("A paid offer cannot be revoked.");
-      if (offer.status === "open" || offer.status === "checkout_pending") {
-        await tx.update(commercialOffers).set({ status: "revoked", checkoutUrl: null, updatedAt: new Date() }).where(eq(commercialOffers.id, offer.id));
-        await tx.insert(platformAdminAuditEvents).values({ actorUserId: session.user.id, action: "commercial.offer.revoked", targetType: "commercial_offer", targetId: offer.id, changes: {}, requestId: randomUUID() });
+    const result = await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id }, async (tx) => {
+      const [offer] = await tx.select().from(commercialOffers).where(eq(commercialOffers.id, offerId)).for("update").limit(1);
+      if (!offer) return "missing";
+      if (offer.status === "paid") return "unavailable";
+      if (offer.status === "revoked") return "ok";
+      if (!offer.checkoutFailedAt && (offer.checkoutSessionId || offer.checkoutAttemptKey || offer.submissionKey)) {
+        if (!offer.checkoutSessionId) return "in_progress";
+        const stripe = stripeCommercialConfig();
+        if (!stripe) return "unconfigured";
+        try { await new StripeBillingProvider(stripe.secretKey).expireCheckoutSession(offer.checkoutSessionId); }
+        catch { return "in_progress"; }
       }
+      await tx.update(commercialOffers).set({ ...clearCheckoutAttempt, submissionKey: null, status: "revoked", updatedAt: new Date() }).where(eq(commercialOffers.id, offer.id));
+      await tx.insert(platformAdminAuditEvents).values({ actorUserId: session.user.id, action: "commercial.offer.revoked", targetType: "commercial_offer", targetId: offer.id, changes: {}, requestId: randomUUID() });
+      return "ok";
     });
+    if (result === "missing") return NextResponse.json({ error: "Offer not found." }, { status: 404 });
+    if (result === "unavailable") return NextResponse.json({ error: "This offer cannot be changed." }, { status: 409 });
+    if (result === "in_progress") return NextResponse.json({ error: "An existing Stripe checkout is still being verified. Try again after its status is confirmed." }, { status: 409 });
+    if (result === "unconfigured") return NextResponse.json({ error: "Stripe must be configured to close the active checkout." }, { status: 503 });
     return NextResponse.json({ ok: true });
   } catch (error) { return asApiResponse(error); }
 }

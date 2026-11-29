@@ -56,6 +56,12 @@ export async function withHttpAudit(
     failures: string[] = [],
     probed: string[] = [];
   let a: Harness | undefined, b: Harness | undefined;
+  // The local pilot harness represents independent synthetic clients. Use
+  // one address for this entire fixture, including retries and cleanup.
+  const clientNetwork = randomBytes(4).toString("hex");
+  const fixtureIpHeaders = process.env.TRUSTED_CLIENT_IP_HEADER === "x-real-ip"
+    ? { "x-real-ip": `2001:db8:${clientNetwork.slice(0, 4)}:${clientNetwork.slice(4)}::1` }
+    : {};
   const loggedInCookies: string[] = [];
   const verifiedLoginUsers: string[] = [];
   const check = (condition: boolean, code: string) => {
@@ -72,6 +78,7 @@ export async function withHttpAudit(
     const send = () => fetch(new URL(path, base), {
       method,
       headers: {
+        ...fixtureIpHeaders,
         ...(!["GET", "HEAD", "OPTIONS"].includes(method)
           ? { origin: base.origin, "Content-Type": "application/json" }
           : {}),
@@ -121,7 +128,7 @@ export async function withHttpAudit(
     for (let attempt = 0; attempt <= 2; attempt += 1) {
       response = await fetch(new URL("/api/auth/sign-in/email", base), {
         method: "POST",
-        headers: { "Content-Type": "application/json", origin: base.origin },
+        headers: { ...fixtureIpHeaders, "Content-Type": "application/json", origin: base.origin },
         body: JSON.stringify({
           email: `${h.ownerId}@example.invalid`,
           password,
@@ -193,6 +200,7 @@ export async function withHttpAudit(
         const response = await fetch(new URL("/api/auth/sign-out", base), {
           method: "POST",
           headers: {
+            ...fixtureIpHeaders,
             cookie,
             origin: base.origin,
             "Content-Type": "application/json",

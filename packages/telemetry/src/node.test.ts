@@ -29,6 +29,12 @@ describe("OTel exception redaction", () => {
     expect(value).toBe("Upload failed at [redacted-signed-url]");
   });
 
+  it("redacts checkout and confirmation bearer links from log messages", () => {
+    const token = "A".repeat(43);
+    expect(redactOtelExceptionText(`GET /checkout/${token}?canceled=1`)).toBe("GET /checkout/[redacted]?canceled=1");
+    expect(redactOtelExceptionText(`GET /checkout/success?confirmation=${token}`)).toBe("GET /checkout/success?confirmation=[redacted]");
+  });
+
   it("redacts Collector-era attributes before direct export", () => {
     expect(redactExportAttributes({
       "db.statement": "select * from contacts where email = 'person@example.com'",

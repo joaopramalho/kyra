@@ -77,7 +77,7 @@ describe("StripeBillingProvider", () => {
     const stripe = fakeStripe();
     const provider = new StripeBillingProvider("sk_test_unit", stripe as unknown as Stripe);
     await expect(provider.createCheckout({ customerEmail: "owner@example.test", customerName: "Example Co", planName: "Growth", monthlyAmountCents: 49_900, setupAmountCents: 74_900, discountAmountCents: 10_000, currency: "usd", offerId: "offer-1", customerRecordId: "customer-1", successUrl: "https://app.example.test/checkout/success", cancelUrl: "https://app.example.test/checkout/canceled" })).resolves.toEqual({ id: "cs_test_1", url: "https://checkout.stripe.test/session" });
-    expect(stripe.coupons.create).toHaveBeenCalledWith(expect.objectContaining({ amount_off: 10_000, duration: "once", currency: "usd" }), { idempotencyKey: "commercial-offer-discount:offer-1" });
+    expect(stripe.coupons.create).toHaveBeenCalledWith(expect.objectContaining({ amount_off: 10_000, duration: "once", currency: "usd" }), { idempotencyKey: expect.stringMatching(/^commercial-offer-discount:[a-f0-9]{64}$/) });
     expect(stripe.checkout.sessions.create).toHaveBeenCalledWith(expect.objectContaining({ mode: "subscription", customer_email: "owner@example.test", line_items: [{ price_data: expect.objectContaining({ unit_amount: 49_900, recurring: { interval: "month" } }), quantity: 1 }, { price_data: expect.objectContaining({ unit_amount: 74_900 }), quantity: 1 }], discounts: [{ coupon: "coupon_once" }], allow_promotion_codes: false }), { idempotencyKey: "commercial-offer-checkout:offer-1" });
   });
 

@@ -167,12 +167,10 @@ export async function bookForCaller(
 
 export async function lookupCallerAppointments(context: DomainContext, input: { businessId: string; callerPhone: string; callerName?: string; appointmentStartsAt?: string; serviceName?: string; appointmentId?: string; timezone?: string }) {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const [lookup, profile] = await Promise.all([
-      findAppointmentChangeMatches(tx, input),
-      tx.select({ appointmentChangePolicy: receptionistProfiles.appointmentChangePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, input.businessId)).limit(1),
-    ]);
+    const lookup = await findAppointmentChangeMatches(tx, input);
+    const [profile] = await tx.select({ appointmentChangePolicy: receptionistProfiles.appointmentChangePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, input.businessId)).limit(1);
     const { matches, callerPhoneAppointmentCount } = lookup;
-    const policy = normalizeAppointmentChangePolicy(profile[0]?.appointmentChangePolicy);
+    const policy = normalizeAppointmentChangePolicy(profile?.appointmentChangePolicy);
     // Return only an opaque ID for a unique match. Alternate-number matches
     // require OTP to the saved contact number before any change or disclosure.
     return { ok: true as const, policy: { ...policy, enabled: policy.enabled && (callerPhoneAppointmentCount > 0 || matches.length > 0) }, phoneMatched: callerPhoneAppointmentCount > 0, appointmentCount: callerPhoneAppointmentCount, matchingAppointmentCount: matches.length, reason: lookup.reason, matchingStrategy: lookup.matchingStrategy, matchedFacts: lookup.matchedFacts, ...(matches.length === 1 ? { appointmentId: matches[0]!.id } : {}) };

@@ -1,5 +1,5 @@
 import { and, eq, gte, lt } from "drizzle-orm";
-import { affiliateCommissions, billingTransactions, platformAdminAuditEvents, unitEconomicsEvents, unitEconomicsRollups, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { affiliateCommissions, billingTransactions, commercialCommissions, commercialCustomers, commercialPayments, platformAdminAuditEvents, unitEconomicsEvents, unitEconomicsRollups, withBusinessTransaction, type Database } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
 
 const paidStatuses = new Set(["paid", "succeeded", "completed"]);
@@ -28,12 +28,17 @@ export async function readManagedClientUnitEconomics(
   const end = monthEnd(keys[0]!);
   return await withBusinessTransaction(context.db, { userId: input.actorUserId, businessId: input.tenantId, actorType: "system" }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [transactions, commissions, events, rollups] = await Promise.all([
-      tx.select().from(billingTransactions).where(and(eq(billingTransactions.businessId, input.tenantId), gte(billingTransactions.occurredAt, start), lt(billingTransactions.occurredAt, end))),
-      tx.select().from(affiliateCommissions).where(and(eq(affiliateCommissions.referredBusinessId, input.tenantId), gte(affiliateCommissions.occurredAt, start), lt(affiliateCommissions.occurredAt, end))),
-      tx.select().from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, input.tenantId), gte(unitEconomicsEvents.occurredAt, start), lt(unitEconomicsEvents.occurredAt, end))),
-      tx.select().from(unitEconomicsRollups).where(and(eq(unitEconomicsRollups.businessId, input.tenantId), gte(unitEconomicsRollups.monthKey, keys.at(-1)!), lt(unitEconomicsRollups.monthKey, monthKey(monthEnd(keys[0]!))))),
-    ]);
+    const transactions = await tx.select().from(billingTransactions).where(and(eq(billingTransactions.businessId, input.tenantId), gte(billingTransactions.occurredAt, start), lt(billingTransactions.occurredAt, end)));
+    const commissions = await tx.select().from(affiliateCommissions).where(and(eq(affiliateCommissions.referredBusinessId, input.tenantId), gte(affiliateCommissions.occurredAt, start), lt(affiliateCommissions.occurredAt, end)));
+    const events = await tx.select().from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, input.tenantId), gte(unitEconomicsEvents.occurredAt, start), lt(unitEconomicsEvents.occurredAt, end)));
+    const rollups = await tx.select().from(unitEconomicsRollups).where(and(eq(unitEconomicsRollups.businessId, input.tenantId), gte(unitEconomicsRollups.monthKey, keys.at(-1)!), lt(unitEconomicsRollups.monthKey, monthKey(monthEnd(keys[0]!)))));
+    const stripePayments = await tx.select({ payment: commercialPayments }).from(commercialPayments)
+      .innerJoin(commercialCustomers, eq(commercialPayments.customerId, commercialCustomers.id))
+      .where(and(eq(commercialCustomers.tenantId, input.tenantId), gte(commercialPayments.occurredAt, start), lt(commercialPayments.occurredAt, end)));
+    const stripeCommissions = await tx.select({ commission: commercialCommissions, occurredAt: commercialPayments.occurredAt }).from(commercialCommissions)
+      .innerJoin(commercialCustomers, eq(commercialCommissions.customerId, commercialCustomers.id))
+      .innerJoin(commercialPayments, eq(commercialCommissions.paymentId, commercialPayments.id))
+      .where(and(eq(commercialCustomers.tenantId, input.tenantId), gte(commercialPayments.occurredAt, start), lt(commercialPayments.occurredAt, end)));
     const data = keys.map((key) => {
       const from = monthStart(key), to = monthEnd(key);
       const monthTransactions = transactions.filter((row) => row.occurredAt >= from && row.occurredAt < to);
@@ -76,12 +81,31 @@ export async function readManagedClientUnitEconomics(
       }
       const refundsByCurrency: Record<string, number> = {};
       for (const refund of refunds) refundsByCurrency[refund.currency.toLowerCase()] = (refundsByCurrency[refund.currency.toLowerCase()] ?? 0) + Math.abs(refund.amountCents);
+      for (const { payment } of stripePayments) {
+        if (payment.occurredAt < from || payment.occurredAt >= to) continue;
+        const currency = payment.currency.toLowerCase();
+        if (payment.kind === "refund" && ["refunded", "partially_refunded"].includes(payment.status)) {
+          refundsByCurrency[currency] = (refundsByCurrency[currency] ?? 0) + payment.amountCents;
+        }
+        if (payment.kind !== "invoice" || payment.status !== "paid") continue;
+        const totals = revenueByCurrency[currency] ??= { recurringCents: 0, setupFeeCents: 0, oneTimeCents: 0, unclassifiedCents: 0, discountsCents: 0 };
+        // The legacy Stripe ledger stores the amount paid without item-level allocation.
+        totals.unclassifiedCents += payment.amountCents;
+      }
       const commissionsByCurrency: Record<string, { accruedCents: number; paidCents: number }> = {};
       for (const commission of monthCommissions) {
         const currency = commission.currency.toLowerCase();
         const totals = commissionsByCurrency[currency] ??= { accruedCents: 0, paidCents: 0 };
         totals.accruedCents += commission.commissionCents;
         if (commission.paidAt) totals.paidCents += commission.commissionCents;
+      }
+      for (const { commission, occurredAt } of stripeCommissions) {
+        if (occurredAt < from || occurredAt >= to || ["voided", "disputed"].includes(commission.status)) continue;
+        const currency = commission.currency.toLowerCase();
+        const totals = commissionsByCurrency[currency] ??= { accruedCents: 0, paidCents: 0 };
+        totals.accruedCents += commission.commissionCents;
+        if (commission.paidAt) totals.paidCents += commission.commissionCents;
+        if (commission.status === "recovered" || commission.status === "reversed") totals.paidCents -= commission.recoveredCents;
       }
       const currencies = new Set([...Object.keys(revenueByCurrency), ...Object.keys(refundsByCurrency), ...Object.keys(commissionsByCurrency)]);
       const currency = currencies.size === 1 ? [...currencies][0]! : null;
@@ -137,7 +161,10 @@ export async function readManagedClientUnitEconomics(
       };
     });
     const [billing] = await tx.select({ id: billingTransactions.id }).from(billingTransactions).where(eq(billingTransactions.businessId, input.tenantId)).limit(1);
-    return { tenantId: input.tenantId, billingHistoryAvailable: Boolean(billing), months: data };
+    const [stripeBilling] = await tx.select({ id: commercialPayments.id }).from(commercialPayments)
+      .innerJoin(commercialCustomers, eq(commercialPayments.customerId, commercialCustomers.id))
+      .where(eq(commercialCustomers.tenantId, input.tenantId)).limit(1);
+    return { tenantId: input.tenantId, billingHistoryAvailable: Boolean(billing || stripeBilling), months: data };
   });
 }
 

@@ -26,6 +26,11 @@
       "offline": "Hors ligne",
       "unknown": "Inconnu",
       "noWorkers": "Aucun signal de présence de worker n’a été enregistré.",
+      "starting": "Démarrage",
+      "stopped": "Arrêté",
+      "retired": "Remplacé",
+      "history": "Historique des workers",
+      "noActiveWorkers": "Aucun worker actif n’a envoyé de signal.",
       "heartbeat": "Dernier signal",
       "activeJobs": "Tâches actives",
       "workers": "Workers"

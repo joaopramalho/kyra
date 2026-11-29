@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, stripeWebhookEvents, withBusinessTransaction } from "@lobbystack/db";
 import { StripeBillingProvider } from "@lobbystack/providers";
 import { getAppDatabase } from "@/lib/api-helpers";
+import { commercialStripeMode } from "@/lib/commercial-checkout-attempt";
 import { stripeCommercialConfig } from "@/lib/stripe-commercial";
 import { commissionRefundAdjustment, stripeSubscriptionEventIsNewer } from "@/lib/commercial-billing-policy";
 
@@ -33,30 +34,55 @@ async function handleEvent(event: { id: string; type: string; created: number; d
   const metadata = asRecord(object.metadata);
   const occurredAt = new Date(event.created * 1000);
   await withBusinessTransaction(getAppDatabase().db, { actorType: "system" }, async (tx) => {
+    // Stripe can deliver the same event concurrently. Serialize the journal
+    // check with the writes it protects, including duplicate deliveries on separate replicas.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`stripe-event:${event.id}`}, 0))`);
     const existing = (await tx.select({ status: stripeWebhookEvents.status }).from(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, event.id)).limit(1))[0];
     if (existing?.status === "processed") return;
+    const stripeObjectId = asString(object.id);
+    if (stripeObjectId) {
+      // Distinct deliveries for one object can still write the same ledger row.
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`stripe-object:${stripeObjectId}`}, 0))`);
+    }
     if (!existing) await tx.insert(stripeWebhookEvents).values({ stripeEventId: event.id, eventType: event.type, status: "processing", payload: { objectId: asString(object.id) } }).onConflictDoNothing();
     else await tx.update(stripeWebhookEvents).set({ status: "processing", lastError: null, updatedAt: new Date() }).where(eq(stripeWebhookEvents.stripeEventId, event.id));
 
-    if (event.type === "checkout.session.completed" && asString(object.payment_status) === "unpaid") {
-      // Delayed payment methods finish Checkout before the payment settles.
-      // Keep the offer pending until the signed async success/failure event.
-    } else if (event.type === "checkout.session.async_payment_failed") {
-      const offerId = asString(metadata.offer_id);
-      if (!offerId) throw new Error("CHECKOUT_OFFER_METADATA_MISSING");
-      await tx.update(commercialOffers).set({ status: "open", checkoutSessionId: null, checkoutUrl: null, updatedAt: new Date() }).where(and(eq(commercialOffers.id, offerId), eq(commercialOffers.status, "checkout_pending")));
-    } else if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
+    const checkoutFinished = event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded";
+    const checkoutFailed = event.type === "checkout.session.async_payment_failed" || event.type === "checkout.session.expired";
+    const paymentStatus = asString(object.payment_status);
+    if (checkoutFailed || (checkoutFinished && paymentStatus !== "unpaid")) {
       const offerId = asString(metadata.offer_id);
       const customerRecordId = asString(metadata.customer_id) ?? asString(object.client_reference_id);
-      const paymentStatus = asString(object.payment_status);
-      if (!offerId || !customerRecordId || paymentStatus !== "paid") throw new Error("CHECKOUT_PAYMENT_NOT_CONFIRMED");
-      const offer = (await tx.select({ id: commercialOffers.id, customerId: commercialOffers.customerId, planName: commercialOffers.planName, monthlyAmountCents: commercialOffers.monthlyAmountCents, status: commercialOffers.status }).from(commercialOffers).where(and(eq(commercialOffers.id, offerId), eq(commercialOffers.customerId, customerRecordId))).limit(1))[0];
+      const sessionId = asString(object.id);
+      if (!offerId || !customerRecordId || !sessionId) throw new Error("CHECKOUT_OFFER_METADATA_MISSING");
+      const [offer] = await tx.select().from(commercialOffers)
+        .where(and(eq(commercialOffers.id, offerId), eq(commercialOffers.customerId, customerRecordId))).for("update").limit(1);
       if (!offer) throw new Error("COMMERCIAL_OFFER_NOT_FOUND");
-      const customerStripeId = stripeId(object.customer);
-      await tx.update(commercialCustomers).set({ ...(customerStripeId ? { stripeCustomerId: customerStripeId } : {}), onboardingStatus: "paid_awaiting_onboarding", updatedAt: new Date() }).where(eq(commercialCustomers.id, customerRecordId));
-      await tx.update(commercialOffers).set({ status: "paid", updatedAt: new Date() }).where(eq(commercialOffers.id, offer.id));
-      const subscriptionId = stripeId(object.subscription);
-      if (subscriptionId) await tx.insert(commercialSubscriptions).values({ customerId: offer.customerId, offerId: offer.id, stripeSubscriptionId: subscriptionId, planName: offer.planName, status: "pending", monthlyAmountCents: offer.monthlyAmountCents, currency: asString(object.currency) ?? "usd" }).onConflictDoNothing();
+      const matches = offer.checkoutAttemptKey
+        ? metadata.checkout_attempt_key === offer.checkoutAttemptKey && (!offer.checkoutSessionId || offer.checkoutSessionId === sessionId)
+        : offer.checkoutSessionId === sessionId || (!offer.checkoutSessionId && checkoutFinished && offer.status === "checkout_pending");
+      if (checkoutFailed) {
+        if (matches && offer.status === "checkout_pending") {
+          await tx.update(commercialOffers).set({ checkoutFailedAt: occurredAt, checkoutUrl: null, updatedAt: new Date() })
+            .where(eq(commercialOffers.id, offer.id));
+        }
+      } else {
+        if (!matches || (paymentStatus !== "paid" && paymentStatus !== "no_payment_required")) throw new Error("CHECKOUT_PAYMENT_NOT_CONFIRMED");
+        if (offer.status !== "paid") {
+          const customerStripeId = stripeId(object.customer);
+          await tx.update(commercialCustomers).set({
+            ...(customerStripeId ? { stripeCustomerId: customerStripeId } : {}),
+            onboardingStatus: sql`case when ${commercialCustomers.onboardingStatus} = 'awaiting_payment' then 'paid_awaiting_onboarding' else ${commercialCustomers.onboardingStatus} end`,
+            updatedAt: new Date(),
+          }).where(eq(commercialCustomers.id, customerRecordId));
+          await tx.update(commercialOffers).set({ status: "paid", checkoutSessionId: sessionId, checkoutFailedAt: null, checkoutUrl: null, updatedAt: new Date() }).where(eq(commercialOffers.id, offer.id));
+        }
+        const subscriptionId = stripeId(object.subscription);
+        if (subscriptionId) await tx.insert(commercialSubscriptions).values({
+          customerId: offer.customerId, offerId: offer.id, stripeSubscriptionId: subscriptionId, planName: offer.planName,
+          status: "pending", monthlyAmountCents: offer.monthlyAmountCents, currency: asString(object.currency) ?? "usd",
+        }).onConflictDoNothing();
+      }
     } else if (event.type.startsWith("customer.subscription.")) {
       const customerRecordId = asString(metadata.customer_id);
       const offerId = asString(metadata.offer_id);
@@ -109,11 +135,16 @@ async function handleEvent(event: { id: string; type: string; created: number; d
           const line = asRecord(rawLine);
           const price = asRecord(line.price);
           const legacyMonthlyLine = asRecord(price.recurring).interval === "month";
-          const currentSubscriptionLine = line.type === "subscription" && asRecord(asRecord(line.parent).subscription_item_details).proration !== true;
-          return legacyMonthlyLine || currentSubscriptionLine ? sum + Math.max(0, asInteger(line.amount)) : sum;
+          const parent = asRecord(line.parent);
+          const currentSubscriptionLine = (parent.type === "subscription_item_details" || line.type === "subscription")
+            && asRecord(parent.subscription_item_details).proration !== true && line.proration !== true;
+          const discounts = Array.isArray(line.discount_amounts)
+            ? line.discount_amounts.reduce((total, item: unknown) => total + Math.max(0, asInteger(asRecord(item).amount)), 0) : 0;
+          return legacyMonthlyLine || currentSubscriptionLine ? sum + Math.max(0, asInteger(line.amount) - discounts) : sum;
         }, 0) : 0;
         const contractualMonthly = customer.monthlyAmountCents ?? invoiceOffer?.monthlyAmountCents ?? 0;
-        const baseAmount = recurringLineTotal > 0 ? (contractualMonthly > 0 ? Math.min(contractualMonthly, recurringLineTotal) : recurringLineTotal) : contractualMonthly;
+        const recurringBase = Array.isArray(invoiceLines) && invoiceLines.length > 0 ? recurringLineTotal : contractualMonthly;
+        const baseAmount = Math.min(amount, recurringBase, contractualMonthly > 0 ? contractualMonthly : recurringBase);
         const commissionRateBps = customerRecord?.commissionRateBps ?? affiliate?.commissionRateBps ?? 0;
         if (affiliate?.status === "active" && baseAmount > 0 && commissionRateBps > 0) {
           const rawHoldDays = Number(process.env.AFFILIATE_COMMISSION_HOLD_DAYS ?? "30");
@@ -203,6 +234,9 @@ export async function POST(request: Request) {
   let event;
   try { event = new StripeBillingProvider(config.secretKey).constructEvent(rawBody, signature, config.webhookSecret); }
   catch { return new NextResponse("Invalid webhook signature.", { status: 400 }); }
+  if (event.livemode !== (commercialStripeMode(config.secretKey) === "live")) {
+    return new NextResponse("Webhook mode does not match the billing configuration.", { status: 400 });
+  }
   try {
     if (event.type.startsWith("charge.dispute.") || event.type === "charge.refunded") {
       const stripeObject = asRecord(event.data.object);
@@ -220,7 +254,8 @@ export async function POST(request: Request) {
     // Return a retryable response. The event record and financial mutations are
     // committed in one transaction, so a transient error cannot half-apply it.
     await withBusinessTransaction(getAppDatabase().db, { actorType: "system" }, async (tx) => {
-      await tx.insert(stripeWebhookEvents).values({ stripeEventId: event.id, eventType: event.type, status: "failed", payload: { objectId: asString(asRecord(event.data.object).id) }, lastError: "event processing failed" }).onConflictDoUpdate({ target: stripeWebhookEvents.stripeEventId, set: { status: "failed", lastError: "event processing failed", updatedAt: new Date() } });
+      await tx.insert(stripeWebhookEvents).values({ stripeEventId: event.id, eventType: event.type, status: "failed", payload: { objectId: asString(asRecord(event.data.object).id) }, lastError: "event processing failed" }).onConflictDoUpdate({ target: stripeWebhookEvents.stripeEventId, set: { status: "failed", lastError: "event processing failed", updatedAt: new Date() },
+        setWhere: sql`${stripeWebhookEvents.status} <> 'processed'` });
     }).catch(() => undefined);
     return NextResponse.json({ error: "Webhook processing failed." }, { status: 500 });
   }

@@ -1,50 +1,110 @@
 "use client";
-/* eslint-disable jsx-a11y/label-has-associated-control -- labels wrap the custom Input controls. */
 
-import { useEffect, useState } from "react";
-import { LoaderCircle, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
+import { CheckoutLoading, CheckoutSummary, checkoutMoney } from "@/components/commercial-checkout-layout";
+import { CheckoutContactForm } from "@/components/checkout-contact-form";
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 
-type Plan = { slug: string; name: string; description: string; monthlyAmountCents: number; setupAmountCents: number; leadAllowance: number | null; currency: string };
-const money = (amount: number, currency: string) => new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(amount / 100);
+type Plan = { slug: string; name: string; description: string; monthlyAmountCents: number; setupAmountCents: number; currency: string };
 
-export function PublicAffiliateCheckout({ code }: { code: string }) {
+export function PublicAffiliateCheckout({ code, canceled }: { code: string; canceled: boolean }) {
   const [plans, setPlans] = useState<Plan[]>([]);
-  const [selectedSlug, setSelectedSlug] = useState("");
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [idempotencyKey, setIdempotencyKey] = useState("");
-  const canceled = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("canceled") === "1";
-  useEffect(() => {
-    void fetch(`/api/checkout/affiliate/${encodeURIComponent(code)}`, { cache: "no-store" }).then(async (response) => {
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? "This referral link is unavailable.");
-      const values = data.plans as Plan[];
-      setPlans(values); setSelectedSlug(values[0]?.slug ?? "");
-    }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "This referral link is unavailable.")).finally(() => setLoading(false));
-  }, [code]);
-  useEffect(() => {
-    let visitorId = window.localStorage.getItem("lmc_affiliate_visitor");
-    if (!visitorId) { visitorId = crypto.randomUUID(); window.localStorage.setItem("lmc_affiliate_visitor", visitorId); }
-    void fetch("/api/affiliate/click", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ referralCode: code, visitorId, sourceUrl: window.location.pathname }) }).catch(() => undefined);
-  }, [code]);
+  const [slug, setSlug] = useState("");
+  const [status, setStatus] = useState("loading");
+  const [revision, setRevision] = useState(0);
+  const submissionKey = useRef<string | undefined>(undefined);
+  const endpoint = `/api/checkout/affiliate/${encodeURIComponent(code)}`;
 
-  async function startCheckout(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const requestKey = idempotencyKey || crypto.randomUUID();
-    setIdempotencyKey(requestKey); setSubmitting(true); setError("");
-    const form = new FormData(event.currentTarget);
+  useEffect(() => {
+    const abort = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch(endpoint, { cache: "no-store", signal: abort.signal });
+        const data = await response.json();
+        if (abort.signal.aborted) return;
+        if (!response.ok) {
+          setStatus(response.status === 404 ? "unavailable" : "retry");
+          return;
+        }
+        setPlans(data.plans);
+        setSlug(data.plans[0]?.slug ?? "");
+        setStatus(data.plans.length ? "loaded" : "unavailable");
+      } catch {
+        if (!abort.signal.aborted) setStatus("retry");
+      }
+    }
+    void load();
+    return () => abort.abort();
+  }, [endpoint, revision]);
+
+  useEffect(() => {
+    const visitorKey = "lmc_affiliate_visitor";
     try {
-      const response = await fetch(`/api/checkout/affiliate/${encodeURIComponent(code)}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: form.get("name"), email: form.get("email"), planSlug: selectedSlug, idempotencyKey: requestKey }) });
-      const data = await response.json();
-      if (!response.ok || typeof data.checkoutUrl !== "string") throw new Error(data.error ?? "Checkout could not be started.");
-      window.location.assign(data.checkoutUrl);
-    } catch (reason) { setError(reason instanceof Error ? reason.message : "Checkout could not be started."); setSubmitting(false); }
-  }
+      const visitorId = window.localStorage.getItem(visitorKey) ?? crypto.randomUUID();
+      window.localStorage.setItem(visitorKey, visitorId);
+      void fetch("/api/affiliate/click", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ referralCode: code, visitorId, sourceUrl: window.location.pathname }) }).catch(() => undefined);
+    } catch { /* Checkout is available when the browser blocks local storage. */ }
+  }, [code]);
 
-  const selected = plans.find((plan) => plan.slug === selectedSlug);
-  return <main className="min-h-screen bg-muted/30 px-4 py-12 text-foreground sm:py-20"><div className="mx-auto max-w-3xl"><div className="mb-8 text-center"><p className="text-sm font-semibold tracking-wide text-emerald-700 dark:text-emerald-400">LEAD MY COMPANY</p><h1 className="mt-3 text-3xl font-semibold tracking-tight">Choose your plan</h1><p className="mt-2 text-sm text-muted-foreground">Compare subscription terms, then continue to Stripe’s hosted payment page.</p></div><section className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">{loading ? <div className="flex items-center justify-center py-12 text-muted-foreground"><LoaderCircle className="mr-2 size-4 animate-spin" /> Loading plans…</div> : plans.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No public plans are available at this time.</p> : <><div className="grid gap-3 sm:grid-cols-3">{plans.map((plan) => <button aria-pressed={selectedSlug === plan.slug} className={`rounded-xl border p-4 text-left transition-colors ${selectedSlug === plan.slug ? "border-primary bg-primary/5" : "border-border hover:bg-muted/40"}`} key={plan.slug} onClick={() => setSelectedSlug(plan.slug)} type="button"><span className="block font-semibold">{plan.name}</span><span className="mt-1 block text-xl font-semibold">{money(plan.monthlyAmountCents, plan.currency)}<span className="text-xs font-normal text-muted-foreground"> / month</span></span><span className="mt-2 block text-xs text-muted-foreground">{plan.description}</span>{plan.setupAmountCents > 0 && <span className="mt-2 block text-xs text-muted-foreground">One-time setup: {money(plan.setupAmountCents, plan.currency)}</span>}</button>)}</div>{selected && <div className="mt-5 rounded-lg bg-muted/50 p-4 text-sm"><div className="flex justify-between gap-4"><span className="text-muted-foreground">Due today</span><span className="font-semibold">{money(selected.monthlyAmountCents + selected.setupAmountCents, selected.currency)}</span></div><div className="mt-2 flex justify-between gap-4"><span className="text-muted-foreground">Recurring monthly</span><span>{money(selected.monthlyAmountCents, selected.currency)}</span></div></div>}{canceled && <p className="mt-4 rounded-lg bg-muted p-3 text-sm">Checkout was canceled. No payment was confirmed.</p>}<form className="mt-6 grid gap-4 sm:grid-cols-2" onSubmit={startCheckout}><label className="space-y-1.5 text-sm"><span className="font-medium">Name or company</span><Input autoComplete="name" maxLength={180} name="name" required /></label><label className="space-y-1.5 text-sm"><span className="font-medium">Email</span><Input autoComplete="email" name="email" required type="email" /></label><Button className="sm:col-span-2" disabled={submitting || !selected} type="submit">{submitting && <LoaderCircle className="size-4 animate-spin" />}Continue to secure payment</Button></form><p className="mt-4 flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><ShieldCheck className="size-3.5" />Payment details are entered on Stripe’s secure checkout. The affiliate may earn a commission.</p></>}{error && <p className="mt-4 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive" role="alert">{error}</p>}</section></div></main>;
+  const selected = plans.find((plan) => plan.slug === slug);
+  return (
+    <main className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-14">
+      <div className="mb-6 sm:mb-8"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Choose your plan</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">Select a subscription and review your total before paying.</p>
+      </div>
+      {status === "loading" ? <CheckoutLoading /> : selected ? (
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
+          <section className={cn(surfaceClassName, "p-5 shadow-sm sm:p-7")}>
+            <h2 className="mb-4 text-xl font-semibold tracking-tight">Billing contact</h2>
+            {canceled && <p className="mb-4 rounded-lg bg-muted p-3 text-sm" role="status">You returned from Stripe before completing checkout. You can continue here.</p>}
+            <CheckoutContactForm submit={(details) => {
+              if (!submissionKey.current) {
+                const storageKey = `checkout-referral:${code}`;
+                try {
+                  submissionKey.current = window.sessionStorage.getItem(storageKey) ?? crypto.randomUUID();
+                  window.sessionStorage.setItem(storageKey, submissionKey.current);
+                } catch {
+                  submissionKey.current = crypto.randomUUID();
+                }
+              }
+              return fetch(endpoint, { method: "POST", headers: { "content-type": "application/json" },
+                body: JSON.stringify({ ...details, planSlug: selected.slug, idempotencyKey: submissionKey.current }) });
+            }}>
+              <fieldset className="space-y-2">
+                <legend className="mb-1 text-sm font-medium">Subscription plan</legend>
+                {plans.map((plan) => (
+                  <label className="flex cursor-pointer gap-3 rounded-xl border border-border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5" key={plan.slug}>
+                    <input className="mt-1 size-4 shrink-0 accent-primary" type="radio" name="plan" value={plan.slug} checked={slug === plan.slug} onChange={() => setSlug(plan.slug)} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex flex-wrap justify-between gap-x-2 text-sm font-medium"><span>{plan.name}</span><span>{checkoutMoney(plan.monthlyAmountCents, plan.currency)} / month</span></span>
+                      {plan.description && <span className="mt-1 block break-words text-sm text-muted-foreground">{plan.description}</span>}
+                    </span>
+                  </label>
+                ))}
+              </fieldset>
+            </CheckoutContactForm>
+          </section>
+          <div className="space-y-3"><CheckoutSummary pricing={{
+            ...selected, planName: selected.name, discountAmountCents: 0,
+            amountDueTodayCents: selected.monthlyAmountCents + selected.setupAmountCents,
+          }} />
+            <p className="px-1 text-xs leading-5 text-muted-foreground">The referring affiliate may earn a commission. If you use a promotion code, Stripe shows your updated total before you pay.</p>
+          </div>
+        </div>
+      ) : (
+        <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")}>
+          <h2 className="text-xl font-semibold">{status === "retry" ? "We couldn’t load the plans" : "This referral link is unavailable"}</h2>
+          <p className="mt-2 text-sm text-muted-foreground">{status === "retry" ? "Check your connection and try again." : "Ask the person who shared the link for help."}</p>
+          {status === "retry" && <Button className="mt-4" variant="outline" onClick={() => {
+            setStatus("loading");
+            setRevision((value) => value + 1);
+          }}>Try again</Button>}
+        </section>
+      )}
+    </main>
+  );
 }

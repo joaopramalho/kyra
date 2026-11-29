@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { billingTransactions, businesses, createDatabaseClient, platformAdminAuditEvents, unitEconomicsEvents, unitEconomicsRollups, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { billingTransactions, businesses, commercialCustomers, commercialPayments, createDatabaseClient, platformAdminAuditEvents, unitEconomicsEvents, unitEconomicsRollups, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { readManagedClientUnitEconomics, reconcileManagedProviderCost } from "./superadmin-unit-economics";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -67,6 +67,16 @@ describe.skipIf(!testUrl)("superadmin unit economics against isolated PostgreSQL
       expect(reconciledMonth.estimatedProviderCostUsd).toBeCloseTo(0.12);
       expect(reconciledMonth.missingCostEventCount).toBe(0);
       expect(reconciledMonth.estimatedOperatingContributionUsd).toBeCloseTo(107.63);
+      const [stripe] = await tx.insert(commercialCustomers).values({ name: "Stripe fixture", tenantId }).returning({ id: commercialCustomers.id });
+      await tx.insert(commercialPayments).values([
+        { customerId: stripe!.id, stripeObjectId: `in_${randomUUID()}`, kind: "invoice", status: "paid", amountCents: 50_000, occurredAt: month },
+        { customerId: stripe!.id, stripeObjectId: `ch_${randomUUID()}`, kind: "refund", status: "partially_refunded", amountCents: 2_000, occurredAt: month },
+      ]);
+      const stripeMonth = (await readManagedClientUnitEconomics(context, { actorUserId, tenantId, months: 2 })).months.find((entry) => entry.monthKey === "2026-10")!;
+      expect(stripeMonth.collectedRevenueCents).toBe(62_000);
+      expect(stripeMonth.unclassifiedRevenueCents).toBe(50_000);
+      expect(stripeMonth.refundCents).toBe(3_000);
+      expect(stripeMonth.estimatedOperatingContributionUsd).toBeNull();
       const audit = await tx.select().from(platformAdminAuditEvents).where(eq(platformAdminAuditEvents.targetId, missingEvent!.id));
       expect(audit.map((entry) => entry.action)).toContain("managed_client.provider_cost_reconciled");
       await expect(readManagedClientUnitEconomics(context, { actorUserId: randomUUID(), tenantId, months: 1 })).rejects.toThrow();

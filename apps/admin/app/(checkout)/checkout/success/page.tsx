@@ -2,8 +2,8 @@ import { CommercialCheckoutSuccess } from "@/components/commercial-checkout-succ
 
 export const dynamic = "force-dynamic";
 
-export default async function CheckoutSuccessPage({ searchParams }: { searchParams: Promise<{ offer?: string }> }) {
-  const { offer } = await searchParams;
-  if (!offer) return <main className="flex min-h-screen items-center justify-center p-8 text-center"><p>Payment confirmation is unavailable. Contact the person who shared your offer.</p></main>;
-  return <CommercialCheckoutSuccess token={offer} />;
+export default async function CheckoutSuccessPage({ searchParams }: { searchParams: Promise<{ offer?: string; confirmation?: string }> }) {
+  const { offer, confirmation } = await searchParams;
+  const token = confirmation ?? offer;
+  return <CommercialCheckoutSuccess token={typeof token === "string" ? token : undefined} legacy={!confirmation} />;
 }

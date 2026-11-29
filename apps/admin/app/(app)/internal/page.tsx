@@ -59,21 +59,21 @@ export default async function SuperAdminOverviewPage() {
           <CardHeader className="border-b border-border pb-5">
             <div className="flex items-start justify-between gap-4">
               <div><CardTitle>{t("overview.health.title")}</CardTitle><p className="mt-1.5 max-w-xl text-sm leading-5 text-muted-foreground">{t("overview.health.description")}</p></div>
-              <Badge variant="outline">{overview.operations.workers.length} {t("overview.health.workers")}</Badge>
+              <Badge variant="outline">{t(`overview.health.${overview.operations.serviceStatus}`)}</Badge>
             </div>
           </CardHeader>
           <CardContent className="space-y-4 pt-5">
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {(["healthy", "degraded", "offline", "unknown"] as const).map((status) => {
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
+              {(["healthy", "degraded", "offline", "starting", "unknown"] as const).map((status) => {
                 const count = status === "unknown" ? (overview.operations.summary.unknown ? 1 : 0) : overview.operations.summary[status];
                 const color = status === "healthy" ? "text-emerald-600 dark:text-emerald-400" : status === "degraded" ? "text-amber-600 dark:text-amber-400" : status === "offline" ? "text-destructive" : "text-muted-foreground";
                 return <div className="rounded-xl border border-border bg-muted/20 p-3" key={status}><p className="text-xs text-muted-foreground">{t(`overview.health.${status}`)}</p><p className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>{count}</p></div>;
               })}
             </div>
-            {overview.operations.workers.length === 0 ? <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">{t("overview.health.noWorkers")}</p> : (
+            {overview.operations.workers.length === 0 ? <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">{t(overview.operations.summary.unknown ? "overview.health.noWorkers" : "overview.health.noActiveWorkers")}</p> : (
               <div className="divide-y divide-border rounded-xl border border-border">
                 {overview.operations.workers.slice(0, 6).map((worker) => {
-                  const status = String(worker.health_status) as "healthy" | "degraded" | "offline";
+                  const status = String(worker.health_status) as "healthy" | "degraded" | "offline" | "starting";
                   return <div className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between" key={String(worker.worker_instance_id)}>
                     <div className="min-w-0"><p className="truncate text-sm font-medium">{String(worker.service)} · {String(worker.role)}</p><p className="mt-0.5 text-xs text-muted-foreground">{t("overview.health.heartbeat")}: {formatDateTime(worker.heartbeat_at)} · {t("overview.health.activeJobs")}: {String(worker.active_jobs)}</p></div>
                     <Badge variant={status === "healthy" ? "secondary" : status === "offline" ? "destructive" : "outline"}>{t(`overview.health.${status}`)}</Badge>
@@ -81,6 +81,15 @@ export default async function SuperAdminOverviewPage() {
                 })}
               </div>
             )}
+            {overview.operations.historicalWorkers.length > 0 && <details className="rounded-xl border border-border px-4 py-3 text-sm">
+              <summary className="cursor-pointer font-medium">{t("overview.health.history")} ({overview.operations.historicalWorkers.length})</summary>
+              <ul className="mt-2 divide-y divide-border">
+                {overview.operations.historicalWorkers.slice(0, 12).map((worker) => <li key={String(worker.worker_instance_id)} className="flex flex-wrap justify-between gap-2 py-2">
+                  <span>{String(worker.service)} · {formatDateTime(worker.heartbeat_at)}</span>
+                  <Badge variant="outline">{t(worker.health_status === "retired" ? "overview.health.retired" : "overview.health.stopped")}</Badge>
+                </li>)}
+              </ul>
+            </details>}
           </CardContent>
         </Card>
 

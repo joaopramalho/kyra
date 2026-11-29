@@ -3,7 +3,7 @@ import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
 
 import { lmcBusinessSettingsSchema, superAdminClientDraftSchema, type SuperAdminClientDraft } from "@lobbystack/contracts";
 import {
-  businessHours, businessInvitations, businesses, calendarConnections, calls, billingAccounts, lmcJobs, enqueueOutbox,
+  businessHours, businessInvitations, businesses, calendarConnections, calls, billingAccounts, commercialCustomers, commercialSubscriptions, lmcJobs, enqueueOutbox,
   lmcMessages, lmcSettings, lmcTenantDrafts, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles, superadminOnboardingChecklists, tenantCapabilityOverrides, tenantOperationalLimits,
   services, staff, staffServiceAssignments, withBusinessTransaction, type Database,
 } from "@lobbystack/db";
@@ -41,7 +41,11 @@ export async function readManagedOperationalDiagnostics(context: Context, input:
     const recentCalls = await tx.select({ status: calls.status, disposition: calls.disposition, startedAt: calls.startedAt, endedAt: calls.endedAt }).from(calls).where(eq(calls.businessId, input.tenantId)).orderBy(sql`${calls.startedAt} desc`).limit(5);
     const recentFailures = await tx.select({ kind: lmcJobs.kind, status: lmcJobs.status, lastError: lmcJobs.lastError, updatedAt: lmcJobs.updatedAt }).from(lmcJobs).where(and(eq(lmcJobs.tenantId, input.tenantId), eq(lmcJobs.status, "failed"))).orderBy(sql`${lmcJobs.updatedAt} desc`).limit(5);
     const recentEmailDeliveries = await tx.select({ status: lmcMessages.status, updatedAt: lmcMessages.sentAt }).from(lmcMessages).where(and(eq(lmcMessages.tenantId, input.tenantId), eq(lmcMessages.direction, "assistant"))).orderBy(sql`${lmcMessages.createdAt} desc`).limit(5);
-    const [billing] = await tx.select({ source: billingAccounts.source, subscriptionState: billingAccounts.subscriptionState, plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, input.tenantId)).limit(1);
+    const [stripe] = await tx.select({ customerId: commercialCustomers.id, subscriptionState: commercialSubscriptions.status, plan: commercialSubscriptions.planName })
+      .from(commercialCustomers).leftJoin(commercialSubscriptions, eq(commercialSubscriptions.customerId, commercialCustomers.id))
+      .where(eq(commercialCustomers.tenantId, input.tenantId))
+      .orderBy(sql`case when ${commercialSubscriptions.status} in ('active', 'trialing') then 0 else 1 end`, sql`${commercialSubscriptions.createdAt} desc nulls last`).limit(1);
+    const [billing] = stripe ? [{ source: "stripe", subscriptionState: stripe.subscriptionState, plan: stripe.plan }] : await tx.select({ source: billingAccounts.source, subscriptionState: billingAccounts.subscriptionState, plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, input.tenantId)).limit(1);
     return { tenant: { status: business.status, voiceEnabled: business.voiceEnabled }, ownerInvitation: ownerInvitation ? { status: ownerInvitation.status, expiresAt: ownerInvitation.expiresAt } : { status: "unavailable", expiresAt: null }, recentCalls, recentFailures: recentFailures.map(({ lastError, ...failure }) => ({ ...failure, error: lastError ? "Operational job failed." : null })), recentEmailDeliveries, billing: billing ? { associated: true, source: billing.source, subscriptionState: billing.subscriptionState, plan: billing.plan } : { associated: false, source: null, subscriptionState: null, plan: null }, worker: { status: "unknown" as const, reason: "No worker heartbeat is recorded." } };
   });
 }
