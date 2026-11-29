@@ -1,5 +1,69 @@
 import Stripe from "stripe";
 
+export const STRIPE_CHECKOUT_FAILURE_STAGES = [
+  "checkout_rate_limit",
+  "checkout_configuration",
+  "checkout_offer_claim",
+  "checkout_customer_validation",
+  "checkout_offer_persist",
+  "stripe_client_initialization",
+  "stripe_price_retrieval",
+  "stripe_coupon_creation",
+  "stripe_session_creation",
+  "stripe_session_response",
+  "checkout_route",
+  "offer_state_reset",
+] as const;
+export type StripeCheckoutFailureStage = (typeof STRIPE_CHECKOUT_FAILURE_STAGES)[number];
+
+export class StripeCheckoutStageError extends Error {
+  constructor(readonly failureStage: StripeCheckoutFailureStage, cause: unknown) {
+    super("Stripe checkout operation failed.", { cause });
+    this.name = "StripeCheckoutStageError";
+  }
+}
+
+/** Expires a Stripe session 21 hours after its attempt began, bounded by the offer expiry. */
+export function checkoutSessionExpiresAt(attemptStartedAt: Date, offerExpiresAt?: Date | null): number {
+  const attemptExpiry = Math.floor(attemptStartedAt.getTime() / 1000) + 21 * 60 * 60;
+  return offerExpiresAt ? Math.min(attemptExpiry, Math.floor(offerExpiresAt.getTime() / 1000)) : attemptExpiry;
+}
+
+function safeDiagnosticString(value: unknown, pattern: RegExp, maxLength = 64): string | null {
+  if (typeof value !== "string" || !pattern.test(value)) return null;
+  return value.slice(0, maxLength);
+}
+
+function objectValue(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" ? value as Record<string, unknown> : null;
+}
+
+/** Extracts only non-sensitive Stripe/network diagnostics. Error messages and raw payloads are deliberately omitted. */
+export function stripeCheckoutFailureDetails(error: unknown, fallbackStage: StripeCheckoutFailureStage = "checkout_route") {
+  const wrapper = objectValue(error);
+  const cause = wrapper?.cause;
+  const root = error instanceof StripeCheckoutStageError ? cause : error;
+  const rootRecord = objectValue(root);
+  const raw = objectValue(rootRecord?.raw);
+  const nestedCause = objectValue(rootRecord?.cause);
+  const detail = objectValue(rootRecord?.detail ?? raw?.detail);
+  const type = safeDiagnosticString(rootRecord?.type ?? rootRecord?.name, /^[A-Za-z][A-Za-z0-9_.-]*$/);
+  const errorCode = safeDiagnosticString(rootRecord?.code, /^[A-Za-z][A-Za-z0-9_.-]*$/);
+  const statusCandidate = rootRecord?.statusCode ?? rootRecord?.status;
+  const httpStatus = typeof statusCandidate === "number" && Number.isInteger(statusCandidate) && statusCandidate >= 100 && statusCandidate <= 599 ? statusCandidate : null;
+  const requestId = safeDiagnosticString(rootRecord?.requestId ?? raw?.requestId, /^req_[A-Za-z0-9]+$/);
+  const networkCode = [nestedCause?.code, detail?.code, objectValue(detail?.cause)?.code, objectValue(raw?.cause)?.code, rootRecord?.type === "StripeConnectionError" ? rootRecord.code : null]
+    .map((value) => safeDiagnosticString(value, /^[A-Z][A-Z0-9_]{1,39}$/))
+    .find(Boolean) ?? null;
+  const failureStage = error instanceof StripeCheckoutStageError ? error.failureStage : fallbackStage;
+  return { failureStage, stripeErrorType: type, stripeErrorCode: errorCode, httpStatus, requestId, networkErrorCode: networkCode };
+}
+
+async function atStage<T>(stage: StripeCheckoutFailureStage, operation: () => Promise<T>): Promise<T> {
+  try { return await operation(); }
+  catch (error) { throw new StripeCheckoutStageError(stage, error); }
+}
+
 export type StripeCheckoutInput = {
   customerEmail: string;
   customerId?: string | undefined;
@@ -32,8 +96,8 @@ export class StripeBillingProvider {
     const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
     if (input.monthlyAmountCents > 0) {
       if (input.stripePriceId) {
-        const price = await this.stripe.prices.retrieve(input.stripePriceId);
-        if (!price.active || price.unit_amount !== input.monthlyAmountCents || price.currency !== currency || price.recurring?.interval !== "month") throw new Error("CONFIGURED_STRIPE_PRICE_MISMATCH");
+        const price = await atStage("stripe_price_retrieval", () => this.stripe.prices.retrieve(input.stripePriceId!));
+        if (!price.active || price.unit_amount !== input.monthlyAmountCents || price.currency !== currency || price.recurring?.interval !== "month") throw new StripeCheckoutStageError("stripe_price_retrieval", new Error("CONFIGURED_STRIPE_PRICE_MISMATCH"));
         lineItems.push({ price: price.id, quantity: 1 });
       } else {
         lineItems.push({ price_data: {
@@ -55,19 +119,18 @@ export class StripeBillingProvider {
 
     let couponId: string | undefined;
     if (input.discountAmountCents > 0) {
-      const coupon = await this.stripe.coupons.create({
+      const coupon = await atStage("stripe_coupon_creation", () => this.stripe.coupons.create({
         amount_off: input.discountAmountCents,
         currency,
         duration: "once",
         name: `Offer ${input.offerId}`,
         metadata: { offer_id: input.offerId },
-      }, { idempotencyKey: `commercial-offer-discount:${input.offerId}` });
+      }, { idempotencyKey: `commercial-offer-discount:${input.offerId}` }));
       couponId = coupon.id;
     }
 
     const idempotencyKey = input.checkoutAttemptKey ?? input.offerId;
-    const expiresAt = input.checkoutExpiresAt ?? Math.floor(Date.now() / 1000) + 21 * 60 * 60;
-    const session = await this.stripe.checkout.sessions.create({
+    const session = await atStage("stripe_session_creation", () => this.stripe.checkout.sessions.create({
       mode: "subscription",
       ...(input.customerId ? { customer: input.customerId } : { customer_email: input.customerEmail }),
       line_items: lineItems,
@@ -79,9 +142,9 @@ export class StripeBillingProvider {
       subscription_data: { metadata: { offer_id: input.offerId, customer_id: input.customerRecordId } },
       allow_promotion_codes: input.discountAmountCents === 0 && input.allowPromotionCodes !== false,
       billing_address_collection: "required",
-      expires_at: expiresAt,
-    }, { idempotencyKey: `commercial-offer-checkout:${idempotencyKey}` });
-    if (!session.url) throw new Error("STRIPE_CHECKOUT_URL_MISSING");
+      ...(input.checkoutExpiresAt !== undefined ? { expires_at: input.checkoutExpiresAt } : {}),
+    }, { idempotencyKey: `commercial-offer-checkout:${idempotencyKey}` }));
+    if (!session.url) throw new StripeCheckoutStageError("stripe_session_response", new Error("STRIPE_CHECKOUT_URL_MISSING"));
     return { id: session.id, url: session.url };
   }
 

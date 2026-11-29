@@ -1,8 +1,8 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businesses, calls, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, writeWorkerHeartbeat } from "./operationalMonitoring";
+import { businesses, calls, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, writeWorkerHeartbeat } from "./operationalMonitoring";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
 if (testUrl) {
@@ -10,7 +10,8 @@ if (testUrl) {
   if (process.env.NODE_ENV === "production" || !["localhost", "127.0.0.1", "::1", "[::1]"].includes(url.hostname) || !/test/i.test(url.pathname)) throw new Error("Operational monitoring integration tests require an isolated local test database.");
 }
 const client = testUrl ? createDatabaseClient("lobbystack_dispatcher", { DATABASE_URL: testUrl }) : undefined;
-afterAll(async () => { await client?.pool.end(); });
+const fixtureClient = testUrl ? createDatabaseClient("lobbystack_migrator", { ...process.env, DATABASE_URL: testUrl }) : undefined;
+afterAll(async () => { await client?.pool.end(); await fixtureClient?.pool.end(); });
 
 async function rollbackTest(run: (tx: DatabaseTransaction) => Promise<void>) {
   const rollback = new Error("rollback integration fixture");
@@ -19,6 +20,43 @@ async function rollbackTest(run: (tx: DatabaseTransaction) => Promise<void>) {
 }
 
 describe.skipIf(!testUrl)("persistent operations monitoring", () => {
+  it("keeps an expired calendar access token connected when refresh credentials remain", () => {
+    const now = new Date("2026-11-01T12:00:00.000Z");
+    expect(calendarRequiresReauthorization({ status: "connected", expiresAt: new Date(now.getTime() - 60_000), hasRefreshToken: true }, now)).toBe(false);
+    expect(calendarRequiresReauthorization({ status: "connected", expiresAt: new Date(now.getTime() - 60_000), hasRefreshToken: false }, now)).toBe(true);
+    expect(calendarRequiresReauthorization({ status: "disconnected", expiresAt: null, hasRefreshToken: true }, now)).toBe(true);
+  });
+
+  it("uses restricted worker and dispatcher roles and detects Stripe webhook failures", async () => {
+    const worker = createDatabaseClient("lobbystack_worker");
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const id = randomUUID();
+    const businessId = randomUUID();
+    const now = new Date("2026-11-10T12:00:00.000Z");
+    try {
+      const role = await dispatcher.pool.query<{ current_user: string; worker_bypass: boolean; dispatcher_bypass: boolean; worker_update: boolean; dispatcher_update: boolean; force_rls: boolean }>(`select current_user, (select rolbypassrls from pg_roles where rolname='lobbystack_worker') worker_bypass, (select rolbypassrls from pg_roles where rolname='lobbystack_dispatcher') dispatcher_bypass, has_table_privilege('lobbystack_worker','public.operational_incidents','UPDATE') worker_update, has_table_privilege('lobbystack_dispatcher','public.operational_incidents','UPDATE') dispatcher_update, (select relforcerowsecurity from pg_class where oid='public.operational_incidents'::regclass) force_rls`);
+      expect(role.rows[0]).toMatchObject({ current_user: "lobbystack_dispatcher", worker_bypass: false, dispatcher_bypass: false, worker_update: false, dispatcher_update: true, force_rls: true });
+      await fixtureClient!.db.insert(stripeWebhookEvents).values({ stripeEventId: `evt_${id}`, eventType: "invoice.payment_failed", status: "failed", payload: {}, lastError: "provider failure", createdAt: new Date(now.getTime() - 20 * 60_000), updatedAt: now });
+      await fixtureClient!.db.insert(businesses).values({ id: businessId, slug: businessId, name: "Restricted scanner fixture", timezone: "UTC", businessType: "test", status: "active" });
+      await fixtureClient!.db.insert(calls).values(Array.from({ length: 2 }, (_, i) => ({ businessId, providerCallId: `restricted-${id}-${i}`, transport: "telephone", status: "failed", disposition: "setup_failed", startedAt: new Date(now.getTime() - (i + 1) * 60_000), endedAt: new Date(now.getTime() - i * 30_000) })));
+      await scanOperationalAlertTriggers({ worker: { db: worker.db }, dispatcher: { db: dispatcher.db }, now: () => now }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 2 } });
+      const incidents = await withDispatcherTransaction(dispatcher.db, async (tx) => tx.select().from(operationalIncidents).where(eq(operationalIncidents.provider, "stripe")));
+      expect(incidents.some((incident) => incident.category === "billing_webhook_failures" && incident.description.includes("Stripe billing webhook"))).toBe(true);
+      const tenantIncidents = await withDispatcherTransaction(dispatcher.db, async (tx) => tx.select().from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
+      expect(tenantIncidents.some((incident) => incident.category === "repeated_call_failures")).toBe(true);
+      await expect(withDispatcherTransaction(worker.db, async (tx) => tx.update(operationalIncidents).set({ status: "resolved" }).where(eq(operationalIncidents.id, id)))).rejects.toMatchObject({ cause: { code: "42501" } });
+    } finally {
+      await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.businessId, businessId));
+      await fixtureClient!.db.delete(calls).where(eq(calls.businessId, businessId));
+      await fixtureClient!.db.delete(businesses).where(eq(businesses.id, businessId));
+      await fixtureClient!.db.delete(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, `evt_${id}`));
+      const stripeFingerprint = createHash("sha256").update("global:stripe:commercial_billing:billing_webhook_failures:stripe:last_day").digest("hex");
+      await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.fingerprint, stripeFingerprint));
+      await worker.pool.end();
+      await dispatcher.pool.end();
+    }
+  });
+
   it("raises and resolves tenant call, usage, and stale-session alerts from observed data", async () => {
     await rollbackTest(async (tx) => {
       const db = tx as unknown as Database;
@@ -29,11 +67,11 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       await tx.insert(tenantOperationalLimits).values({ businessId, voiceMinutesLimit: 5, voiceCallCountLimit: 2, maxConcurrentCalls: 1, unlimitedVoiceMinutes: false, unlimitedVoiceCalls: false, warningThresholdPercent: 80, limitBehavior: "warn_only", updatedByUserId: adminId });
       await tx.insert(calls).values(Array.from({ length: 3 }, (_, index) => ({ businessId, providerCallId: `failed-${randomUUID()}`, transport: "telephone", status: "failed", disposition: "setup_failed", startedAt: new Date(now.getTime() - (index + 1) * 60_000), endedAt: new Date(now.getTime() - index * 30_000) })));
       await tx.insert(calls).values({ businessId, providerCallId: `stale-${randomUUID()}`, transport: "telephone", status: "active", startedAt: new Date(now.getTime() - 60 * 60_000) });
-      const result = await scanOperationalAlertTriggers({ db, now: () => now }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
+      const result = await scanOperationalAlertTriggers({ worker: { db }, dispatcher: { db }, now: () => now }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
       expect(result.examined).toBe(1);
       const active = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ category: operationalIncidents.category }).from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
       expect(active.map((incident) => incident.category)).toEqual(expect.arrayContaining(["repeated_call_failures", "stale_active_calls", "usage_limit_exceeded"]));
-      await scanOperationalAlertTriggers({ db, now: () => new Date(now.getTime() + 60 * 60_000) }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
+      await scanOperationalAlertTriggers({ worker: { db }, dispatcher: { db }, now: () => new Date(now.getTime() + 60 * 60_000) }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
       const recovered = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ category: operationalIncidents.category, status: operationalIncidents.status }).from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
       expect(recovered.find((incident) => incident.category === "repeated_call_failures")?.status).toBe("resolved");
     });

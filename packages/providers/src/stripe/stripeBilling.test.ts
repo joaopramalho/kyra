@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import Stripe from "stripe";
 
-import { StripeBillingProvider } from "./stripeBilling";
+import { checkoutSessionExpiresAt, StripeBillingProvider, stripeCheckoutFailureDetails } from "./stripeBilling";
 
 type FakeStripe = {
   coupons: { create: ReturnType<typeof vi.fn> };
@@ -23,6 +23,56 @@ function fakeStripe(): FakeStripe {
 }
 
 describe("StripeBillingProvider", () => {
+  it("keeps checkout expires_at stable across retries of one idempotency attempt", () => {
+    const attemptStartedAt = new Date("2026-11-29T12:00:00.000Z");
+    const first = checkoutSessionExpiresAt(attemptStartedAt, new Date("2026-12-30T00:00:00.000Z"));
+    const retriedAt = new Date(attemptStartedAt.getTime() + 4 * 60_000);
+    const retry = checkoutSessionExpiresAt(attemptStartedAt, new Date("2026-12-30T00:00:00.000Z"));
+    expect(retry).toBe(first);
+    expect(first).toBe(Math.floor(attemptStartedAt.getTime() / 1000) + 21 * 60 * 60);
+    expect(retriedAt.getTime()).toBeGreaterThan(attemptStartedAt.getTime());
+  });
+
+  it("replays the exact checkout parameters and idempotency key after a failed first attempt", async () => {
+    const stripe = fakeStripe();
+    stripe.checkout.sessions.create.mockRejectedValueOnce(new Error("temporary connection loss"));
+    const provider = new StripeBillingProvider("sk_test_unit", stripe as unknown as Stripe);
+    const checkoutExpiresAt = checkoutSessionExpiresAt(new Date("2026-11-29T12:00:00.000Z"));
+    const input = { customerEmail: "buyer@example.test", customerName: "Buyer LLC", planName: "Pilot", monthlyAmountCents: 10_000, setupAmountCents: 0, discountAmountCents: 0, currency: "usd", offerId: "offer-1", checkoutAttemptKey: "attempt-stable", checkoutExpiresAt, customerRecordId: "customer-1", successUrl: "https://app.example.test/success", cancelUrl: "https://app.example.test/cancel" };
+    await expect(provider.createCheckout(input)).rejects.toMatchObject({ failureStage: "stripe_session_creation" });
+    await expect(provider.createCheckout(input)).resolves.toEqual({ id: "cs_test_1", url: "https://checkout.stripe.test/session" });
+    const [firstParams, firstOptions] = stripe.checkout.sessions.create.mock.calls[0]!;
+    const [retryParams, retryOptions] = stripe.checkout.sessions.create.mock.calls[1]!;
+    expect(retryParams).toEqual(firstParams);
+    expect(retryParams.expires_at).toBe(checkoutExpiresAt);
+    expect(retryOptions).toEqual(firstOptions);
+    expect(retryOptions).toEqual({ idempotencyKey: "commercial-offer-checkout:attempt-stable" });
+  });
+
+  it("logs only sanitized Stripe diagnostics and preserves the failing request stage", async () => {
+    const stripe = fakeStripe();
+    const unsafeError = Object.assign(new Error("sk_live_secret buyer@example.test checkout_token"), {
+      type: "StripeInvalidRequestError", code: "idempotency_error", statusCode: 400, requestId: "req_Abc123",
+    });
+    stripe.checkout.sessions.create.mockRejectedValue(unsafeError);
+    const provider = new StripeBillingProvider("sk_test_unit", stripe as unknown as Stripe);
+    let caught: unknown;
+    try {
+      await provider.createCheckout({ customerEmail: "buyer@example.test", customerName: "Buyer LLC", planName: "Pilot", monthlyAmountCents: 10_000, setupAmountCents: 0, discountAmountCents: 0, currency: "usd", offerId: "offer-safe-id", checkoutAttemptKey: "attempt-1", checkoutExpiresAt: 1_795_945_200, customerRecordId: "customer-safe-id", successUrl: "https://app.example.test/success", cancelUrl: "https://app.example.test/cancel" });
+    } catch (error) { caught = error; }
+    expect(caught).toMatchObject({ failureStage: "stripe_session_creation" });
+    const details = stripeCheckoutFailureDetails(caught);
+    expect(details).toEqual({ failureStage: "stripe_session_creation", stripeErrorType: "StripeInvalidRequestError", stripeErrorCode: "idempotency_error", httpStatus: 400, requestId: "req_Abc123", networkErrorCode: null });
+    expect(JSON.stringify(details)).not.toMatch(/sk_live_secret|buyer@example\.test|checkout_token/);
+  });
+
+  it("extracts a network error code without exposing the transport error message", () => {
+    const error = Object.assign(new Error("https://api.stripe.com/v1?token=secret"), { type: "StripeConnectionError", detail: Object.assign(new Error("sensitive detail"), { code: "ECONNRESET" }) });
+    const details = stripeCheckoutFailureDetails(error, "stripe_session_creation");
+    expect(details).toMatchObject({ failureStage: "stripe_session_creation", stripeErrorType: "StripeConnectionError", networkErrorCode: "ECONNRESET" });
+    expect(JSON.stringify(details)).not.toMatch(/api\.stripe\.com|token=secret|sensitive detail/);
+  });
+
   it("creates a saved-price subscription with a one-time setup fee and idempotent discount", async () => {
     const stripe = fakeStripe();
     const provider = new StripeBillingProvider("sk_test_unit", stripe as unknown as Stripe);
