@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, CircleAlert, Clock3 } from "lucide-react";
 
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 const states = {
@@ -47,7 +49,7 @@ export function CommercialCheckoutSuccess({ token, legacy }: { token?: string | 
   const Icon = current.icon;
   return (
     <main className="mx-auto max-w-xl px-4 py-12 sm:px-8 sm:py-20">
-      <section className="rounded-xl border border-border bg-card p-6 text-center shadow-sm sm:p-9" aria-live="polite">
+      <section className={cn(surfaceClassName, "p-6 text-center shadow-sm sm:p-9")} aria-live="polite">
         <Icon aria-hidden="true" className={state === "onboarding" || state === "paid" ? "mx-auto size-9 text-emerald-700 dark:text-emerald-400" : "mx-auto size-9 text-muted-foreground"} />
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">{current.title}</h1>
         <p className="mt-3 text-sm leading-6 text-muted-foreground">{current.text}</p>

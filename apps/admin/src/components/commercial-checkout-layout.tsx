@@ -2,6 +2,8 @@ import Image from "next/image";
 import type { ReactNode } from "react";
 import { ArrowUpRight, LockKeyhole } from "lucide-react";
 
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export function CheckoutLayout({ children }: { children: ReactNode }) {
@@ -42,7 +44,7 @@ export type CheckoutPricing = {
 export function CheckoutSummary({ pricing }: { pricing: CheckoutPricing }) {
   const format = (cents: number) => checkoutMoney(cents, pricing.currency);
   return (
-    <aside aria-label="Order summary" className="h-fit rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7">
+    <aside aria-label="Order summary" className={cn(surfaceClassName, "h-fit  p-5 shadow-sm sm:p-7")}>
       <h2 className="text-sm font-medium text-muted-foreground">Order summary</h2>
       <p className="mt-1 break-words text-xl font-semibold tracking-tight">{pricing.planName}</p>
       <dl className="mt-5 space-y-3 border-t border-border pt-5 text-sm">
@@ -63,7 +65,7 @@ export function CheckoutLoading() {
   return (
     <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]" role="status" aria-busy="true">
       <span className="sr-only">Loading checkout</span>
-      {[0, 1].map((panel) => <div key={panel} className="space-y-5 rounded-xl border border-border bg-card p-5 sm:p-7">
+      {[0, 1].map((panel) => <div key={panel} className={cn(surfaceClassName, "space-y-5  p-5 sm:p-7")}>
         <Skeleton className="h-6 w-2/5" />
         <Skeleton className="h-4 w-3/5" />
         <Skeleton className="h-11 w-full" />

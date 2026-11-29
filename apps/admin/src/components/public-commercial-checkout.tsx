@@ -5,6 +5,8 @@ import { CheckCircle2, CircleAlert } from "lucide-react";
 
 import { CheckoutLoading, CheckoutSummary, type CheckoutPricing } from "@/components/commercial-checkout-layout";
 import { CheckoutContactForm } from "@/components/checkout-contact-form";
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 type Offer = CheckoutPricing & { status: string; canResume: boolean };
@@ -46,7 +48,7 @@ export function PublicCommercialCheckout({ token, canceled }: { token: string; c
       {status === "loading" ? <CheckoutLoading /> : offer ? (
         <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
           <div className="md:col-start-2 md:row-start-1"><CheckoutSummary pricing={offer} /></div>
-          <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7 md:col-start-1 md:row-start-1">
+          <section className={cn(surfaceClassName, "p-5 shadow-sm sm:p-7 md:col-start-1 md:row-start-1")}>
             {status === "paid" ? (
               <>
                 <CheckCircle2 aria-hidden="true" className="size-6 text-emerald-700 dark:text-emerald-400" />
@@ -67,7 +69,7 @@ export function PublicCommercialCheckout({ token, canceled }: { token: string; c
           </section>
         </div>
       ) : (
-        <section className="max-w-xl rounded-xl border border-border bg-card p-6 shadow-sm" role="status">
+        <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")} role="status">
           <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
           <h2 className="mt-3 text-xl font-semibold">{issue.heading}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{issue.description}</p>
           {(status === "temporary_error" || status === "rate_limited") && <Button variant="outline" className="mt-4" onClick={() => {

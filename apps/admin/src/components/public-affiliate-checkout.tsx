@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { CheckoutLoading, CheckoutSummary, checkoutMoney } from "@/components/commercial-checkout-layout";
 import { CheckoutContactForm } from "@/components/checkout-contact-form";
+import { surfaceClassName } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
 type Plan = { slug: string; name: string; description: string; monthlyAmountCents: number; setupAmountCents: number; currency: string };
@@ -56,7 +58,7 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
       </div>
       {status === "loading" ? <CheckoutLoading /> : selected ? (
         <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-          <section className="rounded-xl border border-border bg-card p-5 shadow-sm sm:p-7">
+          <section className={cn(surfaceClassName, "p-5 shadow-sm sm:p-7")}>
             <h2 className="mb-4 text-xl font-semibold tracking-tight">Billing contact</h2>
             {canceled && <p className="mb-4 rounded-lg bg-muted p-3 text-sm" role="status">You returned from Stripe before completing checkout. You can continue here.</p>}
             <CheckoutContactForm submit={(details) => {
@@ -94,7 +96,7 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
           </div>
         </div>
       ) : (
-        <section className="max-w-xl rounded-xl border border-border bg-card p-6 shadow-sm">
+        <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")}>
           <h2 className="text-xl font-semibold">{status === "retry" ? "We couldn’t load the plans" : "This referral link is unavailable"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{status === "retry" ? "Check your connection and try again." : "Ask the person who shared the link for help."}</p>
           {status === "retry" && <Button className="mt-4" variant="outline" onClick={() => {
