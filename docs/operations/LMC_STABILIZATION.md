@@ -1,6 +1,6 @@
 # Lead My Company production stabilization
 
-Baseline commit `f115ea9a308eef74551a5a3d8ee87318de498364` from `joaopramalho/kyra` on `lmc/v1`. PR #51 passed its pre-merge checks. The pilot gate on the merged commit failed inside the step that runs workspace and PostgreSQL integration tests. The hosted diagnostics for that failure were inaccessible from this workspace. Production Railway state was unavailable because the Railway connection was missing. All database and browser work used isolated local fixtures.
+Baseline commit `f115ea9a308eef74551a5a3d8ee87318de498364` from `joaopramalho/kyra` on `lmc/v1`. PR #51 passed its pre-merge checks. The pilot gate on the merged commit failed inside the step that runs workspace and PostgreSQL integration tests. The sanitized hosted artifact identified six failing pilot HTTP fixtures after workspace, exhaustive isolation, and auth checks passed. Production Railway state was unavailable because the Railway connection was missing. All database and browser work used isolated local fixtures.
 
 ## Confirmed findings
 
@@ -14,6 +14,7 @@ Baseline commit `f115ea9a308eef74551a5a3d8ee87318de498364` from `joaopramalho/ky
 | P1 | Multiple Drizzle reads ran concurrently through one PostgreSQL transaction connection in production-reachable queries. | Await reads sequentially where they share a connection. Parallel calls that acquire separate transactions can continue independently. |
 | P1 | Managed-customer diagnostics and economics relied on legacy Polar tables for Stripe-linked customers. | Read Stripe association, subscription, collected payments, refunds, and commissions through the verified platform-admin scope. Historical invoice totals remain unclassified where item allocations were never stored. Margin remains unavailable with incomplete data. |
 | P1 | The original checkout reused a minimal form and polled indefinitely. Affiliate checkout had no usable confirmation reference. | Use a shared responsive checkout shell, pricing summary, contact validation, and Stripe handoff. Confirmation uses an opaque receipt with bounded backoff and displays verification, onboarding, confirmed, and incomplete states. |
+| P1 | The shared pilot HTTP test cohort sent unrelated synthetic users through one login rate-limit bucket. The isolated reproduction observed five successful logins followed by HTTP 429. | The loopback-only pilot cohort uses one stable address per fixture. Rate limits remain enabled, and the dedicated auth and exhaustive suites retain their existing network setup. |
 | P1 | A branch change modified the contents of `0071_lmc_email.sql`. The original SHA-256 is `f1b352082bb10e60dcfab57f3aa80e7740615d5f60d163760bbb3f647604705b`, and the branch SHA-256 is `54ff72ee7d15e71e747ca58b5797e7dc024cccb8620310f7b05ef9e0a283c91c`. | The change added the `sending` state. Additive migration `0077_lmc_message_sending_status.sql` already installs the corresponding constraint. Compare the production journal and constraint before any further reconciliation. This change set preserves both files and the journal. |
 
 ## Release checks

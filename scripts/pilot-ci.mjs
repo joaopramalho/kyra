@@ -191,7 +191,11 @@ try {
     const contextRedis = "lmc-ci-redis-" + context.name + "-" + token;
     docker(["run", "-d", "--name", contextRedis, "--label", label, "--publish", "127.0.0.1::6379", "redis:7.4-alpine@sha256:57e4255cc971b1c8d6f8a6ca283ac01bc3ecdd914273ef6bfaede87aaecd6541"]);
     const contextRedisUrl = "redis://127.0.0.1:" + port(contextRedis, "6379/tcp");
-    const contextEnvironment = { ...httpEnvironment, LMC_PILOT_MODE: String(context.pilot), REDIS_URL: contextRedisUrl, REDIS_TEST_URL: contextRedisUrl, LOBBYSTACK_TEST_REDIS_URL: contextRedisUrl };
+    // Only the loopback-only cohort server accepts its owned fixture's IP
+    // header. Dedicated auth and exhaustive checks retain the default.
+    const contextEnvironment = { ...httpEnvironment, LMC_PILOT_MODE: String(context.pilot),
+      TRUSTED_CLIENT_IP_HEADER: context.name === "pilot" ? "x-real-ip" : "",
+      REDIS_URL: contextRedisUrl, REDIS_TEST_URL: contextRedisUrl, LOBBYSTACK_TEST_REDIS_URL: contextRedisUrl };
     phase = "start-owned-http-" + context.name;
     const fd = openSync(join(privateRoot, `admin-${context.name}.log`), "wx", 0o600);
     server = spawn(process.execPath, [join(root, "apps/admin/node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", String(appPort)], { cwd: join(root, "apps/admin"), env: contextEnvironment, detached: true, stdio: ["ignore", fd, fd] });
