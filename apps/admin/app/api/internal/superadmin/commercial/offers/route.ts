@@ -3,6 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { affiliateProfiles, billingAccounts, billingCheckoutRequests, businesses, commercialCustomers, commercialOffers, commercialPlans, platformAdminAuditEvents, withBusinessTransaction } from "@lobbystack/db";
+import { stripeCheckoutAmountDue } from "@lobbystack/providers";
 import { asApiResponse, getAppDatabase, readJson } from "@/lib/api-helpers";
 import { requireSuperAdminSession } from "@/lib/superadmin";
 import { stripeCommercialConfig } from "@/lib/stripe-commercial";
@@ -14,7 +15,9 @@ export const runtime = "nodejs";
 const maxCents = 100_000_000;
 function cents(value: unknown, field: string, optional = false): number {
   if (optional && value === undefined) return 0;
-  if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > maxCents) throw new Error(`${field} must be a whole number of cents within the supported range.`);
+  if (!Number.isSafeInteger(value) || (value as number) < 0 || (value as number) > maxCents) {
+    throw Object.assign(new Error(`${field} must be a whole number of cents within the supported range.`), { status: 400 });
+  }
   return value as number;
 }
 
@@ -60,7 +63,7 @@ export async function POST(request: Request) {
     const monthlyAmountCents = cents(input.monthlyAmountCents, "Monthly amount");
     const setupAmountCents = cents(input.setupAmountCents, "Setup amount", true);
     const discountAmountCents = cents(input.discountAmountCents, "Discount amount", true);
-    if (monthlyAmountCents === 0 || discountAmountCents >= monthlyAmountCents + setupAmountCents) throw new Error("Offer amounts must leave a positive payment due today.");
+    stripeCheckoutAmountDue({ monthlyAmountCents, setupAmountCents, discountAmountCents, currency: "usd" });
     const leadAllowance = input.leadAllowance === undefined || input.leadAllowance === null ? null : cents(input.leadAllowance, "Lead allowance");
     const expiresAt = input.expiresAt === undefined || input.expiresAt === null || input.expiresAt === "" ? null : new Date(String(input.expiresAt));
     if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() < Date.now() + 30 * 60_000)) throw new Error("Offer expiration must be at least 30 minutes in the future.");

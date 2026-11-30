@@ -30,8 +30,8 @@ it("serves configured pilot pages without voice onboarding or closed links, and 
           check(response.status===200&&!location,`PILOT_PAGE_CONFIGURED_ACCESS:${path}:${identity.label}:${method}:${response.status}`);
           if(method==="GET"&&response.status===200){
             const links=[...body.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match=>match[1]!);
-            const allowedLinks=["#dashboard-main-content","/leads","/contacts","/agent/knowledge","/agent/services","/settings/business","/settings/email","/integrations"];
-            check(links.includes("/leads")&&links.includes("/settings/email")&&links.includes("/agent/knowledge")&&links.includes("/integrations")&&links.every(link=>allowedLinks.includes(link)),`PILOT_PAGE_CLOSED_LINK:${path}:${identity.label}`);
+            const allowedLinks=["#dashboard-main-content","/","/leads","/contacts","/agent/knowledge","/agent/services","/settings/business","/settings/email","/integrations"];
+            check(links.includes("/")&&links.includes("/leads")&&links.includes("/settings/email")&&links.includes("/agent/knowledge")&&links.includes("/integrations")&&links.every(link=>allowedLinks.includes(link)),`PILOT_PAGE_CLOSED_LINK:${path}:${identity.label}`);
             const foreign=identity.own===a?b:a;
             check(body.includes(`${identity.own.ownerId}@example.invalid`)&&!body.includes(`${foreign.ownerId}@example.invalid`),`PILOT_PAGE_CANONICAL_IDENTITY:${path}:${identity.label}`);
           }
@@ -70,6 +70,18 @@ it("serves configured pilot pages without voice onboarding or closed links, and 
     denied=await fetch(new URL("/settings/email",base),{headers:{cookie:cookieA},redirect:"manual"});
     check(denied.status===404,"PILOT_PAGE_UNCONFIGURED_WORKSPACE");await denied.arrayBuffer();
     await db.admin.db.update(lmcSettings).set({config:settings!.config}).where(eq(lmcSettings.tenantId,a.tenantId));
+    await a.disableEmailAutomation();
+    const home=await fetch(new URL("/",base),{headers:{cookie:cookieA},redirect:"manual"});
+    const homeLinks=[...(await home.text()).matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match=>match[1]!);
+    check(home.status===200&&homeLinks.includes("/")&&homeLinks.includes("/integrations")&&!homeLinks.includes("/leads")&&!homeLinks.includes("/settings/email"),"PILOT_HOME_WITH_EMAIL_DISABLED");
+    const businessSettings=await fetch(new URL("/settings/business",base),{headers:{cookie:cookieA},redirect:"manual"});
+    const businessSettingsHtml=await businessSettings.text();
+    check(businessSettings.status===200&&!/\b(?:href|value)="\/settings\/email"/.test(businessSettingsHtml),"PILOT_BUSINESS_SETTINGS_WITH_EMAIL_DISABLED");
+    for(const page of ["/leads","/settings/email"]){
+      const emailPage=await fetch(new URL(page,base),{headers:{cookie:cookieA},redirect:"manual"});
+      check(emailPage.status===404,`PILOT_DISABLED_EMAIL_PAGE:${page}:${emailPage.status}`);
+      await emailPage.arrayBuffer();
+    }
     const positive=await fetch(new URL("/leads",base),{headers:{cookie:cookieB},redirect:"manual"});
     check(positive.status===200,"PILOT_PAGE_INDEPENDENT_CONFIGURED_WORKSPACE");await positive.arrayBuffer();
     for(const fixture of [a,b]){

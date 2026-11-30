@@ -16,11 +16,13 @@ export function RootDocument({
   locale,
   localeSource,
   namespaces,
+  affiliatePortal = false,
 }: {
   children: React.ReactNode;
   locale: SupportedLocale;
   localeSource: LocaleSource;
   namespaces: readonly string[];
+  affiliatePortal?: boolean;
 }) {
   return (
     <html lang={locale} suppressHydrationWarning>
@@ -30,6 +32,7 @@ export function RootDocument({
           initialLocale={locale}
           initialLocaleSource={localeSource}
           initialResources={resourcesForRoute(locale, namespaces)}
+          affiliatePortal={affiliatePortal}
         >
           {children}
         </Providers>

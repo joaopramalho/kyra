@@ -25,6 +25,37 @@ export class StripeCheckoutStageError extends Error {
   }
 }
 
+export class StripeCheckoutPricingError extends Error {
+  readonly status = 400;
+
+  constructor(readonly code: "invalid_discount" | "invalid_checkout_configuration", message: string) {
+    super(message);
+    this.name = "StripeCheckoutPricingError";
+  }
+}
+
+const usdMinChargeCents = 50;
+const usdMaxChargeCents = 99_999_999;
+
+export function stripeCheckoutAmountDue(input: Pick<StripeCheckoutInput, "monthlyAmountCents" | "setupAmountCents" | "discountAmountCents" | "currency">): number {
+  const { monthlyAmountCents: monthly, setupAmountCents: setup, discountAmountCents: discount } = input;
+  if (input.currency.toLowerCase() !== "usd") {
+    throw new StripeCheckoutPricingError("invalid_checkout_configuration", "Commercial checkout pricing must be in USD.");
+  }
+  const validCents = (value: number) => Number.isSafeInteger(value) && value >= 0 && value <= usdMaxChargeCents;
+  if (!validCents(monthly) || monthly < usdMinChargeCents || !validCents(setup)) {
+    throw new StripeCheckoutPricingError("invalid_checkout_configuration", "Enter a monthly price of at least $0.50 and a setup fee within Stripe’s USD limits.");
+  }
+  if (!validCents(discount) || (discount > 0 && monthly + setup - discount < usdMinChargeCents)) {
+    throw new StripeCheckoutPricingError("invalid_discount", "Enter a one-time discount that leaves at least $0.50 due today.");
+  }
+  const amountDue = monthly + setup - discount;
+  if (amountDue > usdMaxChargeCents) {
+    throw new StripeCheckoutPricingError("invalid_checkout_configuration", "The payment due today exceeds Stripe’s USD charge limit.");
+  }
+  return amountDue;
+}
+
 /** Expires a Stripe session 21 hours after its attempt began, bounded by the offer expiry. */
 export function checkoutSessionExpiresAt(attemptStartedAt: Date, offerExpiresAt?: Date | null): number {
   const attemptExpiry = Math.floor(attemptStartedAt.getTime() / 1000) + 21 * 60 * 60;
@@ -40,7 +71,7 @@ function objectValue(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" ? value as Record<string, unknown> : null;
 }
 
-/** Extracts only non-sensitive Stripe/network diagnostics. Error messages and raw payloads are deliberately omitted. */
+/** Extracts provider diagnostics without copying response text or request data. */
 export function stripeCheckoutFailureDetails(error: unknown, fallbackStage: StripeCheckoutFailureStage = "checkout_route") {
   const wrapper = objectValue(error);
   const cause = wrapper?.cause;
@@ -54,11 +85,17 @@ export function stripeCheckoutFailureDetails(error: unknown, fallbackStage: Stri
   const statusCandidate = rootRecord?.statusCode ?? rootRecord?.status;
   const httpStatus = typeof statusCandidate === "number" && Number.isInteger(statusCandidate) && statusCandidate >= 100 && statusCandidate <= 599 ? statusCandidate : null;
   const requestId = safeDiagnosticString(rootRecord?.requestId ?? raw?.requestId, /^req_[A-Za-z0-9]+$/);
+  const rejectedParameter = safeDiagnosticString(rootRecord?.param ?? raw?.param,
+    /^(?:id|name|amount_off|currency|duration|discounts|allow_promotion_codes|expires_at|line_items|line_items\[\d{1,2}\](?:\[(?:price|price_data|currency|unit_amount)\]){1,3})$/);
   const networkCode = [nestedCause?.code, detail?.code, objectValue(detail?.cause)?.code, objectValue(raw?.cause)?.code, rootRecord?.type === "StripeConnectionError" ? rootRecord.code : null]
     .map((value) => safeDiagnosticString(value, /^[A-Z][A-Z0-9_]{1,39}$/))
     .find(Boolean) ?? null;
   const failureStage = error instanceof StripeCheckoutStageError ? error.failureStage : fallbackStage;
-  return { failureStage, stripeErrorType: type, stripeErrorCode: errorCode, httpStatus, requestId, networkErrorCode: networkCode };
+  const validationMessage = root instanceof StripeCheckoutPricingError
+    ? root.message
+    : type === "StripeInvalidRequestError" && rejectedParameter
+      ? `Stripe rejected the ${rejectedParameter} parameter.` : null;
+  return { failureStage, stripeErrorType: type, stripeErrorCode: errorCode, stripeErrorParam: rejectedParameter, httpStatus, requestId, networkErrorCode: networkCode, validationMessage };
 }
 
 async function atStage<T>(stage: StripeCheckoutFailureStage, operation: () => Promise<T>): Promise<T> {
@@ -94,22 +131,22 @@ export class StripeBillingProvider {
   }
 
   async createCheckout(input: StripeCheckoutInput): Promise<{ id: string; url: string }> {
+    stripeCheckoutAmountDue(input);
     const currency = input.currency.toLowerCase();
-    const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [];
-    if (input.monthlyAmountCents > 0) {
-      if (input.stripePriceId) {
-        const price = await atStage("stripe_price_retrieval", () => this.stripe.prices.retrieve(input.stripePriceId!));
-        if (!price.active || price.unit_amount !== input.monthlyAmountCents || price.currency !== currency || price.recurring?.interval !== "month") throw new StripeCheckoutStageError("stripe_price_retrieval", new Error("CONFIGURED_STRIPE_PRICE_MISMATCH"));
-        lineItems.push({ price: price.id, quantity: 1 });
-      } else {
-        lineItems.push({ price_data: {
-          currency,
-          product_data: { name: input.planName },
-          unit_amount: input.monthlyAmountCents,
-          recurring: { interval: "month" },
-        }, quantity: 1 });
+    let recurring: Stripe.Checkout.SessionCreateParams.LineItem;
+    const priceId = input.stripePriceId;
+    if (priceId) {
+      const price = await atStage("stripe_price_retrieval", () => this.stripe.prices.retrieve(priceId));
+      if (!price.active || price.unit_amount !== input.monthlyAmountCents || price.currency !== currency || price.recurring?.interval !== "month" || price.recurring.interval_count !== 1) {
+        throw new StripeCheckoutStageError("stripe_price_retrieval", new StripeCheckoutPricingError("invalid_checkout_configuration", "The Stripe price must match the offer’s monthly amount and currency."));
       }
+      recurring = { price: price.id, quantity: 1 };
+    } else {
+      recurring = { price_data: {
+        currency, product_data: { name: input.planName }, unit_amount: input.monthlyAmountCents, recurring: { interval: "month" },
+      }, quantity: 1 };
     }
+    const lineItems = [recurring];
     if (input.setupAmountCents > 0) {
       lineItems.push({ price_data: {
         currency,
@@ -117,22 +154,26 @@ export class StripeBillingProvider {
         unit_amount: input.setupAmountCents,
       }, quantity: 1 });
     }
-    if (input.monthlyAmountCents <= 0 || lineItems.length === 0) throw new Error("RECURRING_CHECKOUT_TOTAL_MUST_BE_POSITIVE");
-
     let couponId: string | undefined;
     if (input.discountAmountCents > 0) {
       const discountKey = createHash("sha256").update(`${input.offerId}:${currency}:${input.discountAmountCents}`).digest("hex");
       const stableCouponId = `lmc_${discountKey}`;
       const coupon = await atStage("stripe_coupon_creation", async () => {
         try {
+          // The coupon ID stays stable. A new request key lets the corrected
+          // name recover from old requests without changing any session key.
           return await this.stripe.coupons.create({
             id: stableCouponId, amount_off: input.discountAmountCents, currency,
-            duration: "once", name: `Offer ${input.offerId}`, metadata: { offer_id: input.offerId },
-          }, { idempotencyKey: `commercial-offer-discount:${discountKey}` });
+            duration: "once", name: "LMC offer discount", metadata: { offer_id: input.offerId },
+          }, { idempotencyKey: `commercial-offer-discount:v2:${discountKey}` });
         } catch (error) {
           if (objectValue(error)?.code !== "resource_already_exists") throw error;
-          const existing = await this.stripe.coupons.retrieve(stableCouponId);
-          if (!existing.valid || existing.amount_off !== input.discountAmountCents || existing.currency !== currency || existing.duration !== "once") throw error;
+          const existing = await this.stripe.coupons.retrieve(stableCouponId, { expand: ["applies_to"] });
+          if (!existing.valid || existing.amount_off !== input.discountAmountCents || existing.currency !== currency || existing.duration !== "once"
+            || existing.metadata?.offer_id !== input.offerId || existing.max_redemptions !== null || existing.redeem_by !== null
+            || existing.applies_to?.products.length) {
+            throw new StripeCheckoutPricingError("invalid_checkout_configuration", "The existing Stripe coupon does not match this offer.");
+          }
           return existing;
         }
       });
@@ -146,13 +187,12 @@ export class StripeBillingProvider {
       mode: "subscription",
       ...(input.customerId ? { customer: input.customerId } : { customer_email: input.customerEmail }),
       line_items: lineItems,
-      ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
+      ...(couponId ? { discounts: [{ coupon: couponId }] } : { allow_promotion_codes: input.allowPromotionCodes !== false }),
       success_url: input.successUrl,
       cancel_url: input.cancelUrl,
       client_reference_id: input.customerRecordId,
       metadata,
       subscription_data: { metadata },
-      allow_promotion_codes: input.discountAmountCents === 0 && input.allowPromotionCodes !== false,
       billing_address_collection: "required",
       ...(input.checkoutExpiresAt !== undefined ? { expires_at: input.checkoutExpiresAt } : {}),
     }, { idempotencyKey: `commercial-offer-checkout:${idempotencyKey}` }));

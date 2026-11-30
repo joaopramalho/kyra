@@ -2,10 +2,14 @@ import { stripLocalePrefix } from "./locale-path";
 
 export const PUBLIC_ROUTE_NAMESPACES = ["common", "auth", "onboarding", "demos", "widget"] as const;
 
-export function routeNamespaces(pathname: string): string[] {
-  const section = stripLocalePrefix(pathname).split("/")[1] ?? "";
+export function routeNamespaces(pathname: string, options: { affiliatePortal?: boolean } = {}): string[] {
+  const path = stripLocalePrefix(pathname).replace(/\/$/, "");
+  const section = path.split("/")[1] ?? "";
+  if (options.affiliatePortal || section === "affiliate-portal") {
+    return /^(?:\/affiliate-portal)?\/(?:login|signup)$/.test(path)
+      ? ["common", "auth"] : ["common", "affiliate", "nav"];
+  }
   if (["login", "signup", "forgot-password", "reset-password", "verify-email", "confirm-email-change", "accept-invite"].includes(section)) return ["common", "auth", "onboarding"];
-  if (section === "affiliate-portal") return ["common", "auth", "onboarding", "affiliate", "nav"];
   if (section === "embed") return ["common", "widget"];
   if (["demo", "claim-demo"].includes(section)) return ["common", "auth", "demos", "widget"];
   if (section === "onboarding") return ["common", "onboarding", "auth", "settings", "nav"];

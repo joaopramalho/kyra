@@ -14,7 +14,10 @@ const unavailable: Record<string, { heading: string; description: string }> = {
   expired: { heading: "This offer has expired", description: "Ask the person who shared the offer to send a new payment link." },
   revoked: { heading: "This offer was withdrawn", description: "Contact the person who shared the offer if you have questions." },
   unavailable: { heading: "We couldn’t find this offer", description: "Check that you opened the full link supplied with your offer." },
-  temporary_error: { heading: "We couldn’t load this offer", description: "Check your connection and try again." },
+  temporary_error: { heading: "Checkout is temporarily unavailable", description: "Try opening this offer again in a moment." },
+  network_error: { heading: "We couldn’t connect to checkout", description: "Check your connection and try again." },
+  invalid_discount: { heading: "This offer’s discount can’t be applied", description: "Ask the person who shared the link for an updated offer." },
+  invalid_checkout_configuration: { heading: "This offer needs to be updated", description: "Contact the person who shared the link before continuing to payment." },
   rate_limited: { heading: "Please wait a moment", description: "There have been too many requests. Try opening this offer again shortly." },
 };
 
@@ -27,10 +30,10 @@ export function PublicCommercialCheckout({ token, canceled }: { token: string; c
     async function load() {
       try {
         const response = await fetch(endpoint, { cache: "no-store", signal: abort.signal });
-        const payload = await response.json();
-        if (!abort.signal.aborted) setResult(response.ok ? { offer: payload, status: payload.status } : { status: payload.status });
+        const payload = await response.json().catch(() => null);
+        if (!abort.signal.aborted) setResult(response.ok && payload ? { offer: payload, status: payload.status } : { status: payload?.status ?? "temporary_error" });
       } catch {
-        if (!abort.signal.aborted) setResult({ status: "temporary_error" });
+        if (!abort.signal.aborted) setResult({ status: "network_error" });
       }
     }
     void load();
@@ -72,7 +75,7 @@ export function PublicCommercialCheckout({ token, canceled }: { token: string; c
         <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")} role="status">
           <CircleAlert aria-hidden="true" className="size-6 text-muted-foreground" />
           <h2 className="mt-3 text-xl font-semibold">{issue.heading}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{issue.description}</p>
-          {(status === "temporary_error" || status === "rate_limited") && <Button variant="outline" className="mt-4" onClick={() => {
+          {(status === "temporary_error" || status === "network_error" || status === "rate_limited") && <Button variant="outline" className="mt-4" onClick={() => {
             setResult({ status: "loading" });
             setRevision((value) => value + 1);
           }}>Try again</Button>}

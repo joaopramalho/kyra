@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 
 const mocks = vi.hoisted(() => {
   const changeLanguage = vi.fn((_locale: string) => Promise.resolve());
@@ -46,6 +46,7 @@ function renderProvider(children: ReactNode, persistAccountPreferences = true) {
 
 beforeEach(() => {
   mocks.pathname = "/";
+  mocks.i18n.resolvedLanguage = "en";
   const storage = new Map<string, string>();
   vi.stubGlobal("localStorage", {
     getItem: (key: string) => storage.get(key) ?? null,
@@ -96,6 +97,27 @@ it("keeps an explicit query choice after its canonical path redirect", () => {
 
   expect(window.localStorage.getItem("lobbystack.locale")).toBe("fr");
   expect(document.cookie).toContain("lobbystack.locale=fr");
+});
+
+it("does not restore an old locale over a selection made during hydration", async () => {
+  function EarlySelection() {
+    const { locale, setLocale } = useLocalePreference();
+    useLayoutEffect(() => {
+      if (locale === "fr") void setLocale("en");
+    }, [locale, setLocale]);
+    return <span>{locale}</span>;
+  }
+
+  mocks.pathname = "/affiliate-portal";
+  mocks.i18n.resolvedLanguage = "fr";
+  window.localStorage.setItem("lobbystack.locale", "fr");
+  document.cookie = "lobbystack.locale=fr; path=/";
+  render(<QueryClientProvider client={new QueryClient()}><LocaleProvider persistAccountPreferences={false}
+    initialLocale="fr" initialLocaleSource="cookie"><EarlySelection /></LocaleProvider></QueryClientProvider>);
+
+  await waitFor(() => expect(screen.getByText("en")).toBeTruthy());
+  expect(document.cookie).toContain("lobbystack.locale=en");
+  expect(mocks.changeLanguage).toHaveBeenLastCalledWith("en");
 });
 
 it("uses internal routing when changing locale on a public page", async () => {

@@ -15,6 +15,10 @@ const checkoutMessages: Record<string, string> = {
   unavailable: "This checkout link is unavailable. Check the link or contact support.",
   in_progress: "An earlier checkout is still being verified. Try again in a moment or contact support if the issue continues.",
   invalid_details: "Check your name and email and try again.",
+  invalid_discount: "This offer’s discount can’t be applied. Ask the person who shared the link for an updated offer.",
+  invalid_checkout_configuration: "This offer needs to be updated before you can pay. Contact the person who shared the link.",
+  provider_unavailable: "Stripe Checkout is temporarily unavailable. Your details are still here. Please try again shortly.",
+  temporary_error: "Checkout is temporarily unavailable. Your details are still here. Please try again shortly.",
   rate_limited: "Too many attempts. Wait a moment and try again.",
 };
 
@@ -52,17 +56,19 @@ export function CheckoutContactForm({ submit, children, resume = false }: {
     setError("");
     try {
       const response = await submit({ name, email });
-      const result = await response.json();
-      if (response.ok && result.status === "verifying" && typeof result.confirmation === "string") {
+      const result = await response.json().catch(() => null);
+      if (response.ok && result?.status === "verifying" && typeof result.confirmation === "string") {
         const query = result.legacy ? "offer" : "confirmation";
         router.push(`/checkout/success?${query}=${encodeURIComponent(result.confirmation)}`);
         return;
       }
-      if (response.ok && typeof result.checkoutUrl === "string") {
+      if (response.ok && typeof result?.checkoutUrl === "string") {
         window.location.assign(result.checkoutUrl);
         return;
       }
-      setError(checkoutMessages[result.status] ?? "We couldn’t open Stripe Checkout. Your details are still here. Please try again.");
+      const message = checkoutMessages[result?.status] ?? "We couldn’t start checkout. Your details are still here. Please try again.";
+      const reference = typeof result?.reference === "string" && /^[0-9a-f-]{36}$/i.test(result.reference) ? result.reference : null;
+      setError(reference ? `${message} Reference: ${reference}.` : message);
     } catch {
       setError("We couldn’t connect to checkout. Check your connection and try again.");
     }

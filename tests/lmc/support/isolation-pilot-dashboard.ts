@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 
-import { businesses, contacts, receptionistProfiles, users } from "@lobbystack/db";
+import { businesses, contacts, receptionistProfiles, tenantCapabilityOverrides, users } from "@lobbystack/db";
 import { PILOT_ADMIN_ROUTES } from "@lobbystack/shared";
 import type { HttpAuditContext } from "./isolation-http";
 
@@ -40,6 +40,42 @@ export async function probePilotDashboardContext(context: HttpAuditContext) {
     check(foreign.status === 404 && (await foreign.text()) === "", `PILOT_DASHBOARD_HEAD_FOREIGN:${pattern}:${foreign.status}`);
     probed.push(`HEAD ${pattern}`);
   }
+
+  const homePath = "/api/dashboard";
+  const summary = async (voice: boolean, email: boolean, sms: boolean, calendar: boolean) => {
+    await db.admin.db.update(businesses).set({ lmcVoiceEnabled: voice }).where(eq(businesses.id, a.tenantId));
+    const capabilities = { email_automation: email, sms, appointment_booking: calendar, appointment_rescheduling: calendar, outbound_voice: voice, website_widget: false };
+    await db.admin.db.insert(tenantCapabilityOverrides).values({
+      businessId: a.tenantId, capabilities, updatedByUserId: a.ownerId,
+    }).onConflictDoUpdate({ target: tenantCapabilityOverrides.businessId, set: { capabilities } });
+    const response = await request(homePath, cookieA, a.tenantId);
+    const payload = await response.json().catch(() => ({})) as { businessId?: string; capabilities?: { voice?: boolean; email?: boolean; sms?: boolean }; recentCalls?: unknown[] };
+    check(response.status === 200 && payload.businessId === a.tenantId
+      && payload.capabilities?.voice === voice && payload.capabilities?.email === email && payload.capabilities?.sms === sms
+      && (voice || payload.recentCalls?.length === 0),
+    `PILOT_HOME_CAPABILITIES:${voice}:${email}:${sms}:${calendar}:${response.status}`);
+  };
+  await summary(true, true, true, true);
+  await summary(true, false, true, true);
+  const leadsDisabled = await request("/api/leads", cookieA, a.tenantId);
+  check(leadsDisabled.status === 403 && (await leadsDisabled.json() as { code?: string }).code === "tenant_capability_disabled", "PILOT_HOME_EMAIL_BOUNDARY");
+  await summary(true, true, false, true);
+  await summary(true, true, true, false);
+  await summary(false, true, true, true);
+  await summary(true, false, false, false);
+  await summary(true, false, false, true);
+  await summary(false, false, false, false);
+  await summary(false, true, true, true); // Existing configuration probes use the same fixture.
+  const noSession = await request(homePath, "", a.tenantId);
+  check(noSession.status === 401, `PILOT_HOME_ANONYMOUS:${noSession.status}`);
+  await noSession.arrayBuffer();
+  const foreignHome = await request(`${homePath}?businessId=${b.tenantId}`, cookieA, a.tenantId);
+  check(foreignHome.status === 404 && !(await foreignHome.text()).includes(b.tenantId), `PILOT_HOME_FOREIGN:${foreignHome.status}`);
+  const otherHome = await request(homePath, cookieB, b.tenantId);
+  check(otherHome.status === 200 && (await otherHome.json() as { businessId?: string }).businessId === b.tenantId, "PILOT_HOME_SECOND_TENANT");
+  probed.push("GET /api/dashboard");
+  await head(homePath);
+  await options(homePath);
 
   const beforeB = await db.admin.pool.query<{ name: string }>("select name from businesses where id=$1", [b.tenantId]);
   const profile = await request("/api/businesses", cookieA, a.tenantId, "PATCH", {}, { name: "Tenant A capability profile" });

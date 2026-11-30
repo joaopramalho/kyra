@@ -118,7 +118,7 @@ async function activeBusinessIdForUser(userId: string): Promise<string | null> {
 async function requirePilotDashboardCapability(
   session: NonNullable<Session>,
   businessId: string,
-  capability?: PilotDashboardCapability,
+  capability?: PilotDashboardCapability | "home",
 ): Promise<void> {
   if (!capability || !isPilotMode(process.env)) return;
   const access = await resolveLmcPilotPageAccess(
@@ -128,7 +128,7 @@ async function requirePilotDashboardCapability(
   if (
     !access ||
     access.tenantId !== businessId ||
-    !hasPilotDashboardCapability(access.capabilities, capability)
+    (capability !== "home" && !hasPilotDashboardCapability(access.capabilities, capability))
   ) {
     // Match the outer pilot boundary: unavailable capabilities are not
     // discoverable and forged tenant selectors never become authorization.
@@ -154,7 +154,7 @@ export async function withOperatorTransaction<T>(
   callback: (input: { session: NonNullable<Session>; businessId: string; tx: DatabaseTransaction }) => Promise<T>,
   options: {
     minimumRole?: "viewer" | "scheduler" | "business_admin" | "business_owner";
-    pilotCapability?: PilotDashboardCapability;
+    pilotCapability?: PilotDashboardCapability | "home";
   } = {},
 ): Promise<T> {
   const session = await requireApiSession(request);

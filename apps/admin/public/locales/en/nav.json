@@ -29,6 +29,7 @@
     "toggleTheme": "Toggle theme",
     "signOut": "Sign out",
     "createBusiness": "Create Business",
+    "switchBusinessFailed": "Could not switch workspaces. Try again.",
     "setupGuide": {
       "title": "Getting started",
       "open": "Open setup guide",

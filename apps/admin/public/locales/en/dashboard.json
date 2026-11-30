@@ -21,7 +21,9 @@
       "title": "Dashboard data couldn't load",
       "description": "Your activity may be temporarily unavailable. Try loading it again.",
       "retry": "Try again",
-      "retrying": "Loading dashboard"
+      "retrying": "Loading dashboard",
+      "sessionExpired": "Your session expired. Sign in again to open your dashboard.",
+      "signIn": "Sign in"
     },
     "download": "Download",
     "liveCalls": "Live",

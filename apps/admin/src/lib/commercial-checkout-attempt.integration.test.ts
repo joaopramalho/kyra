@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 
-import { commercialCustomers, commercialOffers, commercialSubscriptions, createDatabaseClient, stripeWebhookEvents, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, createDatabaseClient, stripeWebhookEvents, users, withBusinessTransaction, type Database } from "@lobbystack/db";
 import { POST as stripeWebhook } from "../../app/api/webhooks/stripe/route";
 import { checkoutDigest, claimCheckoutAttempt, continueCheckoutAttempt, type CheckoutOffer } from "./commercial-checkout-attempt";
 
@@ -25,12 +25,12 @@ afterEach(async () => {
 });
 afterAll(async () => { await client?.pool.end(); });
 
-async function fixture(expiresAt?: Date) {
+async function fixture(expiresAt?: Date, pricing = { monthlyAmountCents: 50_000, setupAmountCents: 20_000, discountAmountCents: 10_000 }) {
   return await withBusinessTransaction(client!.db, { actorType: "system" }, async (tx) => {
     const [customer] = await tx.insert(commercialCustomers).values({ name: "Buyer", email: contact.email }).returning();
     customers.push(customer!.id);
     const [offer] = await tx.insert(commercialOffers).values({ customerId: customer!.id, tokenHash: checkoutDigest(randomUUID()),
-      planName: "Pilot", monthlyAmountCents: 50_000, setupAmountCents: 20_000, discountAmountCents: 10_000,
+      planName: "Pilot", ...pricing,
       expiresAt: expiresAt ?? null,
     }).returning();
     return offer!;
@@ -154,6 +154,75 @@ describe.skipIf(!testUrl)("durable commercial checkout", () => {
       await withBusinessTransaction(client!.db, { actorType: "system" }, async (tx) => {
         for (const id of eventIds) await tx.delete(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, id));
       });
+    }
+  });
+
+  it("records the net first invoice and full renewal, with commissions on discounted recurring lines only", async () => {
+    const admin = createDatabaseClient("lobbystack_migrator", { DATABASE_URL: testUrl! });
+    const offer = await fixture(undefined, { monthlyAmountCents: 30_000, setupAmountCents: 70_000, discountAmountCents: 10_000 });
+    const ownerId = randomUUID();
+    const affiliateId = randomUUID();
+    const subscriptionId = `sub_${randomUUID()}`;
+    const stripeCustomerId = `cus_${randomUUID()}`;
+    const firstInvoice = `in_${randomUUID()}`;
+    const renewalInvoice = `in_${randomUUID()}`;
+    const eventIds = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    const at = Math.floor(Date.now() / 1000);
+    function event(id: string, type: string, object: Record<string, unknown>, created = at) {
+      const body = JSON.stringify({ id, type, created, livemode: false, data: { object } });
+      const signature = createHmac("sha256", config.webhookSecret).update(`${at}.${body}`).digest("hex");
+      return new Request(`${config.appBaseUrl}/api/webhooks/stripe`, {
+        method: "POST", body, headers: { "stripe-signature": `t=${at},v1=${signature}` },
+      });
+    }
+    vi.stubEnv("STRIPE_BILLING_ENABLED", "true");
+    vi.stubEnv("STRIPE_SECRET_KEY", config.secretKey);
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", config.webhookSecret);
+    vi.stubEnv("APP_BASE_URL", config.appBaseUrl);
+    vi.stubEnv("AFFILIATE_COMMISSION_HOLD_DAYS", "30");
+    try {
+      await admin.db.insert(users).values({ id: ownerId, email: `${ownerId}@example.invalid`, normalizedEmail: `${ownerId}@example.invalid` });
+      await admin.db.insert(affiliateProfiles).values({ id: affiliateId, userId: ownerId, referralCode: `fixture-${ownerId}`, commissionRateBps: 3100, status: "active" });
+      await admin.db.update(commercialCustomers).set({ affiliateProfileId: affiliateId, commissionRateBps: 2500 }).where(eq(commercialCustomers.id, offer.customerId));
+      const attempt = await claim(offer.id);
+      const stripe = provider();
+      await complete(attempt, stripe);
+      const metadata = { offer_id: offer.id, customer_id: offer.customerId, checkout_attempt_key: attempt.checkoutAttemptKey };
+      expect((await stripeWebhook(event(eventIds[0]!, "checkout.session.completed", {
+        id: stripeResponse.id, customer: stripeCustomerId, subscription: subscriptionId, currency: "usd", payment_status: "paid", metadata,
+      }))).status).toBe(200);
+      const recurring = { amount: 30_000, parent: { type: "subscription_item_details", subscription_item_details: { proration: false } } };
+      const sharedInvoice = { currency: "usd", customer: stripeCustomerId, parent: { subscription_details: { subscription: subscriptionId, metadata } } };
+      const initial = { ...sharedInvoice, id: firstInvoice, amount_paid: 90_000, lines: { data: [
+        { ...recurring, discount_amounts: [{ amount: 3_000 }] },
+        { amount: 70_000, parent: { type: "invoice_item_details" }, discount_amounts: [{ amount: 7_000 }] },
+      ] } };
+      const first = () => stripeWebhook(event(eventIds[1]!, "invoice.paid", initial));
+      expect((await Promise.all([first(), first()])).map(response => response.status)).toEqual([200, 200]);
+      expect((await stripeWebhook(event(eventIds[2]!, "invoice.paid", {
+        ...sharedInvoice, id: renewalInvoice, amount_paid: 30_000, lines: { data: [recurring] },
+      }, at + 10))).status).toBe(200);
+      expect((await stripeWebhook(event(eventIds[3]!, "invoice.payment_failed", { ...initial, amount_due: 90_000 }, at - 10))).status).toBe(200);
+      const payments = await admin.db.select().from(commercialPayments).where(eq(commercialPayments.customerId, offer.customerId));
+      const invoices = Object.fromEntries(payments.filter(row => row.kind === "invoice").map(row => [row.stripeObjectId, row]));
+      expect(Object.keys(invoices)).toHaveLength(2);
+      expect(invoices[firstInvoice]).toMatchObject({ status: "paid", amountCents: 90_000 });
+      expect(invoices[renewalInvoice]).toMatchObject({ status: "paid", amountCents: 30_000 });
+      const commissions = await admin.db.select().from(commercialCommissions).where(eq(commercialCommissions.customerId, offer.customerId));
+      expect(commissions).toHaveLength(2);
+      expect(commissions.find(row => row.paymentId === invoices[firstInvoice]!.id)).toMatchObject({ amountCents: 27_000, commissionCents: 6_750, commissionRateBps: 2500 });
+      expect(commissions.find(row => row.paymentId === invoices[renewalInvoice]!.id)).toMatchObject({ amountCents: 30_000, commissionCents: 7_500 });
+      for (const commission of commissions) {
+        expect(commission.status).toBe("pending");
+        expect(Math.abs(commission.clearsAt.getTime() - Date.now() - 30 * 86_400_000)).toBeLessThan(60_000);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+      await admin.db.delete(commercialCustomers).where(eq(commercialCustomers.id, offer.customerId));
+      for (const id of eventIds) await admin.db.delete(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, id));
+      await admin.db.delete(affiliateProfiles).where(eq(affiliateProfiles.id, affiliateId));
+      await admin.db.delete(users).where(eq(users.id, ownerId));
+      await admin.pool.end();
     }
   });
 });

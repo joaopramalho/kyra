@@ -29,6 +29,17 @@ it("allows retry when both languages fail and keeps server bundles offline", asy
   expect(instance.t("greeting", { ns: "fixture" })).toBe("Bonjour");
 });
 
+it("keeps a required affiliate locale retryable even when the default bundle exists", async () => {
+  const instance = createI18nInstance({ locale: "en", resources: { affiliate: { title: "Affiliate program" } } });
+  const fetch = vi.fn().mockResolvedValueOnce(new Response(null, { status: 404 })).mockResolvedValueOnce(Response.json({ title: "Programme d’affiliation" }));
+  vi.stubGlobal("fetch", fetch);
+  await expect(loadRouteNamespaces(instance, "fr", ["affiliate"], { allowLanguageFallback: false })).rejects.toThrow("fr/affiliate translations (HTTP 404)");
+  expect(missingNamespaces(instance, "fr", ["affiliate"])).toEqual(["affiliate"]);
+  await loadRouteNamespaces(instance, "fr", ["affiliate"], { allowLanguageFallback: false, revalidate: true });
+  expect(missingNamespaces(instance, "fr", ["affiliate"])).toEqual([]);
+  expect(fetch).toHaveBeenLastCalledWith("/locales/fr/affiliate.json?v=development", { cache: "reload" });
+});
+
 it("still requests French when English was already loaded on an earlier route", async () => {
   const instance = createI18nInstance({ locale: "en", resources: { fixture: { greeting: "Hello" } } });
   const request = vi.fn(async () => Response.json({ greeting: "Bonjour" }));

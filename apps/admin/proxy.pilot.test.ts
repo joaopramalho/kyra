@@ -65,6 +65,16 @@ it("blocks Server Actions and malformed dynamic segments even through allowed pa
     expect(proxy(request(path)).status, path).toBe(404);
 });
 
+it("routes the Home summary to its authenticated handler and blocks mutations and affiliate access", () => {
+  expect(proxy(request("/api/dashboard")).status).toBe(200);
+  expect(proxy(request("/api/dashboard", "POST")).status).toBe(405);
+  expect(proxy(request("/api/dashboard/unknown")).status).toBe(404);
+  vi.stubEnv("NEXT_PUBLIC_AFFILIATE_PROGRAM_ENABLED", "true");
+  expect(proxy(request("/api/dashboard", "GET", { host: "affiliates.leadmycompany.com" })).status).toBe(404);
+  expect(proxy(request("/locales/fr/dashboard.json")).status).toBe(200);
+  expect(proxy(request("/locales/fr/dashboard.json", "GET", { host: "affiliates.leadmycompany.com" })).status).toBe(404);
+});
+
 it("covers assets with the proxy and permits only required static reads", () => {
   for (const path of ["/brand/lmc-logo.svg", "/locales/en/auth.json", "/_next/static/chunks/abc.js", "/favicon.ico"]) {
     expect(unstable_doesMiddlewareMatch({ config, nextConfig: {}, url: path }), path).toBe(true);

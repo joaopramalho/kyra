@@ -5,6 +5,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, ChevronsUpDown, Plus } from "lucide-react";
+import { toast } from "sonner";
 import { SidebarTeamSkeleton } from "@/components/loading-skeletons";
 import { recordPendingWorkspaceSwitch } from "@/lib/workspace-analytics";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -41,6 +42,8 @@ export function WorkspaceSwitcher({ allowCreate = true }: { allowCreate?: boolea
       queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "businesses" });
       await queryClient.invalidateQueries({ queryKey: ["businesses"] });
       router.refresh();
+    } catch {
+      toast.error(t("sidebar.switchBusinessFailed"));
     } finally {
       setSwitching(false);
     }

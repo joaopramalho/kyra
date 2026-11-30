@@ -3,12 +3,12 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { commercialCustomers, commercialOffers, withBusinessTransaction } from "@lobbystack/db";
-import { StripeBillingProvider, stripeCheckoutFailureDetails, type StripeCheckoutFailureStage } from "@lobbystack/providers";
+import { StripeBillingProvider, StripeCheckoutPricingError, stripeCheckoutAmountDue, type StripeCheckoutFailureStage } from "@lobbystack/providers";
 import { getAppDatabase, readJson } from "@/lib/api-helpers";
 import { checkoutDigest, CheckoutUnavailable, claimCheckoutAttempt, continueCheckoutAttempt, getCheckoutOfferState } from "@/lib/commercial-checkout-attempt";
 import { enforceApiRateLimit } from "@/lib/public-api/rate-limit";
 import { requestIpHash } from "@/lib/widget-keys";
-import { stripeCommercialConfig } from "@/lib/stripe-commercial";
+import { checkoutFailureResponse, stripeCommercialConfig } from "@/lib/stripe-commercial";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -39,9 +39,11 @@ export async function GET(request: Request, context: RouteContext) {
     if (status === "expired" || status === "revoked") return NextResponse.json({ status }, { status: 410 });
     const { planName, monthlyAmountCents, setupAmountCents, discountAmountCents, currency } = offer.checkoutAttempt ?? offer;
     return NextResponse.json({ status, planName, monthlyAmountCents, setupAmountCents, discountAmountCents,
-      amountDueTodayCents: Math.max(0, monthlyAmountCents + setupAmountCents - discountAmountCents),
+      amountDueTodayCents: status === "paid" ? monthlyAmountCents + setupAmountCents - discountAmountCents
+        : stripeCheckoutAmountDue({ monthlyAmountCents, setupAmountCents, discountAmountCents, currency }),
       currency, expiresAt: offer.expiresAt, canResume: Boolean(offer.checkoutAttemptKey && !offer.checkoutFailedAt) });
-  } catch {
+  } catch (error) {
+    if (error instanceof StripeCheckoutPricingError) return NextResponse.json({ status: error.code }, { status: 422 });
     return NextResponse.json({ status: "temporary_error" }, { status: 503 });
   }
 }
@@ -97,7 +99,7 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json(checkout);
   } catch (error) {
     if (error instanceof CheckoutUnavailable) return NextResponse.json({ status: error.reason }, { status: 409 });
-    console.error(JSON.stringify({ event: "commercial.checkout.failed", correlationId, offerId, ...stripeCheckoutFailureDetails(error, stage) }));
-    return NextResponse.json({ status: "temporary_error", reference: correlationId }, { status: 502 });
+    if (error instanceof Response && error.status === 400) return NextResponse.json({ status: "invalid_details" }, { status: 400 });
+    return checkoutFailureResponse(error, { event: "commercial.checkout.failed", correlationId, offerId, stage });
   }
 }

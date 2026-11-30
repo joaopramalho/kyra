@@ -23,17 +23,20 @@ type ProvidersProps = {
   initialLocale: SupportedLocale;
   initialLocaleSource: LocaleSource;
   initialResources: I18nNamespaceResources;
+  affiliatePortal?: boolean;
 };
 
-export function Providers({ children, initialLocale, initialLocaleSource, initialResources, pilotMode = false }: ProvidersProps) {
+export function Providers({ children, initialLocale, initialLocaleSource, initialResources, affiliatePortal = false, pilotMode = false }: ProvidersProps) {
   const [queryClient] = useState(() => new QueryClient({ defaultOptions: { queries: { staleTime: 10_000, refetchOnWindowFocus: false } } }));
   const [i18n] = useState(() => createI18nInstance({ locale: initialLocale, resources: initialResources }));
   const pathname = usePathname() ?? "/";
-  const namespaceKey = routeNamespaces(pathname).join(",");
+  // A rewrite can leave usePathname() at "/" while the affiliate root owns the page.
+  const namespaceKey = routeNamespaces(pathname, { affiliatePortal }).join(",");
   const [language, setLanguage] = useState(() => i18n.resolvedLanguage ?? initialLocale);
+  const requestKey = `${language}:${namespaceKey}`;
   const [loadingKey, setLoadingKey] = useState<string | null>(null);
   const [failedKey, setFailedKey] = useState<string | null>(null);
-  const [retryToken, setRetryToken] = useState(0);
+  const [retry, setRetry] = useState<{ key: string } | null>(null);
 
   useEffect(() => {
     const handleLanguageChanged = (nextLanguage: string) => setLanguage(nextLanguage);
@@ -50,34 +53,37 @@ export function Providers({ children, initialLocale, initialLocaleSource, initia
     }
 
     let cancelled = false;
-    const requestKey = `${language}:${namespaceKey}`;
     setLoadingKey(requestKey);
-    void loadRouteNamespaces(i18n, language, namespaces, { revalidate: retryToken > 0 }).then(() => {
+    setFailedKey(null);
+    void loadRouteNamespaces(i18n, language, namespaces, {
+      revalidate: retry?.key === requestKey,
+      ...(affiliatePortal ? { allowLanguageFallback: false } : {}),
+    }).then(() => {
       if (cancelled) return;
       setLoadingKey(null);
       setFailedKey(null);
     }).catch((error: unknown) => {
+      if (cancelled) return;
       // Name the namespace and status so a production failure is diagnosable.
       captureBrowserError(error);
-      if (cancelled) return;
       setLoadingKey(null);
       setFailedKey(requestKey);
     });
     return () => { cancelled = true; };
-  }, [i18n, language, namespaceKey, retryToken]);
+  }, [affiliatePortal, i18n, language, namespaceKey, requestKey, retry]);
 
-  const failed = failedKey !== null;
+  const failed = failedKey === requestKey;
 
   return (
     <QueryClientProvider client={queryClient}>
       <I18nextProvider i18n={i18n}>
         <ThemeProvider>
           <AppearanceProvider>
-            <LocaleProvider persistAccountPreferences={!pilotMode} initialLocale={initialLocale} initialLocaleSource={initialLocaleSource}>
+            <LocaleProvider persistAccountPreferences={!pilotMode && !affiliatePortal} initialLocale={initialLocale} initialLocaleSource={initialLocaleSource}>
               <ProductAnalytics disabled={pilotMode}>
               {/* Mount before children so toasts fired from their mount effects reach a subscribed Toaster. */}
               <Toaster richColors />
-              {loadingKey !== null ? (
+              {loadingKey === requestKey ? (
                 <div aria-busy="true" className="fixed inset-x-0 top-0 z-50 h-1 overflow-hidden bg-primary/15" role="status">
                   <div className="h-full w-1/2 animate-pulse rounded-full bg-primary" />
                   <span className="sr-only">{i18n.t("common:loading.title")}</span>
@@ -86,7 +92,7 @@ export function Providers({ children, initialLocale, initialLocaleSource, initia
               {failed ? (
                 <div className="fixed inset-x-0 top-0 z-50 flex flex-wrap items-center justify-center gap-3 border-b border-border bg-background/95 px-4 py-2 text-sm text-muted-foreground" role="alert">
                   <span>{i18n.t("common:loading.failed")}</span>
-                  <Button onClick={() => setRetryToken(token => token + 1)} size="sm" variant="outline">
+                  <Button onClick={() => setRetry({ key: requestKey })} size="sm" variant="outline">
                     {i18n.t("common:loading.retry")}
                   </Button>
                 </div>

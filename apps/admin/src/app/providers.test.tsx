@@ -91,6 +91,27 @@ it("loads the namespaces a newly visited route needs", async () => {
   expect(screen.getByText("Call detail")).toBeTruthy();
 });
 
+it("requests only affiliate namespaces when the dedicated hostname rewrites the visible root", async () => {
+  state.pathname = "/";
+  state.missing.mockReturnValue(["affiliate"]);
+  const portal = () => (
+    <Providers initialLocale="en" initialLocaleSource="default" initialResources={{ common: {} }} affiliatePortal>
+      <div>Affiliate portal</div>
+    </Providers>
+  );
+  const view = render(portal());
+  await waitFor(() => expect(state.load).toHaveBeenCalledExactlyOnceWith(
+    state.instance, "en", ["common", "affiliate", "nav"], { revalidate: false, allowLanguageFallback: false },
+  ));
+  expect(screen.queryByRole("alert")).toBeNull();
+  state.pathname = "/fr/signup";
+  state.missing.mockReturnValue(["auth"]);
+  view.rerender(portal());
+  await waitFor(() => expect(state.load).toHaveBeenLastCalledWith(
+    state.instance, "en", ["common", "auth"], { revalidate: false, allowLanguageFallback: false },
+  ));
+});
+
 it("revalidates cached translation files when the operator retries", async () => {
   state.missing.mockReturnValue(["affiliate"]);
   state.load.mockRejectedValueOnce(new Error("offline"));
