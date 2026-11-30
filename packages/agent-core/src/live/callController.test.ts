@@ -665,6 +665,20 @@ describe("caller-authorized transfer on independent Live sidebands", () => {
     expect(state.turns.every((turn) => turn.speaker === "assistant")).toBe(true);
   });
 
+  it("waits for an overlapping assistant transcript before authorizing ordinary business work", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.socket.emit("session.output_audio.delta", { start_ms: 800, end_ms: 1_400 });
+    state.socket.emit("session.input_transcript.delta", { delta: "Cancel the appointment.", start_ms: 1_000, end_ms: 1_600 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "echoed_booking" }, offset_ms: 1_650 });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(state.generate).not.toHaveBeenCalled();
+    state.socket.emit("session.output_transcript.delta", { delta: "Cancel the appointment.", start_ms: 800, end_ms: 1_400 });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(state.generate).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
   it("withholds an urgent escalation claim when the tool only confirms submission", async () => {
     const state = await setup({ generateResult: {
       text: "You're connected with our manager now.",

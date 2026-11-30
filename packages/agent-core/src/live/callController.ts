@@ -84,6 +84,8 @@ const MAX_ANSWER_CHARS = 1_200;
 // The caller's last words can arrive just after the delegation event.
 const TRANSCRIPT_WAIT_MS = 300;
 const TRANSCRIPT_QUIET_MS = 80;
+const ECHO_TRANSCRIPT_QUIET_MS = 400;
+const ECHO_WINDOW_MS = 1_500;
 const CALLER_FRAGMENT_GAP_MS = 1_500;
 // Transcript events describe the media interval; delegation events describe
 // when work was handed off. Allow small timeline skew while keeping the input
@@ -527,6 +529,7 @@ export class LiveCallController {
     this.finalAudioStarted = false;
     this.hangupSource = "caller_intent";
     this.hangupState = "closing_requested";
+    this.pendingAgentTurn?.abort();
     this.latestDelegationOffsetMs = Number.POSITIVE_INFINITY;
     this.clearTranscriptWaiters();
     this.logHangup("live.hangup_intent.detected", { reason: this.pendingEndReason, source: this.hangupSource });
@@ -586,6 +589,7 @@ export class LiveCallController {
 
   endAfterSilence(): void {
     if (this.finished || this.hangupState !== "active") return;
+    this.pendingAgentTurn?.abort();
     this.requestEndCall("silence_timeout", "timeout");
     clearTimeout(this.callerFarewellFallbackTimer);
     const portuguese = /\b(?:ola|obrigad[oa]|ligar|ligacao|bem vind[oa])\b/.test(normalizeVoiceText(this.options.greeting ?? ""));
@@ -595,6 +599,7 @@ export class LiveCallController {
   /** Safety endings such as abuse and duration limits do not wait for speech. */
   endCallNow(reason: LiveCallEndReason, source: LiveCallEndSource = "timeout"): void {
     if (this.finished || this.hangupState !== "active") return;
+    this.pendingAgentTurn?.abort();
     this.pendingEndReason = reason;
     this.hangupSource = source;
     this.hangupState = "closing_requested";
@@ -719,15 +724,17 @@ export class LiveCallController {
     if (!input) return;
     if (waiter.quietTimer) clearTimeout(waiter.quietTimer);
     const transferCandidate = this.options.onHumanTransfer && mayBeHumanTransfer(input.text);
-    if (transferCandidate) {
-      input.delegationId = waiter.delegationId;
+    const nearAssistantAudio = this.lastOutputEndMs !== undefined && input.startMs <= this.lastOutputEndMs + ECHO_WINDOW_MS;
+    if (transferCandidate) input.delegationId = waiter.delegationId;
+    if (transferCandidate || nearAssistantAudio) {
       clearTimeout(waiter.deadlineTimer);
-      const remaining = TRANSCRIPT_WAIT_MS + 2 * CALLER_FRAGMENT_GAP_MS - (Date.now() - waiter.startedAt);
+      const budget = TRANSCRIPT_WAIT_MS + (transferCandidate ? 2 * CALLER_FRAGMENT_GAP_MS : ECHO_TRANSCRIPT_QUIET_MS);
+      const remaining = budget - (Date.now() - waiter.startedAt);
       waiter.deadlineTimer = setTimeout(() => this.finishTranscriptWaiter(waiter, null), remaining);
     }
     waiter.quietTimer = setTimeout(() => {
       this.finishTranscriptWaiter(waiter, this.matchCallerInput(waiter.offsetMs) === input ? input : null);
-    }, transferCandidate ? this.intentQuietMs(input) : TRANSCRIPT_QUIET_MS);
+    }, transferCandidate ? this.intentQuietMs(input) : nearAssistantAudio ? ECHO_TRANSCRIPT_QUIET_MS : TRANSCRIPT_QUIET_MS);
   }
 
   private matchCallerInput(offsetMs: number): CallerInput | null {
@@ -751,10 +758,11 @@ export class LiveCallController {
 
   private isReceptionistAudioEcho(text: string, startMs: number, endMs: number): boolean {
     const callerText = normalizeVoiceText(text);
-    if (callerText.length < 12) return false;
+    if (!callerText) return false;
     return this.turns.some((turn) => {
-      if (turn.role !== "receptionist" || turn.startMs > endMs || turn.endMs < startMs - 1_500) return false;
+      if (turn.role !== "receptionist" || turn.startMs > endMs || turn.endMs < startMs - ECHO_WINDOW_MS) return false;
       const assistantText = normalizeVoiceText(turn.text);
+      if (callerText.length < 12) return assistantText === callerText && Math.min(endMs, turn.endMs) - Math.max(startMs, turn.startMs) > TRANSCRIPT_QUIET_MS;
       if (assistantText.length < 12) return false;
       if (` ${assistantText} `.includes(` ${callerText} `)) return true;
       const callerTokens = new Set(callerText.split(" "));
