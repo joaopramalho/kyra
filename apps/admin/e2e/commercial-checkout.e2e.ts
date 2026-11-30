@@ -38,7 +38,9 @@ test("reviews the price, validates contact details and safely retries checkout o
   await page.getByLabel("Name or company").fill("Example Company");
   await page.getByLabel("Email address").fill("buyer@example.invalid");
   await continueButton.click();
-  await expect(page.getByRole("main").getByRole("alert")).toContainText("Please try again.");
+  await expect(page.getByRole("main").getByRole("alert")).toHaveText(
+    "Checkout is temporarily unavailable. Your details are still here. Please try again shortly.",
+  );
   await expect(page.getByLabel("Email address")).toHaveValue("buyer@example.invalid");
   await continueButton.click();
   await expect(page.getByRole("heading", { name: "Payment confirmed" })).toBeVisible();
