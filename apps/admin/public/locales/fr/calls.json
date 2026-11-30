@@ -135,6 +135,8 @@
       "received": "Reçu",
       "connected": "Connecté",
       "transferred": "Transféré",
+      "transferRequested": "Transfert demandé",
+      "transferUnconfirmed": "Résultat du transfert non confirmé",
       "blocked": "Bloqué",
       "completed": "Terminé",
       "failed": "Échoué"

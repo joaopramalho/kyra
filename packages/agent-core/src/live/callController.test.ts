@@ -36,6 +36,7 @@ function createController(options: {
   onHangup?: (reason: string) => void | Promise<void>;
   toolNames?: string[];
   channel?: "voice" | "web_voice";
+  onHumanTransfer?: () => Promise<"submitted" | "unavailable">;
   generateResult?: {
     text: string;
     steps: Array<{ toolCalls: Array<{ toolName: string }>; toolResults?: Array<{ toolName: string; output: unknown }> }>;
@@ -148,6 +149,15 @@ describe("LiveCallController startup and media", () => {
     await startup;
     expect(ready).toBe(true);
     expect(state.socket.sent.filter((event) => (event as { event_id?: string }).event_id === "kyra_initial_greeting")).toHaveLength(1);
+  });
+
+  it("shares startup across duplicate attempts and sends the greeting once", async () => {
+    const state = createController();
+    expect(state.controller.start()).toBe(state.start);
+    await state.start;
+    expect(sockets).toHaveLength(1);
+    expect(state.socket.sent).toEqual([expect.objectContaining({ event_id: "kyra_initial_greeting" })]);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 
   it("fails startup when sideband cannot connect and exposes no provider message", async () => {
@@ -413,22 +423,24 @@ describe("LiveCallController startup and media", () => {
   it("uses the explicit final-question signal and closes after twelve seconds of silence", async () => {
     const state = await setup();
     vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "I can't provide my address.", start_ms: 600, end_ms: 900 });
     state.socket.emit("session.output_transcript.delta", { delta: "Would you like me to have the team follow up with you?", start_ms: 1_000, end_ms: 1_500 });
     state.socket.emit("session.output_audio.delta", { delta: "question audio", start_ms: 1_000, end_ms: 1_500 });
     await vi.advanceTimersByTimeAsync(900 + 12_000);
-    expect(state.socket.sent).toContainEqual(expect.objectContaining({ type: "session.commentary.append", event_id: "final_silence_live_1", content: "I haven't heard back, so I'll let you go. Goodbye." }));
+    expect(state.socket.sent).toContainEqual(expect.objectContaining({ type: "session.commentary.append", event_id: "caller_farewell_live_1", content: "I haven't heard back, so I'll let you go. Goodbye." }));
     expect(state.onHangup).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(2_001);
-    expect(state.onHangup).toHaveBeenCalledWith("caller_finished");
+    expect(state.onHangup).toHaveBeenCalledWith("silence_timeout");
   });
 
   it("cancels the final-question timeout when the caller responds", async () => {
     const state = await setup();
     vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "I can't provide my address.", start_ms: 600, end_ms: 900 });
     state.socket.emit("session.output_transcript.delta", { delta: "Would you like me to have the team follow up with you?", start_ms: 1_000, end_ms: 1_500 });
     state.socket.emit("session.input_transcript.delta", { delta: "Yes, please.", start_ms: 1_600, end_ms: 1_900 });
     await vi.advanceTimersByTimeAsync(20_000);
-    expect(state.socket.sent).not.toContainEqual(expect.objectContaining({ event_id: "final_silence_live_1" }));
+    expect(state.socket.sent).not.toContainEqual(expect.objectContaining({ event_id: "caller_farewell_live_1" }));
     expect(state.onHangup).not.toHaveBeenCalled();
   });
 
@@ -551,5 +563,179 @@ describe("LiveCallController startup and media", () => {
     expect(onTimeout).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(20_000);
     expect(onTimeout).toHaveBeenCalledWith("silence_timeout");
+  });
+});
+
+describe("caller-authorized transfer on independent Live sidebands", () => {
+  it.each([
+    "Can I talk to a human, please?",
+    "No I need to talk to a human.",
+    "I need you to transfer this call to a human.",
+    "Transfer me to someone.",
+    "I want to speak to a real person.",
+    "Can I speak to the manager?",
+    "Put me through to the receptionist.",
+    "I don’t want to speak to AI.",
+    "Let me talk to an employee.",
+    "Could you connect me with a live agent?",
+    "May I talk with an actual person?",
+    "Please transfer me to your team.",
+    "I’d rather speak to a supervisor.",
+    "Can I get an operator on the line?",
+    "Could I please talk to a human being?",
+    "Quero falar com uma pessoa.",
+    "Me transfere para um atendente.",
+    "Não quero falar com IA.",
+    "Posso falar com o gerente?",
+    "Preciso falar com uma pessoa de verdade.",
+    "Poderia me transferir para uma recepcionista?",
+    "Quero conversar com alguém da equipe.",
+    "Por favor, me passa pra um atendente.",
+    "Oi, você pode transferir a chamada para um funcionário?",
+  ])("routes %s to the backend without model delegation", async (delta) => {
+    const onHumanTransfer = vi.fn(async () => "submitted" as const);
+    const state = await setup({ channel: "voice", onHumanTransfer });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { event_id: "caller_request", delta, start_ms: 800, end_ms: 1_200 });
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(onHumanTransfer).toHaveBeenCalledOnce();
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.socket.sent).toHaveLength(1);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it.each([
+    "I don't need to speak to a human.",
+    "Can you tell me your human resources policy?",
+    "Do you offer airport transfers?",
+    'She told me "Can I talk to a human?"',
+    "'Can I talk to a human?'",
+    "Caller: Can I talk to a human?",
+    "Não quero falar com um atendente.",
+    "Posso fazer uma transferência bancária?",
+    "Can I speak to a human? Actually, no, never mind.",
+    "If I could talk to a human, would you be able to help?",
+  ])("does not turn %s into a transfer", async (delta) => {
+    const onHumanTransfer = vi.fn(async () => "submitted" as const);
+    const state = await setup({ channel: "voice", onHumanTransfer });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta, start_ms: 800, end_ms: 1_200 });
+    await vi.advanceTimersByTimeAsync(1_600);
+    expect(onHumanTransfer).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("collects late fragments during overlapping audio and gives one fallback despite concurrent delegation", async () => {
+    const onHumanTransfer = vi.fn(async () => "unavailable" as const);
+    const state = await setup({ channel: "voice", onHumanTransfer });
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const first = { event_id: "first", delta: "Can I", start_ms: 800, end_ms: 1_100 };
+    state.socket.emit("session.input_transcript.delta", first);
+    state.socket.emit("session.delegation.created", { delegation: { id: "simultaneous" }, offset_ms: 1_300 });
+    await vi.advanceTimersByTimeAsync(450);
+    state.socket.emit("session.output_transcript.delta", { delta: "I'm here to help.", start_ms: 810, end_ms: 1_550 });
+    state.socket.emit("session.input_transcript.delta", first);
+    state.socket.emit("session.input_transcript.delta", { event_id: "second", delta: " talk to a human, please?", start_ms: 1_100, end_ms: 1_500 });
+    await vi.advanceTimersByTimeAsync(3_300);
+    expect(onHumanTransfer).toHaveBeenCalledOnce();
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.socket.sent.filter((event) => (event as { event_id?: string }).event_id?.startsWith("transfer_fallback_"))).toEqual([
+      expect.objectContaining({ delegation_id: "simultaneous", content: "I can’t transfer your call right now. Can I take a message?" }),
+    ]);
+    for (const reason of ["duplicate_input", "live.caller_intent.classified", "live.transfer.intent_detected", "live.transfer.fallback", "live.commentary.sent"]) {
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(reason));
+    }
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    log.mockRestore();
+  });
+
+  it("does not accept an echo when the assistant transcript arrives after caller attribution", async () => {
+    const onHumanTransfer = vi.fn(async () => "submitted" as const);
+    const state = await setup({ channel: "voice", onHumanTransfer });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "Can I talk to a human?", start_ms: 900, end_ms: 1_400 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "echoed_transfer" }, offset_ms: 1_450 });
+    await vi.advanceTimersByTimeAsync(200);
+    state.socket.emit("session.output_transcript.delta", { delta: "Can I talk to a human?", start_ms: 600, end_ms: 1_100 });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(onHumanTransfer).not.toHaveBeenCalled();
+    expect(state.generate).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    expect(state.turns.every((turn) => turn.speaker === "assistant")).toBe(true);
+  });
+
+  it("withholds an urgent escalation claim when the tool only confirms submission", async () => {
+    const state = await setup({ generateResult: {
+      text: "You're connected with our manager now.",
+      steps: [{ toolCalls: [{ toolName: "transferCall" }], toolResults: [{ toolName: "transferCall", output: { ok: true, status: "submitted" } }] }],
+    } });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "My HVAC is smoking.", start_ms: 800, end_ms: 1_300 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "urgent" }, offset_ms: 1_500 });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(state.generate).toHaveBeenCalledOnce();
+    expect(state.socket.sent).toHaveLength(1);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+});
+
+describe("bounded silence and output monitoring", () => {
+  it.each([1, 2, 3, 4, 5, 6, 7, 8])("does not let repeated output bursts, background noise or echo extend silence, session %s", async () => {
+    vi.useFakeTimers();
+    const state = createController({ channel: "voice", silenceTimeoutMs: 12_000 });
+    await state.start;
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
+    state.onTimeout.mockImplementation(() => state.controller.endAfterSilence());
+    state.socket.emit("session.output_transcript.delta", { delta: "Thanks for calling Northside Plumbing.", start_ms: 100, end_ms: 600 });
+    state.socket.emit("session.output_audio.delta", { start_ms: 100, end_ms: 600 });
+    // The mock emits these as provider events. The controller cannot block SIP playback.
+    for (let index = 1; index <= 5; index++) {
+      await vi.advanceTimersByTimeAsync(2_000);
+      const start = index * 2_000;
+      state.socket.emit("session.input_transcript.delta", { delta: "[background noise]", start_ms: start - 400, end_ms: start - 100 });
+      state.socket.emit("session.input_transcript.delta", { delta: "...", start_ms: start - 200, end_ms: start - 100 });
+      state.socket.emit("session.output_audio.delta", { start_ms: start, end_ms: start + 300 });
+      state.socket.emit("session.output_transcript.delta", { delta: "Thanks for calling Northside Plumbing.", start_ms: start, end_ms: start + 300 });
+      state.socket.emit("session.input_transcript.delta", { delta: "Thanks for calling Northside Plumbing.", start_ms: start + 350, end_ms: start + 700 });
+      state.socket.emit("session.delegation.created", { delegation: { id: `unauthorized_${index}` }, offset_ms: start + 800 });
+    }
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(state.onTimeout).toHaveBeenCalledExactlyOnceWith("silence_timeout");
+    expect(state.onHangup).toHaveBeenCalledExactlyOnceWith("silence_timeout");
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.socket.sent).toEqual([
+      expect.objectContaining({ event_id: "kyra_initial_greeting" }),
+      expect.objectContaining({ type: "session.instructions.append", event_id: "voice_wait_for_caller" }),
+      expect.objectContaining({ event_id: "caller_farewell_live_1" }),
+    ]);
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('"event":"live.greeting.repeated"'));
+    expect(log).toHaveBeenCalledWith(expect.stringContaining('"event":"live.assistant.unexpected_continuation"'));
+    state.socket.emit("session.closed", { reason: "close_requested" });
+    state.socket.emit("session.output_audio.delta", { start_ms: 20_000, end_ms: 20_300 });
+    state.socket.emit("session.input_transcript.delta", { delta: "Book a visit.", start_ms: 20_000, end_ms: 20_300 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "after_close" }, offset_ms: 20_400 });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(state.closed).toHaveLength(1);
+    expect(state.generate).not.toHaveBeenCalled();
+    expect(state.turns.every((turn) => turn.speaker === "assistant")).toBe(true);
+    log.mockRestore();
+  });
+
+  it("suppresses stale business commentary when the caller interrupts with a newer request", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    const result = { text: "Old business answer.", steps: [] };
+    let resume!: (value: typeof result) => void;
+    state.generate.mockReturnValueOnce(new Promise((resolve) => { resume = resolve; }));
+    state.socket.emit("session.input_transcript.delta", { delta: "Are you open?", start_ms: 700, end_ms: 1_100 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "slow" }, offset_ms: 1_300 });
+    await vi.advanceTimersByTimeAsync(110);
+    expect(state.generate).toHaveBeenCalledOnce();
+    state.socket.emit("session.input_transcript.delta", { delta: "Actually I need to book.", start_ms: 1_700, end_ms: 2_100 });
+    resume(result);
+    await vi.advanceTimersByTimeAsync(110);
+    expect(state.socket.sent).toHaveLength(1);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });

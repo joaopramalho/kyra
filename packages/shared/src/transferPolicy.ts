@@ -8,28 +8,38 @@ export function normalizeTransferMode(value: string | null | undefined): Transfe
 
 /** Authoritative transfer gate, including automated provider-failure fallbacks. */
 export function isTransferPermitted(
-  snapshot: Pick<BusinessContextSnapshot, "transferPolicy" | "timezone" | "hours" | "closures">,
+  snapshot: TransferPolicySnapshot,
   evidence: { callerRequested?: boolean; urgent?: boolean; now?: Date } = {},
 ): boolean {
-  if (!snapshot.transferPolicy.transferNumber) return false;
+  return transferPolicyRejection(snapshot, evidence) === undefined;
+}
+
+type TransferPolicySnapshot = Pick<BusinessContextSnapshot, "transferPolicy" | "timezone" | "hours" | "closures">;
+
+export function transferPolicyRejection(
+  snapshot: TransferPolicySnapshot,
+  evidence: { callerRequested?: boolean; urgent?: boolean; now?: Date } = {},
+): string | undefined {
+  if (!snapshot.transferPolicy.transferNumber) return "missing_destination";
   switch (snapshot.transferPolicy.mode) {
-    case "always": return true;
-    case "on_request": return evidence.callerRequested === true;
-    case "on_urgent": return evidence.urgent === true;
+    case "always": return undefined;
+    case "on_request": return evidence.callerRequested === true ? undefined : "caller_request_required";
+    case "on_urgent": return evidence.urgent === true ? undefined : "urgency_required";
     case "during_business_hours": {
       const now = evidence.now ?? new Date();
-      if (!Number.isFinite(now.getTime())) return false;
-      if (snapshot.closures.some((closure) => now.getTime() >= Date.parse(closure.startsAt) && now.getTime() < Date.parse(closure.endsAt))) return false;
+      if (!Number.isFinite(now.getTime())) return "invalid_business_time";
+      if (snapshot.closures.some((closure) => now.getTime() >= Date.parse(closure.startsAt) && now.getTime() < Date.parse(closure.endsAt))) return "business_closure";
       try {
         const parts = new Intl.DateTimeFormat("en-US", { timeZone: snapshot.timezone, weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(now);
         const get = (type: string) => parts.find((part) => part.type === type)?.value ?? "";
         const day = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(get("weekday"));
         const minute = Number(get("hour")) * 60 + Number(get("minute"));
-        return snapshot.hours.some((hours) => hours.openMinutes < hours.closeMinutes
+        const open = snapshot.hours.some((hours) => hours.openMinutes < hours.closeMinutes
           ? hours.dayOfWeek === day && minute >= hours.openMinutes && minute < hours.closeMinutes
           : hours.openMinutes > hours.closeMinutes && ((hours.dayOfWeek === day && minute >= hours.openMinutes) || ((hours.dayOfWeek + 1) % 7 === day && minute < hours.closeMinutes)));
-      } catch { return false; }
+        return open ? undefined : "outside_business_hours";
+      } catch { return "invalid_business_time"; }
     }
-    default: return false;
+    default: return "policy_disabled";
   }
 }

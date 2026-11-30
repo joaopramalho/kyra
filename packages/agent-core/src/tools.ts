@@ -11,7 +11,7 @@ import {
   verifyCallerForChange,
   type DomainContext,
 } from "@lobbystack/domain";
-import { isTransferPermitted, normalizeAppointmentChangePolicy, normalizeBookingMode, type BusinessContextSnapshot, type ServiceAddress } from "@lobbystack/shared";
+import { normalizeAppointmentChangePolicy, normalizeBookingMode, type BusinessContextSnapshot, type ServiceAddress } from "@lobbystack/shared";
 import { tool, type ToolSet } from "ai";
 import { DateTime } from "luxon";
 import { z } from "zod";
@@ -19,10 +19,12 @@ import { z } from "zod";
 /** Where the conversation happens. Phone calls know the caller's number. */
 export type AgentChannel = "voice" | "web_voice" | "web_chat" | "sms" | "email";
 
+export type CallTransferOutcome = "submitted" | "unavailable" | "already_requested" | "outcome_unknown";
+
 /** Live-call controls the agent can use. Only phone calls provide them. */
 export type CallControl = {
-  /** Phone calls only. Resolves false when the transfer can't start, for example the plan is out of transfer attempts. */
-  transfer?(destination: string): Promise<boolean>;
+  /** The worker resolves the tenant destination and checks policy and billing. */
+  transfer?(evidence: { callerRequested?: true; urgent?: true }): Promise<CallTransferOutcome>;
   hangup(reason: "caller_finished" | "spam" | "abuse"): Promise<void>;
 };
 
@@ -456,17 +458,15 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
   const transfer = context.intakeOnly ? undefined : callControl?.transfer?.bind(callControl);
   if (transfer) {
     tools.transferCall = tool({
-      description: "Transfer the call to a person at the business when the transfer rules allow it and the caller asks for a person or has an urgent problem.",
+      description: "Request a transfer when the caller's own words describe an urgent situation. Direct requests for a person are handled independently by the phone controller.",
       inputSchema: z.object({
-        callerRequested: z.boolean().describe("True only if the caller explicitly asked for a person."),
-        urgent: z.boolean().describe("True only if the caller described an urgent situation."),
-        reason: z.string().optional(),
+        urgent: z.literal(true).describe("The caller's own words establish an urgent situation."),
       }),
-      execute: async (input) => {
-        const destination = snapshot.transferPolicy.transferNumber;
-        if (!destination || !isTransferPermitted(snapshot, input)) return { ok: false, reason: "Transfers aren't allowed right now. Offer to take a message." };
-        const started = await transfer(destination);
-        return started ? { ok: true, transferring: true } : { ok: false, reason: "The transfer couldn't be started. Offer to take a message." };
+      execute: async () => {
+        const outcome = await transfer({ urgent: true });
+        if (outcome === "submitted") return { ok: true, status: "submitted", guidance: "The transfer was requested. Destination connection is unconfirmed." };
+        if (outcome !== "unavailable") return { ok: false, status: outcome, guidance: "A prior transfer request may be in progress. Do not retry or claim it connected." };
+        return { ok: false, status: "unavailable", guidance: "Say a transfer is unavailable and offer to take a message." };
       },
     });
   }

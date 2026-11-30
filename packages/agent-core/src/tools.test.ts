@@ -16,7 +16,7 @@ function toolNames(overrides: Partial<AgentToolContext> & { bookingMode?: Bookin
   })).sort();
 }
 
-const callControl = { transfer: vi.fn(async () => true), hangup: vi.fn(async () => undefined) };
+const callControl = { transfer: vi.fn(async () => "submitted" as const), hangup: vi.fn(async () => undefined) };
 
 const offeredStartsAt = "2030-01-01T15:00:00.000Z";
 beforeEach(() => {
@@ -191,7 +191,7 @@ describe("createReceptionistTools", () => {
     log.mockRestore();
   });
 
-  it("refuses a transfer the rules don't allow", async () => {
+  it("sends urgency evidence to the worker without choosing a destination or claiming connection", async () => {
     const tools = createReceptionistTools({
       domain: { db: {} as never },
       channel: "voice",
@@ -199,9 +199,7 @@ describe("createReceptionistTools", () => {
       snapshot: { ...demoSnapshot, transferPolicy: { mode: "on_request", transferNumber: "+14165550199" } },
     });
     const execute = tools.transferCall!.execute! as (input: object, options: object) => Promise<unknown>;
-    await expect(execute({ callerRequested: false, urgent: false }, { toolCallId: "1", messages: [] })).resolves.toMatchObject({ ok: false });
-    expect(callControl.transfer).not.toHaveBeenCalled();
-    await expect(execute({ callerRequested: true, urgent: false }, { toolCallId: "2", messages: [] })).resolves.toMatchObject({ ok: true });
-    expect(callControl.transfer).toHaveBeenCalledWith("+14165550199");
+    await expect(execute({ urgent: true }, { toolCallId: "1", messages: [] })).resolves.toMatchObject({ ok: true, status: "submitted" });
+    expect(callControl.transfer).toHaveBeenCalledWith({ urgent: true });
   });
 });

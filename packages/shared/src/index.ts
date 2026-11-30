@@ -473,7 +473,7 @@ export * from "./billing";
 export * from "./product-capabilities";
 export { normalizeAuthEmail } from "./auth";
 
-export { isTransferPermitted, normalizeTransferMode } from "./transferPolicy";
+export { isTransferPermitted, normalizeTransferMode, transferPolicyRejection } from "./transferPolicy";
 
 export { OPERATOR_SMS_DISCLOSURE_TEXT, OPERATOR_SMS_DISCLOSURE_VERSION } from "./operatorSmsConsent";
 

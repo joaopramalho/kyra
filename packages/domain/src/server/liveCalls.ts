@@ -2,11 +2,11 @@ import { and, eq, isNull } from "drizzle-orm";
 
 import { calls, contacts, enqueueOutbox, withBusinessTransaction } from "@lobbystack/db";
 
-import { reserveOutboundCallAttempt } from "./billing";
-import { requireTenantCapability } from "./tenant-capabilities";
+import { applyNonAiUsageInTransaction, reserveOutboundCallAttempt } from "./billing";
 import type { DomainContext } from "./context";
 import { recordProspectDemoCallOutcome } from "./demos";
 import { recordUnitEconomicsEvent } from "./unitEconomics";
+import { enqueueUsageSyncInTransaction } from "./usage";
 import { completeCall, setTransferState, startCall, upsertTranscript } from "./voice";
 
 // Phone calls answered by GPT-Live over OpenAI SIP. OpenAI hosts the audio; we
@@ -27,6 +27,7 @@ export type LiveCallEnd =
   | "silence_timeout"
   | "duration_limit"
   | "transferred"
+  | "transfer_outcome_unknown"
   | "connection_lost"
   | "session_expired"
   | "content_blocked"
@@ -41,6 +42,7 @@ const DISPOSITIONS: Record<LiveCallEnd, string> = {
   silence_timeout: "silence_timeout",
   duration_limit: "duration_limit",
   transferred: "transferred",
+  transfer_outcome_unknown: "transfer_outcome_unknown",
   connection_lost: "connection_lost",
   session_expired: "session_expired",
   content_blocked: "content_blocked",
@@ -109,20 +111,46 @@ export async function saveLiveCallTurn(context: DomainContext, input: { business
   await upsertTranscript(context, { businessId: input.businessId, callId: input.callId, sequence: input.sequence, speaker: input.speaker, text, final: true });
 }
 
-/**
- * Reserves a transfer attempt before the call is referred. Returns false when
- * the plan has no attempts left, so the agent can take a message instead.
- */
-export async function prepareLiveCallTransfer(context: DomainContext, input: { businessId: string; callId: string }): Promise<boolean> {
-  await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => await requireTenantCapability(tx, input.businessId, "outbound_voice"));
-  await setTransferState(context, { businessId: input.businessId, callId: input.callId, transferState: "requested" });
-  const reservation = await reserveOutboundCallAttempt(context, { businessId: input.businessId, sourceKey: `outbound_call:${input.callId}` });
-  await setTransferState(context, { businessId: input.businessId, callId: input.callId, transferState: reservation.allowed ? "preparing" : "released" });
-  return reservation.allowed;
+export type LiveTransferPreparation = "preparing" | "already_requested" | "capability_unavailable" | "usage_limit_reached";
+
+/** Claim the tenant-owned, open SIP session before reserving a provider attempt. */
+export async function prepareLiveCallTransfer(context: DomainContext, input: { businessId: string; callId: string; sessionId: string }): Promise<LiveTransferPreparation> {
+  const claimed = await setTransferState(context, {
+    ...input, transferState: "requested", expectedStates: [null, "none", "idle"],
+    activeSession: { id: input.sessionId, provider: LIVE_CALL_PROVIDER },
+  });
+  if (!claimed) return "already_requested";
+
+  let transferState: Exclude<LiveTransferPreparation, "already_requested">;
+  try {
+    // Reservation enforces outbound_voice and the plan limit in its transaction.
+    const reservation = await reserveOutboundCallAttempt(context, { businessId: input.businessId, sourceKey: `outbound_call:${input.callId}` });
+    transferState = reservation.allowed ? "preparing" : "usage_limit_reached";
+  } catch (error) {
+    if (typeof error !== "object" || !error || !("code" in error) || error.code !== "tenant_capability_disabled") {
+      await setTransferState(context, { ...input, transferState: "failed", expectedStates: ["requested"] });
+      throw error;
+    }
+    transferState = "capability_unavailable";
+  }
+  const prepared = await setTransferState(context, { ...input, transferState, expectedStates: ["requested"] });
+  return prepared ? transferState : "already_requested";
 }
 
-export async function recordLiveCallTransferResult(context: DomainContext, input: { businessId: string; callId: string; ok: boolean }) {
-  await setTransferState(context, { businessId: input.businessId, callId: input.callId, transferState: input.ok ? "completed" : "failed" });
+export type LiveTransferResult = "submitted" | "failed" | "timed_out" | "outcome_unknown" | "caller_disconnected";
+
+export async function recordLiveCallTransferResult(context: DomainContext, input: { businessId: string; callId: string; result: LiveTransferResult }) {
+  const recorded = await setTransferState(context, {
+    ...input, transferState: input.result,
+    expectedStates: input.result === "outcome_unknown" ? ["preparing", "submitted"] : ["preparing"],
+  });
+  if (recorded && input.result === "caller_disconnected") {
+    // The worker can establish that it never dispatched a REFER in this case.
+    await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+      const usageEventId = await applyNonAiUsageInTransaction(tx, { operation: "correct", businessId: input.businessId, sourceKey: `outbound_call:${input.callId}`, usageKind: "outbound_call_attempts", quantity: 0 });
+      await enqueueUsageSyncInTransaction(tx, { businessId: input.businessId, usageEventId });
+    });
+  }
 }
 
 /** Blocks the caller after an abusive call so the next call is hung up. */

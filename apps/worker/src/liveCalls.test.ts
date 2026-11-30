@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   createAgent: vi.fn(() => ({})),
   recordProductEvent: vi.fn(async (..._args: unknown[]) => "event_1"),
   providerHangup: vi.fn(async (..._args: unknown[]) => undefined),
+  refer: vi.fn(async (..._args: unknown[]) => undefined),
+  prepareTransfer: vi.fn(async () => "preparing"),
+  recordTransfer: vi.fn(async (..._args: unknown[]) => undefined),
   finishLiveCall: vi.fn(async (..._args: unknown[]) => false),
   controllerStart: vi.fn(async () => undefined),
   controllerCancel: vi.fn(),
@@ -36,11 +39,13 @@ vi.mock("@lobbystack/domain", () => ({
   getCachedBusinessSnapshot: mocks.snapshot,
   loadLiveCallForPricing: mocks.loadCaller,
   finishLiveCall: mocks.finishLiveCall,
+  prepareLiveCallTransfer: mocks.prepareTransfer,
+  recordLiveCallTransferResult: mocks.recordTransfer,
   LIVE_CALL_PROVIDER: "openai_live",
   recordProductEvent: mocks.recordProductEvent,
 }));
 vi.mock("@lobbystack/jobs", () => ({ renewVoicePresenceGateway: vi.fn(async () => undefined), updateVoicePresence: vi.fn(async () => undefined) }));
-vi.mock("openai", () => ({ default: class { live = { sessions: { hangup: mocks.providerHangup } }; } }));
+vi.mock("openai", () => ({ default: class { live = { sessions: { hangup: mocks.providerHangup, refer: mocks.refer } }; } }));
 
 import { actualLiveCallEnd, createLiveCallHandler, parseAttachRequest, providerSeconds } from "./liveCalls";
 
@@ -74,6 +79,22 @@ beforeEach(() => {
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("createLiveCallHandler", () => {
+  it("wires caller intent to the SIP policy and settles closure without claiming transfer success", async () => {
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
+    vi.stubEnv("OPENAI_API_KEY", "sk-test");
+    mocks.snapshot.mockResolvedValue({ businessId: "biz_1", greeting: "Hi", transferPolicy: { mode: "on_request", transferNumber: "+14155550123" } });
+    const handler = createLiveCallHandler({ domain: { db: {} as never } });
+    const call = { sessionId: "live_handoff", businessId: "biz_1", callId: "call_handoff", channel: "voice" };
+    await handler.handle(attachRequest(call), response());
+    const options = mocks.controllerOptions.at(-1)!;
+    await expect(options.onHumanTransfer!()).resolves.toBe("submitted");
+    expect(mocks.refer).toHaveBeenCalledWith("live_handoff", { target_uri: "tel:+14155550123" }, { timeout: 8_000, maxRetries: 0 });
+    options.onClose!({ sessionId: call.sessionId, durationMs: 30_000, billedSeconds: 30, sessionConfirmedClosed: true, providerCallDisconnected: true, closeReason: "remote_hangup", delegations: [] } as never);
+    await vi.waitFor(() => expect(mocks.finishLiveCall).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ end: "transfer_outcome_unknown", seconds: 30 })));
+    expect(mocks.recordTransfer).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ result: "outcome_unknown" }));
+  });
+
   it("uses the documented Live SIP hangup endpoint and logs the correlated accepted result", async () => {
     vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
     vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
