@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BusinessContextSnapshot } from "@lobbystack/shared";
+import { APIConnectionTimeoutError } from "openai";
 
 const domain = vi.hoisted(() => ({
   prepareLiveCallTransfer: vi.fn(),
@@ -96,7 +97,7 @@ describe("worker SIP handoff", () => {
   });
 
   it.each([
-    [Object.assign(new Error("SDK timeout"), { name: "APIConnectionTimeoutError" }), "timed_out"],
+    [new APIConnectionTimeoutError(), "timed_out"],
     [{ status: 408 }, "timed_out"],
     [{ status: 503 }, "outcome_unknown"],
   ])("records ambiguous REFER failure as %j / %s without retry or message fallback", async (error, result) => {

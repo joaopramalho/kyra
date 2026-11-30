@@ -1,6 +1,7 @@
 import type { CallControl } from "@lobbystack/agent-core";
 import { prepareLiveCallTransfer, recordLiveCallTransferResult, type DomainContext, type LiveTransferResult } from "@lobbystack/domain";
 import { transferPolicyRejection, type BusinessContextSnapshot } from "@lobbystack/shared";
+import { APIConnectionTimeoutError } from "openai";
 import type OpenAI from "openai";
 
 const REFER_TIMEOUT_MS = 8_000;
@@ -58,7 +59,7 @@ export function createLiveTransfer(input: {
       await input.client.live.sessions.refer(call.sessionId, { target_uri: `tel:${destination}` }, { timeout: REFER_TIMEOUT_MS, maxRetries: 0 });
     } catch (error) {
       const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : undefined;
-      const timedOut = error instanceof Error && error.name === "APIConnectionTimeoutError";
+      const timedOut = error instanceof APIConnectionTimeoutError;
       const rejected = status !== undefined && status >= 400 && status < 500 && status !== 408;
       const state = rejected ? "failed" : timedOut || status === 408 ? "timed_out" : "outcome_unknown";
       log("live.transfer.provider_response", { state, httpStatus: status });
