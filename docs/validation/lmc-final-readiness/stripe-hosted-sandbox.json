@@ -1,0 +1,45 @@
+{
+  "date": "2026-11-30",
+  "environment": "Authorized Lead my Company Stripe sandbox",
+  "checkout": {
+    "livemode": false,
+    "currency": "usd",
+    "amountSubtotal": 100000,
+    "amountDiscount": 10000,
+    "amountTotal": 90000,
+    "status": "open",
+    "paymentStatus": "unpaid",
+    "subscriptionCreated": false,
+    "oneTimeDiscount": true,
+    "allowPromotionCodesSent": false,
+    "lineItems": [
+      {
+        "amountSubtotal": 30000,
+        "amountTotal": 27000,
+        "amountDiscount": 3000,
+        "currency": "usd",
+        "unitAmount": 30000,
+        "itemType": "recurring",
+        "interval": "month"
+      },
+      {
+        "amountSubtotal": 70000,
+        "amountTotal": 63000,
+        "amountDiscount": 7000,
+        "currency": "usd",
+        "unitAmount": 70000,
+        "itemType": "one_time",
+        "interval": null
+      }
+    ]
+  },
+  "browser": {
+    "hostname": "checkout.stripe.com",
+    "httpStatus": 200,
+    "sandboxVisible": true,
+    "amountDueToday": 90000,
+    "discountVisible": 10000,
+    "monthlyAmount": 30000,
+    "paymentSubmitted": false
+  }
+}
