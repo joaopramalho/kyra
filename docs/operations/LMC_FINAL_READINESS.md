@@ -14,11 +14,13 @@ Official Stripe references for [coupon creation](https://docs.stripe.com/api/cou
 
 ## Chromium verification
 
-The standalone production build used an isolated PostgreSQL database, restricted runtime roles, an isolated Redis instance, and a local affiliate hostname passed through the real Proxy. Browser fixtures used synthetic accounts. The checkout sent the real Stripe SDK request to a loopback fixture that checked coupon fields and both amounts. The app verified a signed fixture webhook and rendered the confirmation.
+The standalone production build used an isolated PostgreSQL database, restricted runtime roles, an isolated Redis instance, and a local affiliate hostname passed through the real Proxy. Browser fixtures used synthetic accounts. The checkout sent the real Stripe SDK request to a loopback fixture that checked coupon fields, the absence of `allow_promotion_codes`, and both amounts. The app verified a signed fixture webhook and rendered the confirmation.
 
 - Home loaded with Email disabled. Calls, appointments and integrations were accessible, and changes to the Email capability and active tenant took effect within the session. The direct Leads request remained denied with HTTP 403. [Home screenshot](../validation/lmc-final-readiness/customer-home-email-disabled.png)
 - The quote showed USD 900 today before tax and USD 300 per month. The signed invoice integration also verified the renewal and USD 67.50 and USD 75.00 commissions, respectively, when the fixture allocates USD 30 of the first discount to the recurring line. [Discounted offer](../validation/lmc-final-readiness/discounted-offer.png) · [Verified fixture payment](../validation/lmc-final-readiness/discounted-offer-verified-payment.png)
 - The affiliate login and signup rendered on the dedicated hostname. The authenticated portal worked across its five tabs and both locales, recovered from a simulated HTTP 503 on the required French bundle, and preserved the hostname’s HTTP 404 boundary for CRM pages, API and locale files. The optional auth bundle was unused on the authenticated dashboard. At 390px, the tabs wrapped without horizontal page overflow. [Desktop](../validation/lmc-final-readiness/affiliate-metrics-desktop.png) · [Mobile](../validation/lmc-final-readiness/affiliate-metrics-mobile.png) · [French recovery](../validation/lmc-final-readiness/affiliate-french-recovered.png) · [Sanitized network evidence](../validation/lmc-final-readiness/browser-evidence.json)
+
+The three French CRM startup and recovery tests passed against the same standalone build with a disposable French operator. Their request interceptions match the URL pathname so they cover translation requests that include the asset version query string.
 
 ## Hosted Stripe sandbox verification
 

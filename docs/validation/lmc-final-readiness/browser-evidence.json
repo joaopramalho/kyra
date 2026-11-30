@@ -245,7 +245,8 @@
       "initialCents": 90000,
       "renewalCents": 30000,
       "currency": "usd",
-      "attemptKeyPresent": true
+      "attemptKeyPresent": true,
+      "allowPromotionCodesSent": false
     }
   ]
 }
