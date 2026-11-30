@@ -17,7 +17,7 @@ import {
   type HTMLAttributes,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
 import { BookTextIcon } from "@/components/ui/book-text";
 import { BlocksIcon } from "@/components/ui/blocks";
 import { ChartColumnIncreasingIcon } from "@/components/ui/chart-column-increasing";
@@ -55,6 +55,7 @@ import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { resolveLocale } from "@/lib/locale";
 import { localizePublicPath } from "@/lib/locale-path";
+import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
 
 type Business = {
   businessId: string;
@@ -65,6 +66,8 @@ type Business = {
 type DashboardShellProps = {
   pilotMode?: boolean;
   pilotCapabilities?: readonly PilotDashboardCapability[];
+  pilotBusinessId?: string | undefined;
+  pilotEmailEnabled?: boolean;
   children: React.ReactNode;
   user: {
     email: string;
@@ -107,7 +110,7 @@ function getSidebarDefaultOpen(): boolean {
   return value?.split("=")[1] !== "false";
 }
 
-export function DashboardShell({ children, user, pilotMode = false, pilotCapabilities = [] }: DashboardShellProps) {
+export function DashboardShell({ children, user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled = false }: DashboardShellProps) {
   const { t } = useTranslation("common");
   const pathname = usePathname();
   const contentScrollRef = useRef<HTMLElement>(null);
@@ -128,7 +131,8 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         defaultOpen={getSidebarDefaultOpen()}
         style={{ "--sidebar-width": "16rem" } as React.CSSProperties}
       >
-        <ReplacementSidebar user={user} pilotMode={pilotMode} pilotCapabilities={pilotCapabilities} />
+        <ReplacementSidebar user={user} pilotMode={pilotMode} pilotCapabilities={pilotCapabilities}
+          pilotBusinessId={pilotBusinessId} pilotEmailEnabled={pilotEmailEnabled} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
@@ -137,7 +141,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
           <div className="hidden h-16 shrink-0 border-b md:block" />
           {!pilotMode && <DashboardUtilityBar />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
-            {children}
+            <PilotDashboardBusinessContext.Provider value={pilotBusinessId}>{children}</PilotDashboardBusinessContext.Provider>
           </Main>
         </SidebarInset>
       </SidebarProvider>
@@ -160,14 +164,20 @@ function BillingBanner() {
   return <BillingPastDueBanner businessId={business.businessId} plan={billing.data.account.plan} subscriptionState={billing.data.account.subscriptionState} permissions={billing.data.permissions} />;
 }
 
-function ReplacementSidebar({ user, pilotMode = false, pilotCapabilities = [] }: Pick<DashboardShellProps, "user" | "pilotMode" | "pilotCapabilities">) {
+function ReplacementSidebar({ user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled }: Omit<DashboardShellProps, "children">) {
   const pathname = usePathname();
   const { t } = useTranslation(["nav", "settings", "agent", "common"]);
   const pilotHas = (capability: PilotDashboardCapability) => pilotCapabilities.includes(capability);
+  const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean } }>({
+    queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
+  });
+  const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
+  const showVoice = data?.capabilities?.voice ?? pilotHas("voice");
   const general: NavigationItem[] = pilotMode ? [
-    ...(isLmcEmailLeadsEnabled() && pilotHas("leads") ? [{ label: t("nav:items.leads"), href: "/leads", icon: UsersIcon }] : []),
-    ...(pilotHas("voice") ? [{ label: t("nav:items.calls"), href: "/calls", icon: PhoneAnimatedIcon }] : []),
-    ...(pilotHas("voice") ? [{ label: t("nav:items.appointments"), href: "/appointments", icon: AppointmentsIcon }] : []),
+    { label: t("nav:items.home"), href: "/", icon: HomeIcon },
+    ...(showEmail && pilotHas("leads") ? [{ label: t("nav:items.leads"), href: "/leads", icon: UsersIcon }] : []),
+    ...(showVoice ? [{ label: t("nav:items.calls"), href: "/calls", icon: PhoneAnimatedIcon }] : []),
+    ...(showVoice ? [{ label: t("nav:items.appointments"), href: "/appointments", icon: AppointmentsIcon }] : []),
     ...(pilotHas("contacts") ? [{ label: t("nav:items.contacts"), href: "/contacts", icon: UsersIcon }] : []),
   ] : [
     { label: t("nav:items.home"), href: "/", icon: HomeIcon },
@@ -178,8 +188,8 @@ function ReplacementSidebar({ user, pilotMode = false, pilotCapabilities = [] }:
     { label: t("nav:items.contacts"), href: "/contacts", icon: UsersIcon },
   ];
   const receptionist: NavigationItem[] = pilotMode ? [
-    ...(pilotHas("voice") ? [{ label: t("agent:sections.basicSettings.title"), href: "/agent", icon: ClipboardCheckIcon }] : []),
-    ...(pilotHas("voice") ? [{ label: t("agent:sections.rules.title"), href: "/agent/rules", icon: WorkflowIcon }] : []),
+    ...(showVoice ? [{ label: t("agent:sections.basicSettings.title"), href: "/agent", icon: ClipboardCheckIcon }] : []),
+    ...(showVoice ? [{ label: t("agent:sections.rules.title"), href: "/agent/rules", icon: WorkflowIcon }] : []),
     ...(pilotHas("knowledge") ? [{ label: t("agent:sections.knowledge.title"), href: "/agent/knowledge", icon: BookTextIcon }] : []),
     ...(pilotHas("services") ? [{ label: t("agent:sections.services.title"), href: "/agent/services", icon: BlocksIcon }] : []),
   ] : [
@@ -191,7 +201,7 @@ function ReplacementSidebar({ user, pilotMode = false, pilotCapabilities = [] }:
   const other: NavigationItem[] = pilotMode ? [
     ...(pilotHas("business_profile") ? [{ label: t("settings:sections.businessProfile"), href: "/settings/business", icon: SettingsIcon }] : []),
     ...(pilotHas("integrations") ? [{ label: t("settings:sections.integrations"), href: "/integrations", icon: BlocksIcon }] : []),
-    ...(isLmcEmailLeadsEnabled() && pilotHas("email_settings") ? [{ label: t("nav:items.emailSettings"), href: "/settings/email", icon: SettingsIcon }] : []),
+    ...(showEmail && pilotHas("email_settings") ? [{ label: t("nav:items.emailSettings"), href: "/settings/email", icon: SettingsIcon }] : []),
   ] : [
     { label: t("nav:items.analytics"), href: "/analytics", icon: ChartColumnIncreasingIcon },
     { label: t("settings:sections.integrations"), href: "/integrations", icon: BlocksIcon },

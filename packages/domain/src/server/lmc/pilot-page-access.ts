@@ -3,10 +3,12 @@ import { lmcBusinessSettingsSchema, lmcTenantIdentitySchema } from "@lobbystack/
 import { businesses, lmcSettings, users, withBusinessTransaction, type Database } from "@lobbystack/db";
 import type { PilotDashboardCapability } from "@lobbystack/shared";
 import { AuthorizationError, requireBusinessMembership } from "../../authz";
+import { isTenantCapabilityEnabled } from "../tenant-capabilities";
 
 export type LmcPilotPageAccess = {
   tenantId: string;
   capabilities: PilotDashboardCapability[];
+  emailEnabled: boolean;
 };
 
 export function resolveLmcPilotDashboardCapabilities(input: {
@@ -43,7 +45,8 @@ export async function resolveLmcPilotPageAccess(context:{database:Database;authD
     if(!settings||!business||!lmcBusinessSettingsSchema.safeParse(settings.config).success)return null;
     // A paused tenant still needs settings access; API roles and scheduling
     // freshness/verification rules continue to govern every actual operation.
-    return {tenantId,capabilities:resolveLmcPilotDashboardCapabilities({businessStatus:business.status,voiceEnabled:business.voiceEnabled})};
+    const emailEnabled = await isTenantCapabilityEnabled(tx, tenantId, "email_automation");
+    return {tenantId, emailEnabled, capabilities:resolveLmcPilotDashboardCapabilities({businessStatus:business.status,voiceEnabled:business.voiceEnabled})};
   });
 }
 

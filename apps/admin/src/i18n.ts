@@ -92,7 +92,7 @@ export async function loadRouteNamespaces(
   instance: I18nextInstance,
   locale: string,
   namespaces: readonly string[],
-  options: { revalidate?: boolean } = {},
+  options: { revalidate?: boolean; allowLanguageFallback?: boolean } = {},
 ): Promise<void> {
   const missing = missingNamespaces(instance, locale, namespaces);
   if (missing.length === 0) {
@@ -132,7 +132,7 @@ export async function loadRouteNamespaces(
     try {
       return { namespace, language: locale, bundle: await fetchBundle(locale) };
     } catch (error) {
-      if (locale === DEFAULT_LOCALE) throw error;
+      if (locale === DEFAULT_LOCALE || options.allowLanguageFallback === false) throw error;
       // The manual route loader has no i18next HTTP backend to fetch fallback
       // languages for it. Load English explicitly without changing the locale.
       const bundle = instance.hasResourceBundle(DEFAULT_LOCALE, namespace)

@@ -1,17 +1,20 @@
-import { and, count, desc, eq, gte } from "drizzle-orm";
+import { and, count, desc, eq, gte, ne } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import {
   dashboardAggregatesQuery,
   type DashboardAggregates,
   appointments,
+  businesses,
   calls,
   contacts,
   conversations,
   services,
   staff,
+  tenantCapabilityOverrides,
 } from "@lobbystack/db";
-import { isTenantCapabilityEnabled, listOpenVoiceFollowUps } from "@lobbystack/domain";
+import { listOpenVoiceFollowUps } from "@lobbystack/domain";
+import { isLmcEmailLeadsEnabled, isPilotMode } from "@lobbystack/shared";
 import { asApiResponse, withOperatorTransaction } from "@/lib/api-helpers";
 
 export const dynamic = "force-dynamic";
@@ -45,14 +48,26 @@ export async function GET(request: Request) {
       const previousStart = new Date(now.getTime() - 60 * DAY_MS);
       const chartStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
 
-      const emailEnabled = await isTenantCapabilityEnabled(tx, businessId, "email_automation");
-      const aggregateResult = await tx.execute(dashboardAggregatesQuery({ businessId, currentStart, previousStart, chartStart, includeMessages: emailEnabled }));
+      const pilotMode = isPilotMode(process.env);
+      const [channelSettings] = await tx.select({ voice: businesses.lmcVoiceEnabled, overrides: tenantCapabilityOverrides.capabilities })
+        .from(businesses).leftJoin(tenantCapabilityOverrides, eq(tenantCapabilityOverrides.businessId, businesses.id))
+        .where(eq(businesses.id, businessId)).limit(1);
+      const voice = !pilotMode || channelSettings?.voice === true;
+      const email = (!pilotMode || isLmcEmailLeadsEnabled()) && channelSettings?.overrides?.email_automation !== false;
+      const sms = channelSettings?.overrides?.sms !== false;
+      const aggregateResult = await tx.execute(dashboardAggregatesQuery({
+        businessId, currentStart, previousStart, chartStart, includeCalls: voice, includeMessages: !pilotMode && email,
+      }));
       const [aggregates] = aggregateResult.rows as unknown as [DashboardAggregates];
-      const recentCalls = await tx.select({ id: calls.id, startedAt: calls.startedAt, status: calls.status, providerDurationSeconds: calls.providerDurationSeconds, endedAt: calls.endedAt, contactName: contacts.name, contactPhone: contacts.phone }).from(calls).leftJoin(contacts, eq(calls.contactId, contacts.id)).where(eq(calls.businessId, businessId)).orderBy(desc(calls.startedAt)).limit(5);
+      const recentCalls = voice ? await tx.select({ id: calls.id, startedAt: calls.startedAt, status: calls.status, providerDurationSeconds: calls.providerDurationSeconds, endedAt: calls.endedAt, contactName: contacts.name, contactPhone: contacts.phone }).from(calls).leftJoin(contacts, eq(calls.contactId, contacts.id)).where(eq(calls.businessId, businessId)).orderBy(desc(calls.startedAt)).limit(5) : [];
       const upcoming = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, timezone: appointments.timezone, status: appointments.status, sourceChannel: appointments.sourceChannel, contactName: contacts.name, serviceName: services.name, staffName: staff.name }).from(appointments).leftJoin(contacts, eq(appointments.contactId, contacts.id)).leftJoin(services, eq(appointments.serviceId, services.id)).leftJoin(staff, eq(appointments.staffId, staff.id)).where(and(eq(appointments.businessId, businessId), gte(appointments.startsAt, now))).orderBy(appointments.startsAt).limit(5);
-      const liveCallCount = await tx.select({ count: count() }).from(calls).where(and(eq(calls.businessId, businessId), eq(calls.status, "started")));
-      const handoffConversations = await tx.select({ id: conversations.id, contactName: contacts.name, summary: conversations.summary, currentIntent: conversations.currentIntent, updatedAt: conversations.updatedAt }).from(conversations).leftJoin(contacts, eq(conversations.contactId, contacts.id)).where(and(eq(conversations.businessId, businessId), eq(conversations.automationState, "human_handoff"))).orderBy(desc(conversations.updatedAt)).limit(6);
-      const voiceFollowUps = await listOpenVoiceFollowUps(tx, businessId);
+      const liveCallCount = voice ? await tx.select({ count: count() }).from(calls).where(and(eq(calls.businessId, businessId), eq(calls.status, "started"))) : [];
+      const handoffConversations = await tx.select({ id: conversations.id, contactName: contacts.name, summary: conversations.summary, currentIntent: conversations.currentIntent, updatedAt: conversations.updatedAt })
+        .from(conversations).leftJoin(contacts, eq(conversations.contactId, contacts.id))
+        .where(and(eq(conversations.businessId, businessId), eq(conversations.automationState, "human_handoff"),
+          email ? undefined : ne(conversations.channel, "email"), sms ? undefined : ne(conversations.channel, "sms")))
+        .orderBy(desc(conversations.updatedAt)).limit(6);
+      const voiceFollowUps = voice ? await listOpenVoiceFollowUps(tx, businessId) : [];
 
       const monthlyTotals = new Map((aggregates?.monthlyCalls ?? []).map((bucket) => [bucket.month, bucket.total]));
       const monthlyCalls = Array.from({ length: 12 }, (_, index) => {
@@ -70,6 +85,7 @@ export async function GET(request: Request) {
 
       return {
         businessId,
+        capabilities: { voice, email, sms },
         kpis: {
           calls: { total: currentCallsTotal, deltaPercent: percentageDelta(currentCallsTotal, previousCallsTotal) },
           messages: { total: aggregates?.messagesCurrent ?? 0, deltaPercent: percentageDelta(aggregates?.messagesCurrent ?? 0, aggregates?.messagesPrevious ?? 0) },
@@ -106,7 +122,7 @@ export async function GET(request: Request) {
           startsAt: appointment.startsAt.toISOString(),
         })),
       };
-    }));
+    }, { pilotCapability: "home" }));
   } catch (error) {
     return asApiResponse(error);
   }

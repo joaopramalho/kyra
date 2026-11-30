@@ -77,6 +77,7 @@ export function LocaleProvider({
    * server could not see unless an explicit ?lng= outranks it.
    */
   useEffect(() => {
+    if (userChangedLocale.current) return;
     if (initialLocaleSource === "query") {
       writeStoredLocale(initialLocale);
       writeStoredLocaleCookie(initialLocale);

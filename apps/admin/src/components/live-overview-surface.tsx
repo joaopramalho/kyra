@@ -8,7 +8,7 @@ import { formatPhoneNumberDisplay } from "@/lib/phone";
 
 import Link from "next/link";
 import { getFollowUpDisplayTitle, isUrgentFollowUpValue, parseFollowUpTaskBody } from "@/lib/follow-up-task";
-import { useEffect, type ReactNode } from "react";
+import { useContext, useEffect, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -22,11 +22,13 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { DashboardActivationCard } from "@/components/dashboard-activation-card";
+import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
 import { ChartBlockSkeleton, MetricCardGridSkeleton } from "@/components/loading-skeletons";
 import { Item, ItemActions, ItemHeader, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Surface } from "@/components/ui/surface";
 import { formatDateTime } from "@/lib/locale";
+import { isTerminalReadError, requestJson, requestStatus } from "@/lib/request-json";
 
 const OverviewCallChart = dynamic(() => import("./overview-call-chart").then((module) => module.OverviewCallChart), {
   loading: () => <div className="h-[350px] animate-pulse rounded-xl bg-muted" />,
@@ -35,6 +37,7 @@ const OverviewCallChart = dynamic(() => import("./overview-call-chart").then((mo
 
 type DashboardSummary = {
   businessId: string;
+  capabilities?: { voice: boolean; email: boolean; sms: boolean };
   kpis: {
     calls: { total: number; deltaPercent: number };
     messages: { total: number; deltaPercent: number };
@@ -47,10 +50,9 @@ type DashboardSummary = {
   upcoming: Array<{ id: string; startsAt: string; timezone: string; status: string; sourceChannel: string; contactName: string | null; serviceName: string | null; staffName: string | null }>;
 };
 
-async function getSummary(): Promise<DashboardSummary> {
-  const response = await fetch("/api/dashboard", { credentials: "include" });
-  if (!response.ok) throw new Error("Unable to load dashboard data.");
-  return await response.json() as DashboardSummary;
+function getSummary(businessId: string | undefined, signal: AbortSignal): Promise<DashboardSummary> {
+  const endpoint = businessId ? `/api/dashboard?businessId=${encodeURIComponent(businessId)}` : "/api/dashboard";
+  return requestJson<DashboardSummary>(endpoint, { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) });
 }
 
 function formatDuration(seconds: number): string {
@@ -64,30 +66,42 @@ function initials(value: string | null): string {
   return value.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() ?? "").join("");
 }
 
-export function LiveOverviewSurface() {
+export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean } = {}) {
   const { i18n, t } = useTranslation("dashboard");
   const { t: tNav } = useTranslation("nav");
   const queryClient = useQueryClient();
-  const summary = useQuery({ queryKey: ["dashboard"], queryFn: getSummary });
+  const pilotBusinessId = useContext(PilotDashboardBusinessContext);
+  const summary = useQuery({
+    queryKey: pilotMode ? ["dashboard", pilotBusinessId] : ["dashboard"],
+    enabled: !pilotMode || Boolean(pilotBusinessId),
+    queryFn: ({ signal }) => getSummary(pilotBusinessId, signal),
+    networkMode: "always",
+    retry: (failureCount, error) => failureCount < 1 && !isTerminalReadError(error),
+    refetchOnWindowFocus: (query) => pilotMode && !isTerminalReadError(query.state.error),
+    refetchInterval: (query) => pilotMode && !isTerminalReadError(query.state.error) ? 30_000 : false,
+  });
   const businessId = summary.data?.businessId;
-  const loadFailed = summary.isError && !summary.data;
+  const sessionExpired = requestStatus(summary.error) === 401;
+  const loadFailed = (pilotMode && !pilotBusinessId) || (summary.isError && (!summary.data || isTerminalReadError(summary.error)));
+  const showVoice = !pilotMode || summary.data?.capabilities?.voice === true;
 
   useEffect(() => {
-    if (!businessId) return;
+    // The realtime endpoint is intentionally outside the pilot allowlist.
+    if (pilotMode || !businessId) return;
     return subscribeRealtimeQuery(queryClient, businessId, ["dashboard"], ["call.started", "call.updated", "call.completed", "message.upserted", "appointment.updated"]);
-  }, [businessId, queryClient]);
+  }, [businessId, pilotMode, queryClient]);
 
   const metrics = summary.data ? [
-    { key: "calls", value: summary.data.kpis.calls.total.toLocaleString(i18n.language), description: formatDelta(summary.data.kpis.calls.deltaPercent, t), icon: PhoneCall },
+    ...(showVoice ? [{ key: "calls", value: summary.data.kpis.calls.total.toLocaleString(i18n.language), description: formatDelta(summary.data.kpis.calls.deltaPercent, t), icon: PhoneCall }] : []),
     { key: "appointments", value: summary.data.kpis.appointments.total.toLocaleString(i18n.language), description: formatDelta(summary.data.kpis.appointments.deltaPercent, t), icon: CalendarDays },
-    { key: "averageDuration", value: formatDuration(summary.data.kpis.averageDuration.totalSeconds), description: formatDurationDelta(summary.data.kpis.averageDuration.deltaSeconds, t), icon: Clock3 },
+    ...(showVoice ? [{ key: "averageDuration", value: formatDuration(summary.data.kpis.averageDuration.totalSeconds), description: formatDurationDelta(summary.data.kpis.averageDuration.deltaSeconds, t), icon: Clock3 }] : []),
   ] as const : [];
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         actions={(
-          <>
+          showVoice && !loadFailed ? <>
             <Button className="rounded-xl" nativeButton={false} render={<Link href="/appointments" />} variant="outline">
               <CalendarDays data-icon="inline-start" />
               {tNav("items.appointments")}
@@ -97,23 +111,24 @@ export function LiveOverviewSurface() {
               {tNav("items.calls")}
               <ArrowUpRight data-icon="inline-end" />
             </Button>
-          </>
+          </> : null
         )}
         description={t("headers.dashboardDescription")}
         eyebrow={t("home.overviewEyebrow")}
         title={t("home.title")}
       />
       <div className="flex flex-col gap-6">
-        <DashboardActivationCard businessId={businessId} />
+        {!pilotMode && !loadFailed && <DashboardActivationCard businessId={businessId} />}
         {loadFailed ? (
           <Alert variant="destructive">
             <AlertCircle />
             <AlertTitle>{t("home.loadError.title")}</AlertTitle>
             <AlertDescription className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <span>{t("home.loadError.description")}</span>
-              <Button variant="outline" onClick={() => { void summary.refetch(); }} loading={summary.isFetching} loadingLabel={t("home.loadError.retrying")}>
+              <span>{t(sessionExpired ? "home.loadError.sessionExpired" : "home.loadError.description")}</span>
+              {sessionExpired ? <Button variant="outline" nativeButton={false} render={<Link href="/login" />}>{t("home.loadError.signIn")}</Button>
+                : (!pilotMode || pilotBusinessId) && <Button variant="outline" onClick={() => { void summary.refetch(); }} loading={summary.isFetching} loadingLabel={t("home.loadError.retrying")}>
                 {t("home.loadError.retry")}
-              </Button>
+              </Button>}
             </AlertDescription>
           </Alert>
         ) : null}
@@ -246,7 +261,7 @@ export function LiveOverviewSurface() {
             ) : <div className="rounded-xl border border-dashed p-12 text-center xl:flex xl:flex-1 xl:flex-col xl:items-center xl:justify-center"><p className="type-empty-title">{t("home.upcoming.emptyTitle")}</p><p className="type-empty-description mt-2">{t("home.upcoming.emptyDescription")}</p></div>}
           </motion.section>
         </div>
-        {summary.isLoading ? <OverviewChartSkeleton /> : <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
+        {summary.isLoading ? <OverviewChartSkeleton /> : showVoice && <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
           <Card className="col-span-1 lg:col-span-4"><CardHeader><CardTitle>{t("home.chart.title")}</CardTitle></CardHeader><CardContent className="ps-2"><OverviewCallChart data={(summary.data?.monthlyCalls ?? []).map((item) => ({ name: formatDateTime(item.monthStart, i18n.language, { month: "short", timeZone: "UTC" }), total: item.total }))} /></CardContent></Card>
           <Card className="col-span-1 lg:col-span-3"><CardHeader><CardTitle>{t("home.recentCalls.title")}</CardTitle><CardDescription>{t("home.recentCalls.description", { count: summary.data?.recentCalls.length ?? 0 })}</CardDescription></CardHeader><CardContent><div className="flex flex-col">{(summary.data?.recentCalls ?? []).map((call) => <Link className="group flex items-center gap-4 rounded-xl px-2 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&+a]:border-t [&+a]:border-border/60" href={`/calls/${encodeURIComponent(call.id)}`} key={call.id}><Avatar className="h-10 w-10 border border-border/70 shadow-sm"><AvatarFallback>{initials(call.contactName)}</AvatarFallback></Avatar><div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 flex-col gap-1"><p className="type-item-title truncate leading-none">{call.contactName ?? t("home.recentCalls.unknownCaller")}</p><p className="type-body-muted truncate">{(call.contactPhone ? formatPhoneNumberDisplay(call.contactPhone, i18n.language) : null) ?? formatDateTime(call.startedAt, i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p></div><div className="flex shrink-0 items-center gap-2"><span className="type-item-title">{call.durationSeconds ? t("home.recentCalls.durationValue", { value: call.durationSeconds }) : call.status}</span><ChevronRight aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div></div></Link>)}</div></CardContent></Card>
         </div>}

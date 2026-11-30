@@ -3,11 +3,11 @@ import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { affiliateProfiles, commercialCustomers, commercialOffers, commercialPlans, withBusinessTransaction } from "@lobbystack/db";
-import { StripeBillingProvider, stripeCheckoutFailureDetails } from "@lobbystack/providers";
+import { StripeBillingProvider } from "@lobbystack/providers";
 import { getAppDatabase, readJson } from "@/lib/api-helpers";
 import { enforceApiRateLimit } from "@/lib/public-api/rate-limit";
 import { requestIpHash } from "@/lib/widget-keys";
-import { stripeCommercialConfig } from "@/lib/stripe-commercial";
+import { checkoutFailureResponse, stripeCommercialConfig } from "@/lib/stripe-commercial";
 import { checkoutDigest, CheckoutUnavailable, claimCheckoutAttempt, continueCheckoutAttempt } from "@/lib/commercial-checkout-attempt";
 
 export const dynamic = "force-dynamic";
@@ -105,7 +105,7 @@ export async function POST(request: Request, context: RouteContext) {
     return NextResponse.json(checkout);
   } catch (error) {
     if (error instanceof CheckoutUnavailable) return NextResponse.json({ status: error.reason }, { status: 409 });
-    console.error(JSON.stringify({ event: "commercial.affiliate_checkout.failed", correlationId, offerId, ...stripeCheckoutFailureDetails(error) }));
-    return NextResponse.json({ status: "temporary_error", reference: correlationId }, { status: 502 });
+    if (error instanceof Response && error.status === 400) return NextResponse.json({ status: "invalid_details" }, { status: 400 });
+    return checkoutFailureResponse(error, { event: "commercial.affiliate_checkout.failed", correlationId, offerId });
   }
 }

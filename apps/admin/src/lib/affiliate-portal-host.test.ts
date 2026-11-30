@@ -19,7 +19,7 @@ describe("affiliate portal host boundary", () => {
   });
 
   it("blocks unrelated tenant, internal, and API routes on the affiliate hostname", () => {
-    for (const pathname of ["/leads", "/internal/clients", "/api/businesses", "/api/auth/oauth2/register", "/api/affiliate/click", "/checkout/offer-token", "/affiliate/../leads", "/api/affiliate/%2fother"]) {
+    for (const pathname of ["/leads", "/internal/clients", "/api/businesses", "/api/dashboard", "/api/auth/oauth2/register", "/api/affiliate/click", "/checkout/offer-token", "/affiliate/../leads", "/api/affiliate/%2fother", "/locales/en/settings.json", "/locales/fr/agent.json", "/locales/en/dashboard.json"]) {
       expect(affiliatePortalHostPath({ hostname: host, pathname, enabled: true }), pathname).toBe(false);
     }
   });

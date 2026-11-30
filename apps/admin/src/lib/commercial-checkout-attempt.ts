@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 
 import { commercialOffers, withBusinessTransaction, type CommercialCheckoutAttempt, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { checkoutSessionExpiresAt, type StripeBillingProvider } from "@lobbystack/providers";
+import { checkoutSessionExpiresAt, stripeCheckoutAmountDue, type StripeBillingProvider } from "@lobbystack/providers";
 
 import type { StripeCommercialConfig } from "./stripe-commercial";
 
@@ -43,6 +43,7 @@ export async function claimCheckoutAttempt(tx: DatabaseTransaction, offer: Check
   const state = getCheckoutOfferState(offer, now);
   if (state !== "open" && state !== "checkout_pending") throw new CheckoutUnavailable(state);
   if (offer.checkoutAttemptKey || offer.checkoutSessionId || (offer.submissionKey && (!affiliateCode || offer.status === "checkout_pending"))) return offer;
+  stripeCheckoutAmountDue(offer);
   const expiresAt = checkoutSessionExpiresAt(now, offer.expiresAt);
   if (expiresAt - Math.ceil(now.getTime() / 1000) < STRIPE_MINIMUM_EXPIRY_SECONDS) throw new CheckoutUnavailable("expired");
 

@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../public/locales/en/dashboard.json";
 import fr from "../../public/locales/fr/dashboard.json";
 import { LiveOverviewSurface } from "./live-overview-surface";
+import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 // The activation card has its own suite; this one covers follow-up parity.
 vi.mock("./dashboard-activation-card", () => ({ DashboardActivationCard: () => null }));
@@ -41,5 +42,65 @@ describe("dashboard voice follow-up parity", () => {
     await setup("en", null);
     expect(screen.queryByRole("link")).toBeNull();
     expect(screen.getByText(/Please call back.*Alex/)).toBeTruthy();
+  });
+});
+
+describe("pilot Home initialization", () => {
+  async function pilot() {
+    const i18n = createInstance();
+    await i18n.init({ lng: "en", defaultNS: "dashboard", resources: { en: { dashboard: en } } });
+    const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+    clients.push(client);
+    return (businessId?: string) => (
+      <I18nextProvider i18n={i18n}><QueryClientProvider client={client}>
+        <PilotDashboardBusinessContext.Provider value={businessId}><LiveOverviewSurface pilotMode /></PilotDashboardBusinessContext.Provider>
+      </QueryClientProvider></I18nextProvider>
+    );
+  }
+
+  function summary(businessId: string, voice: boolean, email: boolean, calls: number) {
+    return Response.json({
+      businessId, capabilities: { voice, email, sms: false },
+      kpis: { calls: { total: calls, deltaPercent: 0 }, appointments: { total: calls + 1, deltaPercent: 0 }, averageDuration: { totalSeconds: 20, deltaSeconds: 0 } },
+      monthlyCalls: [], recentCalls: [], actionRequired: [], upcoming: [],
+    });
+  }
+
+  it("uses the server-selected business and makes no activation, realtime, or email requests", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(summary("tenant-a", true, false, 17)).mockResolvedValueOnce(summary("tenant-b", false, true, 23));
+    vi.stubGlobal("fetch", fetch);
+    const view = await pilot();
+    const rendered = render(view("tenant-a"));
+    expect(await screen.findByText("17")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "items.calls" }).getAttribute("href")).toBe("/calls");
+    rendered.rerender(view("tenant-b"));
+    expect(screen.queryByText("17")).toBeNull();
+    expect(await screen.findByText("24")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "items.calls" })).toBeNull();
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/dashboard?businessId=tenant-a", "/api/dashboard?businessId=tenant-b"]);
+  });
+
+  it("stops after an expired session and offers sign-in", async () => {
+    const fetch = vi.fn().mockResolvedValue(Response.json({ code: "unauthorized" }, { status: 401 }));
+    vi.stubGlobal("fetch", fetch);
+    render((await pilot())("tenant-a"));
+    expect((await screen.findByRole("button", { name: "Sign in" })).getAttribute("href")).toBe("/login");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("retries a temporary dashboard error and finishes loading", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503 })).mockResolvedValueOnce(summary("tenant-a", true, false, 17));
+    vi.stubGlobal("fetch", fetch);
+    render((await pilot())("tenant-a"));
+    expect(await screen.findByText("17")).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ends initialization when no pilot workspace is available", async () => {
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    render((await pilot())());
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

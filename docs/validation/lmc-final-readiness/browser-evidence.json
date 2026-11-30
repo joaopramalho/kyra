@@ -1,0 +1,251 @@
+{
+  "checks": [
+    "Home direct navigation and hard refresh; Email disabled (no Email, activation or realtime requests); Voice, appointments and integrations available; live capability changes; tenant switch",
+    "Affiliate hostname login and signup render; authenticated root, five tabs, cold/warm cache, English/French, required namespace outage and recovery, 4/2/1 columns and CRM isolation",
+    "Discounted browser checkout through Stripe SDK to isolated loopback API fixture; $900 initial and $300 recurring; signed confirmation"
+  ],
+  "requests": [
+    {
+      "surface": "home",
+      "path": "/api/businesses",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/businesses",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/businesses",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/businesses",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/businesses/switch",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/businesses",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "home",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "affiliate",
+      "path": "/api/affiliate",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/fr/affiliate.json",
+      "method": "GET",
+      "status": 503
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/fr/nav.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/fr/affiliate.json",
+      "method": "GET",
+      "status": 503
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/fr/affiliate.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/api/affiliate",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/en/affiliate.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/en/nav.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/api/dashboard",
+      "method": "GET",
+      "status": 404
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/en/settings.json",
+      "method": "GET",
+      "status": 404,
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/fr/agent.json",
+      "method": "GET",
+      "status": 404,
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "surface": "affiliate",
+      "path": "/locales/en/dashboard.json",
+      "method": "GET",
+      "status": 404,
+      "contentType": "text/html; charset=utf-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/nav.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/agent.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/dashboard.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/settings.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/api/checkout/offers/[token]",
+      "method": "GET",
+      "status": 200
+    },
+    {
+      "surface": "checkout",
+      "path": "/api/checkout/offers/[token]",
+      "method": "POST",
+      "status": 200
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/nav.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/agent.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/dashboard.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/locales/en/settings.json",
+      "method": "GET",
+      "status": 200,
+      "contentType": "application/json; charset=UTF-8"
+    },
+    {
+      "surface": "checkout",
+      "path": "/api/checkout/confirmation",
+      "method": "GET",
+      "status": 200
+    }
+  ],
+  "couponRequests": [
+    {
+      "name": "LMC offer discount",
+      "duration": "once",
+      "discount": 10000,
+      "stableIdentity": true,
+      "versionedKey": true
+    }
+  ],
+  "sessionRequests": [
+    {
+      "initialCents": 90000,
+      "renewalCents": 30000,
+      "currency": "usd",
+      "attemptKeyPresent": true
+    }
+  ]
+}

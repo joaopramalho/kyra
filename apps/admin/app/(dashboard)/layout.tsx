@@ -31,6 +31,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const pathname = requestHeaders.get(PATHNAME_HEADER) ?? "/";
   if (!isLmcEmailLeadsEnabled() && (pathname === "/leads" || pathname === "/settings/email")) notFound();
   let pilotCapabilities: PilotDashboardCapability[] = [];
+  let pilotBusinessId: string | undefined;
+  let pilotEmailEnabled = false;
   if (pilotMode) {
     const access = await resolveLmcPilotPageAccess({database:getAppDatabase().db,authDatabase:getAuthDatabase().db},session.user.id);
     if (!access) {
@@ -42,8 +44,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
       notFound();
     }
     const requiredCapability = pilotDashboardCapabilityForPath(pathname);
-    if (pathname !== "/" && (!requiredCapability || !hasPilotDashboardCapability(access.capabilities, requiredCapability))) notFound();
+    pilotBusinessId = access.tenantId;
+    pilotEmailEnabled = access.emailEnabled;
     pilotCapabilities = access.capabilities;
+    if (pathname !== "/" && (!requiredCapability || !hasPilotDashboardCapability(pilotCapabilities, requiredCapability))) notFound();
+    if (!pilotEmailEnabled && (requiredCapability === "leads" || requiredCapability === "email_settings")) notFound();
   } else {
     const onboarding = await getActiveOnboardingState(getAppDatabase().db, session.user.id);
     if (onboarding.stage !== "complete") redirect(resolveOnboardingRoute(onboarding.stage));
@@ -53,6 +58,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <DashboardShell
         pilotMode={pilotMode}
         pilotCapabilities={pilotCapabilities}
+        pilotBusinessId={pilotBusinessId}
+        pilotEmailEnabled={pilotEmailEnabled}
         user={{
           email: session.user.email ?? "",
           name: session.user.name ?? session.user.email ?? "",

@@ -22,3 +22,12 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
 export function isTenantCapabilityDisabled(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "tenant_capability_disabled";
 }
+
+export function requestStatus(error: unknown): number | undefined {
+  return typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : undefined;
+}
+
+export function isTerminalReadError(error: unknown): boolean {
+  const status = requestStatus(error);
+  return isTenantCapabilityDisabled(error) || (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429);
+}

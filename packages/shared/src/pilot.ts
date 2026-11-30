@@ -33,6 +33,7 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/account", match: /^\/api\/account$/, methods: apiRead },
   { pattern: "/api/businesses", match: /^\/api\/businesses$/, methods: [...apiRead, "PATCH"] },
   { pattern: "/api/businesses/switch", match: /^\/api\/businesses\/switch$/, methods: post },
+  { pattern: "/api/dashboard", match: /^\/api\/dashboard$/, methods: apiRead },
   // Keep the existing customer API-key management flow available to pilot
   // tenants; all mutations remain authenticated and tenant-scoped in handlers.
   { pattern: "/api/api-keys", match: /^\/api\/api-keys$/, methods: [...apiRead, "POST"] },
@@ -112,7 +113,7 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/[locale]/reset-password/[token]", match: /^\/(?:(?:en|fr)\/)?reset-password\/[A-Za-z0-9_.~-]+$/, methods: read },
   { pattern: "/favicon.ico", match: /^\/favicon\.ico$/, methods: read },
   { pattern: "/brand/[asset]", match: /^\/brand\/(?:lmc-logo|logo-icon|logo-wordmark)\.svg$/, methods: read },
-  { pattern: "/locales/[locale]/[namespace].json", match: /^\/locales\/(?:en|fr)\/(?:common|auth|onboarding|lmc|nav|settings|agent|contacts|knowledge|widget)\.json$/, methods: read },
+  { pattern: "/locales/[locale]/[namespace].json", match: /^\/locales\/(?:en|fr)\/(?:common|auth|onboarding|lmc|nav|settings|agent|contacts|knowledge|widget|dashboard|calls)\.json$/, methods: read },
   { pattern: "/_next/static/[asset]", match: /^\/_next\/static\/[A-Za-z0-9_./~-]+$/, methods: read },
 ];
 

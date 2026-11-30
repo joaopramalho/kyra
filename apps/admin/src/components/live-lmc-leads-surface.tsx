@@ -18,7 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { isTenantCapabilityDisabled, requestJson } from "@/lib/request-json";
+import { isTenantCapabilityDisabled, isTerminalReadError, requestJson } from "@/lib/request-json";
 
 type Business = { businessId: string; active: boolean; role: string };
 type Lead = {
@@ -87,7 +87,8 @@ function LeadWorkspace({ business }: { business: Business }) {
   const agent = useQuery({
     queryKey: ["lmc-agent-status", business.businessId],
     queryFn: ({ signal }) => requestJson<{ enabled: boolean; providerMode: string }>(`/api/lmc/settings?businessId=${encodeURIComponent(business.businessId)}`, { signal }),
-    refetchInterval: 30_000,
+    retry: (failureCount, error) => !isTerminalReadError(error) && failureCount < 3,
+    refetchInterval: (query) => isTerminalReadError(query.state.error) ? false : 30_000,
   });
   const list = useQuery({
     queryKey: ["lmc-leads", business.businessId, search, status, view, page],
@@ -97,8 +98,8 @@ function LeadWorkspace({ business }: { business: Business }) {
       if (view !== "all") params.set("view", view);
       return requestJson<{ items: Lead[]; summary: Record<string, number>; aiActiveCount: number; hasNext: boolean; role: string }>(`/api/leads?${params}`, { signal });
     },
-    retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
-    refetchInterval: (query) => isTenantCapabilityDisabled(query.state.error) ? false : 10_000,
+    retry: (failureCount, error) => !isTerminalReadError(error) && failureCount < 3,
+    refetchInterval: (query) => isTerminalReadError(query.state.error) ? false : 10_000,
   });
   const summary = list.data?.summary ?? {};
   const metrics = [
@@ -272,8 +273,8 @@ function LeadConversation({
         { signal },
       ),
     getNextPageParam: (page) => page.nextBefore ?? undefined,
-    retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
-    refetchInterval: (query) => isTenantCapabilityDisabled(query.state.error) ? false : 5_000,
+    retry: (failureCount, error) => !isTerminalReadError(error) && failureCount < 3,
+    refetchInterval: (query) => isTerminalReadError(query.state.error) ? false : 5_000,
   });
   const refresh = async () => {
     await Promise.all([

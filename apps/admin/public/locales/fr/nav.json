@@ -29,6 +29,7 @@
     "toggleTheme": "Changer le thème",
     "signOut": "Se déconnecter",
     "createBusiness": "Créer une entreprise",
+    "switchBusinessFailed": "Impossible de changer d’espace de travail. Réessayez.",
     "setupGuide": {
       "title": "Premiers pas",
       "open": "Ouvrir le guide de configuration",
