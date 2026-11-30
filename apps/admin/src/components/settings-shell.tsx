@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 
 import { NestedPageSurfaceProvider } from "@/components/page-surface";
 import { PageHeader } from "@/components/page-header";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Surface } from "@/components/ui/surface";
+import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { cn } from "@/lib/utils";
 
 type SettingsItem = { id: string; href: string };
@@ -41,9 +43,10 @@ export function SettingsShell({ children, pilotMode = false }: { children: React
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation("settings");
+  const { emailSettingsEnabled } = useContext(PilotDashboardContext);
   const groups = settingsGroups.map((group) => ({
     ...group,
-    items: group.items.filter((item) => !pilotMode || ["email", "businessProfile"].includes(item.id) ||
+    items: group.items.filter((item) => !pilotMode || item.id === "businessProfile" || (item.id === "email" && emailSettingsEnabled) ||
       (process.env.NEXT_PUBLIC_AFFILIATE_PROGRAM_ENABLED === "true" && item.id === "billing")),
   })).filter((group) => group.items.length > 0);
   const allItems = groups.flatMap((group) => group.items);

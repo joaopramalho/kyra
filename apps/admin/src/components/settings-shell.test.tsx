@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { SettingsShell } from "./settings-shell";
 import SettingsPage from "../../app/(dashboard)/settings/page";
 const route = vi.hoisted(() => ({ pathname: "/settings/usage", redirect: vi.fn(), push: vi.fn() }));
@@ -26,7 +27,9 @@ describe("original settings route shell", () => {
 
 it("shows only capability-reviewed settings in pilot mode",()=>{
   route.pathname="/settings/email";
-  render(<SettingsShell pilotMode><p>Email settings content</p></SettingsShell>);
+  render(<PilotDashboardContext.Provider value={{ businessId: "business", emailSettingsEnabled: true }}>
+    <SettingsShell pilotMode><p>Email settings content</p></SettingsShell>
+  </PilotDashboardContext.Provider>);
   expect(screen.getAllByRole("link").map(link=>link.getAttribute("href"))).toEqual(["/settings/business","/settings/email"]);
   expect(screen.getByText("Email settings content")).toBeTruthy();
 });

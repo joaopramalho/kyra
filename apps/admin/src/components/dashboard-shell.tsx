@@ -55,7 +55,7 @@ import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { resolveLocale } from "@/lib/locale";
 import { localizePublicPath } from "@/lib/locale-path";
-import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
+import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 
 type Business = {
   businessId: string;
@@ -114,6 +114,12 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const { t } = useTranslation("common");
   const pathname = usePathname();
   const contentScrollRef = useRef<HTMLElement>(null);
+  const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean } }>({
+    queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
+  });
+  const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
+  const showVoice = data?.capabilities?.voice ?? pilotCapabilities.includes("voice");
+  const emailSettingsEnabled = showEmail && pilotCapabilities.includes("email_settings");
 
   useLayoutEffect(() => {
     const contentScroll = contentScrollRef.current;
@@ -132,7 +138,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         style={{ "--sidebar-width": "16rem" } as React.CSSProperties}
       >
         <ReplacementSidebar user={user} pilotMode={pilotMode} pilotCapabilities={pilotCapabilities}
-          pilotBusinessId={pilotBusinessId} pilotEmailEnabled={pilotEmailEnabled} />
+          showEmail={showEmail} showVoice={showVoice} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
@@ -141,7 +147,9 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
           <div className="hidden h-16 shrink-0 border-b md:block" />
           {!pilotMode && <DashboardUtilityBar />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
-            <PilotDashboardBusinessContext.Provider value={pilotBusinessId}>{children}</PilotDashboardBusinessContext.Provider>
+            <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled }}>
+              {children}
+            </PilotDashboardContext.Provider>
           </Main>
         </SidebarInset>
       </SidebarProvider>
@@ -164,15 +172,16 @@ function BillingBanner() {
   return <BillingPastDueBanner businessId={business.businessId} plan={billing.data.account.plan} subscriptionState={billing.data.account.subscriptionState} permissions={billing.data.permissions} />;
 }
 
-function ReplacementSidebar({ user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled }: Omit<DashboardShellProps, "children">) {
+function ReplacementSidebar({ user, pilotMode, pilotCapabilities, showEmail, showVoice }: {
+  user: DashboardShellProps["user"];
+  pilotMode: boolean;
+  pilotCapabilities: readonly PilotDashboardCapability[];
+  showEmail: boolean;
+  showVoice: boolean;
+}) {
   const pathname = usePathname();
   const { t } = useTranslation(["nav", "settings", "agent", "common"]);
   const pilotHas = (capability: PilotDashboardCapability) => pilotCapabilities.includes(capability);
-  const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean } }>({
-    queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
-  });
-  const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
-  const showVoice = data?.capabilities?.voice ?? pilotHas("voice");
   const general: NavigationItem[] = pilotMode ? [
     { label: t("nav:items.home"), href: "/", icon: HomeIcon },
     ...(showEmail && pilotHas("leads") ? [{ label: t("nav:items.leads"), href: "/leads", icon: UsersIcon }] : []),

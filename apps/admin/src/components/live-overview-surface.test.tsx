@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import en from "../../public/locales/en/dashboard.json";
 import fr from "../../public/locales/fr/dashboard.json";
 import { LiveOverviewSurface } from "./live-overview-surface";
-import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
+import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 // The activation card has its own suite; this one covers follow-up parity.
 vi.mock("./dashboard-activation-card", () => ({ DashboardActivationCard: () => null }));
@@ -53,7 +53,7 @@ describe("pilot Home initialization", () => {
     clients.push(client);
     return (businessId?: string) => (
       <I18nextProvider i18n={i18n}><QueryClientProvider client={client}>
-        <PilotDashboardBusinessContext.Provider value={businessId}><LiveOverviewSurface pilotMode /></PilotDashboardBusinessContext.Provider>
+        <PilotDashboardContext.Provider value={{ businessId, emailSettingsEnabled: false }}><LiveOverviewSurface pilotMode /></PilotDashboardContext.Provider>
       </QueryClientProvider></I18nextProvider>
     );
   }

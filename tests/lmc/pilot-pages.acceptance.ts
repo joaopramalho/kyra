@@ -74,6 +74,9 @@ it("serves configured pilot pages without voice onboarding or closed links, and 
     const home=await fetch(new URL("/",base),{headers:{cookie:cookieA},redirect:"manual"});
     const homeLinks=[...(await home.text()).matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)].map(match=>match[1]!);
     check(home.status===200&&homeLinks.includes("/")&&homeLinks.includes("/integrations")&&!homeLinks.includes("/leads")&&!homeLinks.includes("/settings/email"),"PILOT_HOME_WITH_EMAIL_DISABLED");
+    const businessSettings=await fetch(new URL("/settings/business",base),{headers:{cookie:cookieA},redirect:"manual"});
+    const businessSettingsHtml=await businessSettings.text();
+    check(businessSettings.status===200&&!/\b(?:href|value)="\/settings\/email"/.test(businessSettingsHtml),"PILOT_BUSINESS_SETTINGS_WITH_EMAIL_DISABLED");
     for(const page of ["/leads","/settings/email"]){
       const emailPage=await fetch(new URL(page,base),{headers:{cookie:cookieA},redirect:"manual"});
       check(emailPage.status===404,`PILOT_DISABLED_EMAIL_PAGE:${page}:${emailPage.status}`);

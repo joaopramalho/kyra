@@ -22,7 +22,7 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { PageHeader } from "@/components/page-header";
 import { DashboardActivationCard } from "@/components/dashboard-activation-card";
-import { PilotDashboardBusinessContext } from "@/lib/pilot-dashboard-business";
+import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { ChartBlockSkeleton, MetricCardGridSkeleton } from "@/components/loading-skeletons";
 import { Item, ItemActions, ItemHeader, ItemContent, ItemDescription, ItemFooter, ItemGroup, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
@@ -70,7 +70,7 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
   const { i18n, t } = useTranslation("dashboard");
   const { t: tNav } = useTranslation("nav");
   const queryClient = useQueryClient();
-  const pilotBusinessId = useContext(PilotDashboardBusinessContext);
+  const { businessId: pilotBusinessId } = useContext(PilotDashboardContext);
   const summary = useQuery({
     queryKey: pilotMode ? ["dashboard", pilotBusinessId] : ["dashboard"],
     enabled: !pilotMode || Boolean(pilotBusinessId),
