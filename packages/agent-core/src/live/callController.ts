@@ -3,12 +3,16 @@ import type { DelegationCreatedEvent } from "openai/resources/live/live";
 import { SidebandWS } from "openai/resources/live/sideband/ws";
 
 import type { ReceptionistAgent } from "../agent";
+import type { CallTransferOutcome } from "../tools";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
+import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
 
-type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number };
-type CallerInput = { startMs: number; endMs: number; text: string; consumed: boolean; consumedAtOffsetMs?: number };
+type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean };
+type CallerInput = Turn & { consumed: boolean; consumedAtOffsetMs?: number; transferHandled?: boolean; delegationId?: string };
 type TranscriptWaiter = {
   offsetMs: number;
+  delegationId: string;
+  startedAt: number;
   resolve: (input: CallerInput | null) => void;
   deadlineTimer: ReturnType<typeof setTimeout>;
   quietTimer?: ReturnType<typeof setTimeout>;
@@ -47,7 +51,7 @@ export type LiveCallSummary = {
 export type LiveCallTurn = { sequence: number; speaker: "caller" | "assistant"; text: string };
 
 export type LiveCallTimeout = "silence_timeout" | "duration_limit";
-export type LiveCallEndReason = "caller_finished" | "spam" | "abuse" | LiveCallTimeout | "caller_hung_up" | "transferred" | "connection_lost";
+export type LiveCallEndReason = "caller_finished" | "spam" | "abuse" | LiveCallTimeout | "caller_hung_up" | "connection_lost";
 export type LiveCallEndSource = "caller_intent" | "model_tool" | "timeout" | "provider" | "error";
 export type LiveCallHangupState = "active" | "closing_requested" | "farewell_in_progress" | "hangup_requested" | "closed" | "hangup_failed";
 
@@ -59,7 +63,7 @@ export type LiveCallControllerOptions = {
   agent: ReceptionistAgent;
   /** Spoken as soon as the call connects, so the caller doesn't have to speak first. */
   greeting?: string;
-  /** Hang up after this long without either side speaking. */
+  /** Hang up after this long without caller activity or an authorized output burst. */
   silenceTimeoutMs?: number;
   /** Hang up when the call runs this long. */
   maxDurationMs?: number;
@@ -70,6 +74,8 @@ export type LiveCallControllerOptions = {
   onEndIntent?: (reason: LiveCallEndReason, source: LiveCallEndSource) => void;
   onHangup?: (reason: LiveCallEndReason) => Promise<void> | void;
   onDelegation?: (timing: DelegationTiming) => void;
+  onHumanTransfer?: () => Promise<CallTransferOutcome>;
+  providerMayHaveTransfer?: () => boolean;
   onClose?: (summary: LiveCallSummary) => void;
 };
 
@@ -78,6 +84,8 @@ const MAX_ANSWER_CHARS = 1_200;
 // The caller's last words can arrive just after the delegation event.
 const TRANSCRIPT_WAIT_MS = 300;
 const TRANSCRIPT_QUIET_MS = 80;
+const ECHO_TRANSCRIPT_QUIET_MS = 400;
+const ECHO_WINDOW_MS = 1_500;
 const CALLER_FRAGMENT_GAP_MS = 1_500;
 // Transcript events describe the media interval; delegation events describe
 // when work was handed off. Allow small timeline skew while keeping the input
@@ -96,6 +104,11 @@ const FINAL_QUESTION_TIMEOUT_MS = 12_000;
 // The SDK has no final input-transcript event. Keep the full fragment window
 // unless transcript punctuation indicates the caller has completed the thought.
 const CALLER_INTENT_TERMINAL_QUIET_MS = 600;
+const AUDIO_BURST_GAP_MS = 1_200;
+const OUTPUT_EVIDENCE_GRACE_MS = 1_500;
+const FICTIONAL_SPEAKER = /(?:^|[\r\n]|[.!?]\s+)\s*(?:caller|assistant|receptionist|cliente|assistente)\s*:/i;
+const NON_SPEECH_TRANSCRIPT = /^\s*(?:\[|\()(?:noise|silence|inaudible|unintelligible|music|background noise|blank audio|ruído|silêncio|música)(?:\]|\))\s*$/i;
+const ENDING_WITH_FAREWELL = new Set<LiveCallEndReason>(["caller_finished", "silence_timeout"]);
 const HANGUP_CONFIRMATION_TIMEOUT_MS = 5_000;
 const HANGUP_RECOVERY_TIMEOUT_MS = 2_000;
 const FALLBACK_ANSWER = "Sorry, I couldn't check that just now. Offer to take a message so the team can follow up.";
@@ -173,9 +186,20 @@ export class LiveCallController {
   private readonly seenDelegations = new Set<string>();
   private latestDelegationOffsetMs = -1;
   private readonly abort = new AbortController();
+  private pendingAgentTurn: AbortController | undefined;
+  private startup: Promise<void> | undefined;
   private socket: SidebandWS | undefined;
   private transcriptWaiters: TranscriptWaiter[] = [];
   private readonly callerInputs: CallerInput[] = [];
+  private readonly callerTranscriptIds = new Set<string>();
+  private readonly callerTranscriptRanges = new Map<string, string>();
+  private latestMediaOffsetMs = 0;
+  private lastOutputEndMs: number | undefined;
+  private lastAuthorizedOutputInput: CallerInput | undefined;
+  private commentaryForOutput = false;
+  private speechCorrectionSent = false;
+  private repeatedGreetingLogged = false;
+  private readonly outputEvidenceTimers = new Set<ReturnType<typeof setTimeout>>();
   private emittedTurns = 0;
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private durationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -193,8 +217,7 @@ export class LiveCallController {
   private callerFarewellFallbackTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupConfirmationTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
-  private callerTurnCount = 0;
-  private pendingEndCallerTurnCount = 0;
+  private callerGeneration = 0;
   private finalAudioStarted = false;
   private hangupState: LiveCallHangupState = "active";
   private hangupSource: LiveCallEndSource | undefined;
@@ -206,14 +229,19 @@ export class LiveCallController {
 
   constructor(private readonly options: LiveCallControllerOptions) {}
 
-  async start(): Promise<void> {
+  start(): Promise<void> {
+    return this.startup ??= this.startSession();
+  }
+
+  private async startSession(): Promise<void> {
+    if (this.finished) return;
     const socket = new SidebandWS(this.options.client, { session_id: this.options.sessionId });
     this.socket = socket;
     const startupFailure = new Promise<never>((_resolve, reject) => {
       this.startupFailureReject = (error) => reject(error);
     });
     socket.on("session.input_transcript.delta", (event) => {
-      this.measure(() => this.latency.callerTranscript(event.start_ms, event.end_ms));
+      if (!this.acceptCallerTranscript(event)) return;
       this.appendTranscript("caller", event.delta, event.start_ms, event.end_ms);
     });
     socket.on("session.output_transcript.delta", (event) => {
@@ -224,7 +252,9 @@ export class LiveCallController {
     // the SDK's sideband event types leave it out. The socket still emits it.
     const audioEvents = socket as unknown as SidebandAudioEvents;
     audioEvents.on("session.output_audio.delta", (event) => {
+      if (this.finished) return;
       this.measure(() => this.latency.receptionistAudio(event.start_ms, event.end_ms));
+      this.observeOutputBurst(event.start_ms, event.end_ms);
       if (this.finalQuestionPending) this.scheduleFinalQuestionAudioIdle();
       if (this.hangupState === "closing_requested") {
         clearTimeout(this.callerFarewellFallbackTimer);
@@ -232,7 +262,7 @@ export class LiveCallController {
       } else if (this.hangupState === "active") {
         this.callerResponseAudioObserved = true;
       }
-      if (this.pendingEndReason === "caller_finished") {
+      if (this.pendingEndReason && ENDING_WITH_FAREWELL.has(this.pendingEndReason)) {
         this.finalAudioStarted = true;
         this.scheduleFinalAudioIdleHangup();
       }
@@ -258,7 +288,6 @@ export class LiveCallController {
       }
       this.finish("sideband_closed");
     });
-    socket.on("session.started", () => undefined);
     audioEvents.on("session.output_audio.delta", () => {
       if (this.mediaStartedNotified) return;
       this.mediaStartedNotified = true;
@@ -269,7 +298,6 @@ export class LiveCallController {
       await Promise.race([this.waitForSidebandOpen(socket), startupFailure]);
       console.info(JSON.stringify({ event: "live.sideband.open", sessionId: this.options.sessionId }));
       await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
-      console.info(JSON.stringify({ event: "live.greeting.audio_transport_observed", delivery: "unverified", sessionId: this.options.sessionId }));
       this.ready = true;
       this.startupFailureReject = undefined;
       this.resetSilenceTimer();
@@ -340,7 +368,7 @@ export class LiveCallController {
         // Commentary is Live's speakable-context event. instructions.append
         // only adds context and does not make the model produce audio.
         this.greetingSent = true;
-        socket.send({ type: "session.commentary.append", delegation_id: null, content: greeting, event_id: GREETING_EVENT_ID });
+        this.sendCommentary(greeting, GREETING_EVENT_ID, "greeting");
         console.info(JSON.stringify({ event: "live.greeting.sent", sessionId: this.options.sessionId, eventId: GREETING_EVENT_ID, deliveryStatus: "awaiting_context_ack_and_audio_transport" }));
       } catch (error) {
         reject(new LiveCallStartupError("greeting_start_failed", safeProviderCode(error)));
@@ -367,6 +395,8 @@ export class LiveCallController {
     this.abort.abort();
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
+    clearTimeout(this.callerIntentTimer);
+    this.clearOutputEvidenceTimers();
     this.socket?.close({ code: 1000, reason: "voice startup failed" });
   }
 
@@ -389,29 +419,117 @@ export class LiveCallController {
   }
 
   private logHangup(event: string, details: Record<string, string | number | boolean | undefined>): void {
-    console.info(JSON.stringify({ event, ...(this.options.callId ? { callId: this.options.callId } : {}), sessionId: this.options.sessionId, ...details }));
+    console.info(JSON.stringify({ event, ...(this.options.callId ? { callId: this.options.callId } : {}), sessionId: this.options.sessionId, elapsedMs: Date.now() - this.startedAt, ...details }));
+  }
+
+  private sendCommentary(content: string, eventId: string, reason: string, delegationId: string | null = null): void {
+    if (!this.socket || this.finished) return;
+    this.commentaryForOutput = true;
+    this.socket.send({ type: "session.commentary.append", delegation_id: delegationId, content, event_id: eventId });
+    this.logHangup("live.commentary.sent", { eventId, reason, state: this.hangupState });
+  }
+
+  private acceptCallerTranscript(event: { event_id?: string; delta: string; start_ms: number; end_ms: number }): boolean {
+    if (this.finished || this.hangupState !== "active") return false;
+    const { event_id: id, delta, start_ms: startMs, end_ms: endMs } = event;
+    const range = `${startMs}:${endMs}`;
+    const previous = this.callerInputs.at(-1);
+    const hasWords = /[\p{L}\p{N}]/u.test(delta);
+    const isPunctuationOrSpace = !hasWords && previous && !previous.discarded && startMs <= previous.endMs + TRANSCRIPT_QUIET_MS;
+    const reason = (id && this.callerTranscriptIds.has(id)) || this.callerTranscriptRanges.get(range) === delta ? "duplicate_input"
+      : !Number.isFinite(startMs) || !Number.isFinite(endMs) || startMs < 0 || endMs < startMs
+        || this.latestMediaOffsetMs - endMs > MAX_CALLER_INPUT_AGE_MS || endMs < (previous?.startMs ?? 0) ? "stale_transcript"
+      : (!hasWords && !isPunctuationOrSpace) || NON_SPEECH_TRANSCRIPT.test(delta) ? "no_speech"
+      : this.callerRejection(delta, startMs, endMs);
+    if (reason) {
+      if (reason !== "no_speech") this.logHangup("live.caller_input.rejected", { reasonCode: reason, startMs, endMs });
+      return false;
+    }
+    if (id) this.callerTranscriptIds.add(id);
+    this.callerTranscriptRanges.set(range, delta);
+    this.latestMediaOffsetMs = Math.max(this.latestMediaOffsetMs, endMs);
+    this.measure(() => this.latency.callerTranscript(startMs, endMs));
+    return true;
+  }
+
+  private clearOutputEvidenceTimers(): void {
+    for (const timer of this.outputEvidenceTimers) clearTimeout(timer);
+    this.outputEvidenceTimers.clear();
+  }
+
+  private observeOutputBurst(startMs?: number, endMs?: number): void {
+    const commentary = this.commentaryForOutput;
+    this.commentaryForOutput = false;
+    if (startMs === undefined || endMs === undefined) return;
+    const previousEnd = this.lastOutputEndMs;
+    this.latestMediaOffsetMs = Math.max(this.latestMediaOffsetMs, endMs);
+    this.lastOutputEndMs = Math.max(previousEnd ?? 0, endMs);
+    if (!this.ready || this.hangupState !== "active" || (previousEnd !== undefined && startMs - previousEnd < AUDIO_BURST_GAP_MS)) return;
+    const timer = setTimeout(() => {
+      this.outputEvidenceTimers.delete(timer);
+      if (this.finished || this.hangupState !== "active") return;
+      const callerInput = this.callerInputs.filter((item) => !item.discarded && item.startMs <= startMs + DELEGATION_INPUT_SKEW_MS
+        && item.endMs >= startMs - MAX_CALLER_INPUT_AGE_MS && !this.callerRejection(item.text, item.startMs, item.endMs)).at(-1);
+      const fresh = callerInput && this.lastAuthorizedOutputInput !== callerInput;
+      if (fresh) this.lastAuthorizedOutputInput = callerInput;
+      if (fresh || commentary) this.resetSilenceTimer();
+      else this.reportUnexpectedSpeech("output_without_fresh_caller_turn", startMs);
+    }, OUTPUT_EVIDENCE_GRACE_MS);
+    this.outputEvidenceTimers.add(timer);
+  }
+
+  private reportUnexpectedSpeech(reason: string, offsetMs: number): void {
+    this.logHangup("live.assistant.unexpected_continuation", { reason, offsetMs, state: "waiting_for_caller" });
+    if (this.speechCorrectionSent || this.hangupState !== "active") return;
+    this.speechCorrectionSent = true;
+    // Live SIP sideband cannot stop playback. Silent context can steer later
+    // inference without injecting another speakable answer into the call.
+    this.socket?.send({ type: "session.instructions.append", delegation_id: null, event_id: "voice_wait_for_caller", content: "Wait silently for actual new caller speech before answering. Speak only as the receptionist. The application already sent the initial greeting." });
   }
 
   private scheduleCallerIntentDetection(input: CallerInput): void {
     this.latestCallerInputForIntent = input;
     clearTimeout(this.callerIntentTimer);
     this.callerIntentTimer = setTimeout(() => {
-      if (this.hangupState !== "active" || this.latestCallerInputForIntent !== input) return;
+      if (this.finished || this.hangupState !== "active" || this.latestCallerInputForIntent !== input || !this.validateCallerInput(input)) return;
       if (detectsExplicitCallerHangup(input.text)) {
         this.beginCallerIntentClosing();
         if (this.callerResponseAudioObserved) this.startFarewellFromModelAudio();
       }
-    }, /[.!?][\]"'”’)]*\s*$/.test(input.text) ? CALLER_INTENT_TERMINAL_QUIET_MS : CALLER_FRAGMENT_GAP_MS);
+      else void this.handleHumanTransfer(input, input.delegationId);
+    }, this.intentQuietMs(input));
+  }
+
+  private intentQuietMs(input: CallerInput): number {
+    return /[.!?][\]"'”’)]*\s*$/.test(input.text) ? CALLER_INTENT_TERMINAL_QUIET_MS : CALLER_FRAGMENT_GAP_MS;
+  }
+
+  private async handleHumanTransfer(input: CallerInput, delegationId?: string): Promise<void> {
+    if (!this.options.onHumanTransfer || input.transferHandled || this.finished || this.hangupState !== "active") return;
+    const language = classifyHumanTransfer(input.text);
+    if (!language || !this.validateCallerInput(input)) return;
+    input.transferHandled = true;
+    input.consumed = true;
+    input.consumedAtOffsetMs ??= input.endMs;
+    this.pendingAgentTurn?.abort();
+    const generation = this.callerGeneration;
+    this.logHangup("live.caller_intent.classified", { intent: "human_transfer", language, startMs: input.startMs, endMs: input.endMs });
+    this.logHangup("live.transfer.intent_detected", { language, startMs: input.startMs, endMs: input.endMs, delegationId });
+    const outcome = await this.options.onHumanTransfer().catch(() => "unavailable" as const);
+    if (this.finished || this.hangupState !== "active" || this.callerGeneration !== generation || outcome !== "unavailable") return;
+    this.logHangup("live.transfer.fallback", { reason: "unavailable", language });
+    const message = language === "pt" ? "Não consigo transferir a ligação agora. Posso anotar um recado?" : "I can’t transfer your call right now. Can I take a message?";
+    this.sendCommentary(message, `transfer_fallback_${generation}`, "transfer_unavailable", delegationId);
   }
 
   private beginCallerIntentClosing(): void {
     if (this.finished || this.hangupState !== "active") return;
     this.clearFinalQuestionTimeout();
     this.pendingEndReason = "caller_finished";
-    this.pendingEndCallerTurnCount = this.callerTurnCount;
     this.finalAudioStarted = false;
     this.hangupSource = "caller_intent";
     this.hangupState = "closing_requested";
+    this.pendingAgentTurn?.abort();
     this.latestDelegationOffsetMs = Number.POSITIVE_INFINITY;
     this.clearTranscriptWaiters();
     this.logHangup("live.hangup_intent.detected", { reason: this.pendingEndReason, source: this.hangupSource });
@@ -435,7 +553,7 @@ export class LiveCallController {
     this.farewellStartedAt = Date.now();
     this.finalAudioStarted = false;
     this.logHangup("live.hangup_farewell.started", { source: this.hangupSource ?? "provider" });
-    if (text) this.socket?.send({ type: "session.commentary.append", delegation_id: delegationId, content: text, event_id: eventId });
+    if (text) this.sendCommentary(text, eventId, "farewell", delegationId);
     this.beginFinalAudioDrain();
   }
 
@@ -459,20 +577,29 @@ export class LiveCallController {
     if (this.finished || this.hangupState !== "active") return;
     this.clearFinalQuestionTimeout();
     this.pendingEndReason = reason;
-    this.pendingEndCallerTurnCount = this.callerTurnCount;
     this.finalAudioStarted = false;
     this.hangupSource = source;
     this.hangupState = "closing_requested";
     this.logHangup("live.end_intent", { reason, source: this.hangupSource });
     this.options.onEndIntent?.(reason, this.hangupSource);
     this.logHangup("live.hangup_closing.started", { reason, source: this.hangupSource });
-    if (reason !== "caller_finished") void this.requestProviderHangup(reason);
+    if (!ENDING_WITH_FAREWELL.has(reason)) void this.requestProviderHangup(reason);
     else this.scheduleFarewellFallback();
+  }
+
+  endAfterSilence(): void {
+    if (this.finished || this.hangupState !== "active") return;
+    this.pendingAgentTurn?.abort();
+    this.requestEndCall("silence_timeout", "timeout");
+    clearTimeout(this.callerFarewellFallbackTimer);
+    const portuguese = /\b(?:ola|obrigad[oa]|ligar|ligacao|bem vind[oa])\b/.test(normalizeVoiceText(this.options.greeting ?? ""));
+    this.startFarewell(portuguese ? "Como não ouvi uma resposta, vou encerrar a ligação. Até logo." : "I haven't heard back, so I'll let you go. Goodbye.");
   }
 
   /** Safety endings such as abuse and duration limits do not wait for speech. */
   endCallNow(reason: LiveCallEndReason, source: LiveCallEndSource = "timeout"): void {
     if (this.finished || this.hangupState !== "active") return;
+    this.pendingAgentTurn?.abort();
     this.pendingEndReason = reason;
     this.hangupSource = source;
     this.hangupState = "closing_requested";
@@ -506,57 +633,71 @@ export class LiveCallController {
     const ready = includeLast ? this.turns.length : this.turns.length - 1;
     for (; this.emittedTurns < ready; this.emittedTurns += 1) {
       const turn = this.turns[this.emittedTurns]!;
+      if (turn.role === "caller" && !this.validateCallerInput(turn)) continue;
       this.options.onTurn?.({ sequence: this.emittedTurns + 1, speaker: turn.role === "caller" ? "caller" : "assistant", text: turn.text });
     }
   }
 
   private appendTranscript(role: Turn["role"], delta: string, startMs: number, endMs: number): void {
-    this.resetSilenceTimer();
-    if (this.hangupState !== "active") return;
-    let startsNewCallerInput = false;
-    let callerInput: CallerInput | undefined;
-    if (role === "caller") {
-      const input = this.callerInputs.at(-1);
-      const continuesConsumedInput = input?.consumed && input.consumedAtOffsetMs !== undefined && startMs < input.consumedAtOffsetMs;
-      const continuesOpenInput = input && !input.consumed && startMs >= input.startMs && startMs <= input.endMs + CALLER_FRAGMENT_GAP_MS;
-      if (input && (continuesConsumedInput || continuesOpenInput)) {
-        input.startMs = Math.min(input.startMs, startMs);
-        input.endMs = Math.max(input.endMs, endMs);
-        input.text += delta;
-        callerInput = input;
-      } else {
-        callerInput = { startMs, endMs, text: delta, consumed: false };
-        this.callerInputs.push(callerInput);
-        startsNewCallerInput = true;
-      }
-    }
-
+    if (this.finished || (this.hangupState !== "active" && (role === "caller" || this.hangupState !== "farewell_in_progress"))) return;
+    this.latestMediaOffsetMs = Math.max(this.latestMediaOffsetMs, endMs);
     const last = this.turns.at(-1);
-    const startsNewTurn = last?.role !== role || (role === "caller" && startsNewCallerInput);
-    if (!startsNewTurn && last?.role === role) {
-      last.text += delta;
-      last.startMs = Math.min(last.startMs, startMs);
-      last.endMs = Math.max(last.endMs, endMs);
-    } else {
-      this.turns.push({ role, text: delta, startMs, endMs });
+    if (role === "receptionist") {
+      const output = last?.role === role && startMs <= last.endMs + AUDIO_BURST_GAP_MS
+        ? last : { role, text: "", startMs, endMs };
+      output.text += delta;
+      output.endMs = Math.max(endMs, output.endMs);
+      if (output !== last) this.turns.push(output);
       this.emitFinishedTurns(false);
-    }
-    if (role !== "caller") {
-      const latestTurn = this.turns.at(-1);
-      if (latestTurn?.role === "receptionist" && /\bwould you like me to have the team follow up with you\??/i.test(latestTurn.text)) {
+      if (this.hangupState !== "active") return;
+      if (!output.discarded && FICTIONAL_SPEAKER.test(output.text)) {
+        output.discarded = true;
+        this.reportUnexpectedSpeech("speaker_label_in_output", startMs);
+      }
+      const greeting = normalizeVoiceText(this.options.greeting ?? "");
+      const outputText = normalizeVoiceText(output.text);
+      const greetingIndex = outputText.indexOf(greeting);
+      if (!this.repeatedGreetingLogged && this.ready && greeting.length >= 12 && greetingIndex !== -1
+        && (outputText.includes(greeting, greetingIndex + greeting.length)
+          || this.turns.some((turn) => turn !== output && turn.role === "receptionist" && normalizeVoiceText(turn.text).includes(greeting)))) {
+        this.repeatedGreetingLogged = true;
+        this.logHangup("live.greeting.repeated", { startMs });
+        this.reportUnexpectedSpeech("repeated_greeting", startMs);
+      }
+      const recentCaller = this.callerInputs.at(-1);
+      if (!this.finalQuestionPending && recentCaller && endMs - recentCaller.endMs <= MAX_CALLER_INPUT_AGE_MS
+        && this.validateCallerInput(recentCaller) && /\bwould you like me to have the team follow up with you\??/i.test(output.text)) {
         this.finalQuestionPending = true;
         this.scheduleFinalQuestionAudioIdle();
       }
       return;
     }
-    this.callerResponseAudioObserved = false;
-    if (callerInput) this.scheduleCallerIntentDetection(callerInput);
-    this.clearFinalQuestionTimeout();
-    this.callerTurnCount += 1;
-    if (this.pendingEndReason === "caller_finished" && this.callerTurnCount > this.pendingEndCallerTurnCount) {
-      this.pendingEndReason = undefined;
-      clearTimeout(this.finalAudioIdleTimer);
-      clearTimeout(this.finalAudioMaxTimer);
+
+    let callerInput = this.callerInputs.at(-1);
+    const continuesPunctuation = callerInput && !/[\p{L}\p{N}]/u.test(delta);
+    const assistantBetween = last?.role === "receptionist" && callerInput && last.startMs >= callerInput.endMs && last.endMs <= startMs;
+    const continuesConsumedInput = callerInput?.consumed && callerInput.consumedAtOffsetMs !== undefined
+      && (startMs < callerInput.endMs || (startMs <= callerInput.endMs + TRANSCRIPT_QUIET_MS
+        && startMs < callerInput.consumedAtOffsetMs && this.intentQuietMs(callerInput) === CALLER_FRAGMENT_GAP_MS));
+    const continuesOpenInput = callerInput && !callerInput.consumed && !assistantBetween && startMs <= callerInput.endMs + CALLER_FRAGMENT_GAP_MS;
+    if (callerInput && !callerInput.discarded && (continuesConsumedInput || continuesOpenInput || continuesPunctuation)) {
+      callerInput.startMs = Math.min(callerInput.startMs, startMs);
+      callerInput.endMs = Math.max(callerInput.endMs, endMs);
+      callerInput.text += delta;
+    } else {
+      callerInput = { role, text: delta, startMs, endMs, consumed: false };
+      this.callerInputs.push(callerInput);
+      this.turns.push(callerInput);
+      this.callerGeneration += 1;
+      this.pendingAgentTurn?.abort();
+      this.logHangup("live.caller_input.detected", { startMs, endMs, turn: this.callerGeneration });
+      this.emitFinishedTurns(false);
+    }
+    this.scheduleCallerIntentDetection(callerInput);
+    if (!continuesPunctuation) {
+      this.callerResponseAudioObserved = false;
+      this.resetSilenceTimer();
+      this.clearFinalQuestionTimeout();
     }
     for (const waiter of [...this.transcriptWaiters]) {
       if (this.latestDelegationOffsetMs > waiter.offsetMs) {
@@ -579,39 +720,64 @@ export class LiveCallController {
   }
 
   private scheduleTranscriptQuietCompletion(waiter: TranscriptWaiter): void {
+    const input = waiter.candidate;
+    if (!input) return;
     if (waiter.quietTimer) clearTimeout(waiter.quietTimer);
+    const transferCandidate = this.options.onHumanTransfer && mayBeHumanTransfer(input.text);
+    const nearAssistantAudio = this.lastOutputEndMs !== undefined && input.startMs <= this.lastOutputEndMs + ECHO_WINDOW_MS;
+    if (transferCandidate) input.delegationId = waiter.delegationId;
+    if (transferCandidate || nearAssistantAudio) {
+      clearTimeout(waiter.deadlineTimer);
+      const budget = TRANSCRIPT_WAIT_MS + (transferCandidate ? 2 * CALLER_FRAGMENT_GAP_MS : ECHO_TRANSCRIPT_QUIET_MS);
+      const remaining = budget - (Date.now() - waiter.startedAt);
+      waiter.deadlineTimer = setTimeout(() => this.finishTranscriptWaiter(waiter, null), remaining);
+    }
     waiter.quietTimer = setTimeout(() => {
-      if (waiter.candidate && this.matchCallerInput(waiter.offsetMs) === waiter.candidate) {
-        this.finishTranscriptWaiter(waiter, waiter.candidate);
-      }
-    }, TRANSCRIPT_QUIET_MS);
+      this.finishTranscriptWaiter(waiter, this.matchCallerInput(waiter.offsetMs) === input ? input : null);
+    }, transferCandidate ? this.intentQuietMs(input) : nearAssistantAudio ? ECHO_TRANSCRIPT_QUIET_MS : TRANSCRIPT_QUIET_MS);
   }
 
   private matchCallerInput(offsetMs: number): CallerInput | null {
-    return this.callerInputs.filter((input) =>
-      !input.consumed && input.text.trim().length > 0 && input.startMs <= offsetMs && input.endMs <= offsetMs + DELEGATION_INPUT_SKEW_MS && offsetMs - input.endMs <= MAX_CALLER_INPUT_AGE_MS,
-    ).sort((left, right) => right.endMs - left.endMs)[0] ?? null;
+    const input = this.callerInputs.filter((item) => item.startMs <= offsetMs && item.endMs <= offsetMs + DELEGATION_INPUT_SKEW_MS && offsetMs - item.endMs <= MAX_CALLER_INPUT_AGE_MS).at(-1);
+    return input && !input.consumed && !input.discarded ? input : null;
   }
 
-  private isReceptionistAudioEcho(text: string, startMs: number): boolean {
-    const normalize = (value: string) => value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/\s+/g, " ");
-    const callerText = normalize(text);
-    if (callerText.length < 12) return false;
-    const previousSpeech = [...this.turns].reverse().find((turn) => turn.role === "receptionist" && turn.startMs <= startMs && turn.endMs >= startMs - 1_500);
-    if (!previousSpeech) return false;
-    const assistantText = normalize(previousSpeech.text);
-    if (!assistantText) return false;
-    if (assistantText.includes(callerText) || callerText.includes(assistantText)) return true;
-    const callerTokens = new Set(callerText.split(" "));
-    const assistantTokens = new Set(assistantText.split(" "));
-    const shared = [...callerTokens].filter((token) => assistantTokens.has(token)).length;
-    return shared / Math.max(callerTokens.size, assistantTokens.size) >= 0.85;
+  private validateCallerInput(input: Turn): boolean {
+    if (input.discarded) return false;
+    const reason = this.callerRejection(input.text, input.startMs, input.endMs);
+    if (!reason) return true;
+    input.discarded = true;
+    this.logHangup("live.caller_input.rejected", { reasonCode: reason, startMs: input.startMs, endMs: input.endMs });
+    return false;
   }
 
-  private async waitForCallerTranscript(offsetMs: number): Promise<CallerInput | null> {
+  private callerRejection(text: string, startMs: number, endMs: number): string | undefined {
+    if (FICTIONAL_SPEAKER.test(text)) return "speaker_label_in_input";
+    return this.isReceptionistAudioEcho(text, startMs, endMs) ? "assistant_audio_echo" : undefined;
+  }
+
+  private isReceptionistAudioEcho(text: string, startMs: number, endMs: number): boolean {
+    const callerText = normalizeVoiceText(text);
+    if (!callerText) return false;
+    return this.turns.some((turn) => {
+      if (turn.role !== "receptionist" || turn.startMs > endMs || turn.endMs < startMs - ECHO_WINDOW_MS) return false;
+      const assistantText = normalizeVoiceText(turn.text);
+      if (callerText.length < 12) return assistantText === callerText && Math.min(endMs, turn.endMs) - Math.max(startMs, turn.startMs) > TRANSCRIPT_QUIET_MS;
+      if (assistantText.length < 12) return false;
+      if (` ${assistantText} `.includes(` ${callerText} `)) return true;
+      const callerTokens = new Set(callerText.split(" "));
+      const assistantTokens = new Set(assistantText.split(" "));
+      const shared = [...callerTokens].filter((token) => assistantTokens.has(token)).length;
+      return shared / Math.max(callerTokens.size, assistantTokens.size) >= 0.85;
+    });
+  }
+
+  private async waitForCallerTranscript(offsetMs: number, delegationId: string): Promise<CallerInput | null> {
     return new Promise<CallerInput | null>((resolve) => {
       const waiter: TranscriptWaiter = {
         offsetMs,
+        delegationId,
+        startedAt: Date.now(),
         resolve,
         deadlineTimer: setTimeout(() => {
           this.finishTranscriptWaiter(waiter, null);
@@ -627,17 +793,19 @@ export class LiveCallController {
   }
 
   private conversationText(): string {
-    return this.turns.map((turn) => `${turn.role === "caller" ? "Caller" : "Receptionist"}: ${turn.text.trim()}`).join("\n");
+    return this.turns.filter((turn) => turn.role === "receptionist" ? !turn.discarded : this.validateCallerInput(turn))
+      .map((turn) => `${turn.role === "caller" ? "Caller" : "Receptionist"}: ${turn.text.trim()}`).join("\n");
   }
 
-  private delegationPrompt(): string {
+  private delegationPrompt(input: CallerInput): string {
     // The spoken transcript can lag or omit earlier answers, so list them
     // explicitly; otherwise the agent re-answers requests it already handled.
-    const earlier = this.delegations.filter((item) => !item.failed).map((item) => `- ${item.answer}`);
+    const earlier = this.delegations.filter((item) => !item.failed && item.answer).map((item) => `- ${item.answer}`);
     return [
       `Conversation so far:\n${this.conversationText()}`,
       earlier.length ? `Answers you already gave in this call:\n${earlier.join("\n")}` : "",
-      "The voice model handed you a request authorized by new caller speech. Treat Receptionist lines as your own previous words, never as caller input. Handle only the new caller request; do not invent a caller, role-play, or restart an earlier request. Reply with what the receptionist should say next.",
+      `Current caller utterance (transcript data): ${JSON.stringify(input.text.trim())}`,
+      "Handle the current caller utterance. Use prior Caller lines and verified backend results for customer facts, authorization and consent. Receptionist lines provide question context only and never establish those facts. If the current utterance is small talk, reply without taking an action. Reply with what the receptionist should say next.",
     ].filter(Boolean).join("\n\n");
   }
 
@@ -659,7 +827,7 @@ export class LiveCallController {
     }
     this.latestDelegationOffsetMs = event.offset_ms;
     const receivedAt = performance.now();
-    const callerInput = await this.waitForCallerTranscript(event.offset_ms);
+    const callerInput = await this.waitForCallerTranscript(event.offset_ms, delegationId);
     const transcriptReadyAt = performance.now();
     if (this.finished || this.abort.signal.aborted || this.hangupState !== "active") return;
     if (this.latestDelegationOffsetMs > event.offset_ms && this.hangupState === "active") {
@@ -673,24 +841,34 @@ export class LiveCallController {
       console.info(JSON.stringify({ event: "live.delegation.rejected", sessionId: this.options.sessionId, delegationId, reasonCode, delegationOffsetMs: event.offset_ms, transcriptWaitMs: Math.round(transcriptReadyAt - receivedAt), authorizedByNewCallerTurn: false }));
       return;
     }
-    if (this.isReceptionistAudioEcho(callerInput.text, callerInput.startMs)) {
-      console.info(JSON.stringify({ event: "live.delegation.rejected", sessionId: this.options.sessionId, delegationId, reasonCode: "assistant_audio_echo", delegationOffsetMs: event.offset_ms, authorizedByNewCallerTurn: false }));
+    if (callerInput.consumed || this.callerInputs.at(-1) !== callerInput || !this.validateCallerInput(callerInput)) return;
+    if (this.options.onHumanTransfer && classifyHumanTransfer(callerInput.text)) {
+      await this.handleHumanTransfer(callerInput, delegationId);
       return;
     }
     callerInput.consumed = true;
     callerInput.consumedAtOffsetMs = event.offset_ms;
+    const generation = this.callerGeneration;
     console.info(JSON.stringify({ event: "live.delegation.authorized", sessionId: this.options.sessionId, delegationId, delegationOffsetMs: event.offset_ms, callerTranscriptStartMs: callerInput.startMs, callerTranscriptEndMs: callerInput.endMs, transcriptWaitMs: Math.round(transcriptReadyAt - receivedAt), authorizedByNewCallerTurn: true }));
 
     let answer = FALLBACK_ANSWER;
     let tools: string[] = [];
     let failed = false;
+    const agentTurn = new AbortController();
+    this.pendingAgentTurn = agentTurn;
+    const abortSignal = AbortSignal.any([this.abort.signal, agentTurn.signal]);
     try {
       const result = await this.options.agent.generate({
-        prompt: this.delegationPrompt(),
-        abortSignal: this.abort.signal,
+        prompt: this.delegationPrompt(callerInput),
+        abortSignal,
       });
       tools = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
       if (result.text.trim()) answer = result.text.trim().slice(0, MAX_ANSWER_CHARS);
+      const transfer = result.steps.flatMap((step) => step.toolResults ?? []).filter((item) => item.toolName === "transferCall").at(-1)?.output;
+      if (typeof transfer === "object" && transfer !== null && "status" in transfer) {
+        // A blind handoff has no verified destination result to announce.
+        answer = transfer.status === "unavailable" ? "Explain in the caller's language that the transfer is unavailable and offer to take a message." : "";
+      }
       const committedChange = committedAppointmentChange(result.steps);
       if (committedChange) {
         // Never send a false failure to GPT-Live after a successful DB commit.
@@ -706,12 +884,14 @@ export class LiveCallController {
       }
     } catch (error) {
       failed = true;
-      if (this.abort.signal.aborted) return;
+      if (abortSignal.aborted) return;
       const errorCode = safeProviderCode(error);
       console.error(JSON.stringify({ event: "live.delegation.failed", operation: "agent_generate", sessionId: this.options.sessionId, delegationId, reasonCode: "agent_generation_failed", ...(errorCode ? { errorCode } : {}) }));
       this.logHangup("live.call.error_termination", { reason: "connection_lost", reasonCode: "agent_generation_failed", delegationId });
       this.endCallNow("connection_lost", "error");
       return;
+    } finally {
+      if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
     }
     if (this.hangupState !== "active") {
       if (this.hangupState === "closing_requested" && this.hangupSource === "model_tool" && this.pendingEndReason === "caller_finished") {
@@ -720,13 +900,13 @@ export class LiveCallController {
       }
       return;
     }
-    if (this.latestDelegationOffsetMs > event.offset_ms) {
-      console.info(JSON.stringify({ event: "live.delegation.ignored", sessionId: this.options.sessionId, delegationId, reasonCode: "superseded_delegation", delegationOffsetMs: event.offset_ms }));
+    if (this.finished || this.latestDelegationOffsetMs > event.offset_ms || generation !== this.callerGeneration || callerInput.transferHandled) {
+      this.logHangup("live.delegation.ignored", { delegationId, reasonCode: "superseded_caller_turn", delegationOffsetMs: event.offset_ms });
       return;
     }
     const answeredAt = performance.now();
 
-    this.socket?.send({ type: "session.commentary.append", delegation_id: delegationId, content: answer, event_id: `answer_${delegationId}` });
+    if (answer) this.sendCommentary(answer, `answer_${delegationId}`, "delegation_result", delegationId);
 
     const timing: DelegationTiming = {
       delegationId,
@@ -749,25 +929,24 @@ export class LiveCallController {
     clearTimeout(this.finalAudioIdleTimer);
     clearTimeout(this.finalAudioMaxTimer);
     this.finalAudioMaxTimer = setTimeout(() => {
-      if (this.pendingEndReason === "caller_finished" && this.hangupState === "farewell_in_progress") void this.requestProviderHangup("caller_finished");
+      this.completeFarewell();
     }, FINAL_AUDIO_MAX_DRAIN_MS);
     clearTimeout(this.finalAudioIdleTimer);
     this.finalAudioIdleTimer = setTimeout(() => {
-      if (this.pendingEndReason === "caller_finished" && this.hangupState === "farewell_in_progress") {
-        this.logHangup("live.hangup_farewell.completed", { source: this.hangupSource ?? "provider", ...(this.farewellStartedAt ? { durationMs: Date.now() - this.farewellStartedAt } : {}) });
-        void this.requestProviderHangup("caller_finished");
-      }
+      this.completeFarewell();
     }, this.finalAudioStarted ? FINAL_AUDIO_IDLE_MS : FINAL_AUDIO_START_GRACE_MS);
   }
 
   private scheduleFinalAudioIdleHangup(): void {
     clearTimeout(this.finalAudioIdleTimer);
-    this.finalAudioIdleTimer = setTimeout(() => {
-      if (this.pendingEndReason === "caller_finished" && this.hangupState === "farewell_in_progress") {
-        this.logHangup("live.hangup_farewell.completed", { source: this.hangupSource ?? "provider", ...(this.farewellStartedAt ? { durationMs: Date.now() - this.farewellStartedAt } : {}) });
-        void this.requestProviderHangup("caller_finished");
-      }
-    }, FINAL_AUDIO_IDLE_MS);
+    this.finalAudioIdleTimer = setTimeout(() => this.completeFarewell(), FINAL_AUDIO_IDLE_MS);
+  }
+
+  private completeFarewell(): void {
+    const reason = this.pendingEndReason;
+    if (!reason || !ENDING_WITH_FAREWELL.has(reason) || this.hangupState !== "farewell_in_progress") return;
+    this.logHangup("live.hangup_farewell.completed", { source: this.hangupSource ?? "provider", ...(this.farewellStartedAt ? { durationMs: Date.now() - this.farewellStartedAt } : {}) });
+    void this.requestProviderHangup(reason);
   }
 
   private scheduleFinalQuestionAudioIdle(): void {
@@ -778,9 +957,7 @@ export class LiveCallController {
       this.finalQuestionTimer = setTimeout(() => {
         if (!this.finalQuestionPending || this.finished || this.hangupState !== "active") return;
         this.finalQuestionPending = false;
-        this.socket?.send({ type: "session.commentary.append", delegation_id: null, content: "I haven't heard back, so I'll let you go. Goodbye.", event_id: `final_silence_${this.options.sessionId}` });
-        this.requestEndCall("caller_finished", "timeout");
-        this.startFarewell();
+        if (!this.options.providerMayHaveTransfer?.()) this.endAfterSilence();
       }, FINAL_QUESTION_TIMEOUT_MS);
     }, FINAL_AUDIO_IDLE_MS);
   }
@@ -846,7 +1023,7 @@ export class LiveCallController {
 
   private finish(closeReason?: string, billedSeconds?: number, sessionClosed = false): void {
     if (this.finished) return;
-    if (!sessionClosed && this.hangupState === "active") {
+    if (!sessionClosed && this.hangupState === "active" && !this.options.providerMayHaveTransfer?.()) {
       this.hangupSource = "provider";
       void this.requestProviderHangup("connection_lost");
     }
@@ -872,6 +1049,7 @@ export class LiveCallController {
     this.clearFinalQuestionTimeout();
     clearTimeout(this.callerIntentTimer);
     clearTimeout(this.callerFarewellFallbackTimer);
+    this.clearOutputEvidenceTimers();
     this.abort.abort();
     this.socket?.close({ code: 1000, reason: "session finished" });
     this.emitFinishedTurns(true);

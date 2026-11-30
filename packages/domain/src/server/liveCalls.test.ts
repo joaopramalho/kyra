@@ -32,6 +32,7 @@ const call = { businessId: "biz_1", callId: "call_1" };
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.completeCall.mockResolvedValue(true);
+  mocks.setTransferState.mockResolvedValue(true);
 });
 
 describe("startLivePhoneCall", () => {
@@ -87,17 +88,33 @@ describe("finishLiveCall", () => {
 });
 
 describe("prepareLiveCallTransfer", () => {
+  const sipCall = { ...call, sessionId: "live_1" };
   it("reserves a transfer attempt before the call is referred", async () => {
     mocks.reserveOutboundCallAttempt.mockResolvedValue({ allowed: true });
-    await expect(prepareLiveCallTransfer(context, call)).resolves.toBe(true);
+    await expect(prepareLiveCallTransfer(context, sipCall)).resolves.toBe("preparing");
+    expect(mocks.setTransferState).toHaveBeenNthCalledWith(1, context, expect.objectContaining({
+      transferState: "requested", expectedStates: [null, "none", "idle"], activeSession: { id: "live_1", provider: LIVE_CALL_PROVIDER },
+    }));
     expect(mocks.reserveOutboundCallAttempt).toHaveBeenCalledWith(context, { businessId: "biz_1", sourceKey: "outbound_call:call_1" });
     expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "preparing" }));
   });
 
   it("refuses when the plan has no transfer attempts left", async () => {
     mocks.reserveOutboundCallAttempt.mockResolvedValue({ allowed: false });
-    await expect(prepareLiveCallTransfer(context, call)).resolves.toBe(false);
-    expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "released" }));
+    await expect(prepareLiveCallTransfer(context, sipCall)).resolves.toBe("usage_limit_reached");
+    expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "usage_limit_reached" }));
+  });
+
+  it("does not reserve usage if the session claim fails", async () => {
+    mocks.setTransferState.mockResolvedValueOnce(false);
+    await expect(prepareLiveCallTransfer(context, sipCall)).resolves.toBe("already_requested");
+    expect(mocks.reserveOutboundCallAttempt).not.toHaveBeenCalled();
+  });
+
+  it("records when outbound voice is disabled", async () => {
+    mocks.reserveOutboundCallAttempt.mockRejectedValueOnce({ code: "tenant_capability_disabled" });
+    await expect(prepareLiveCallTransfer(context, sipCall)).resolves.toBe("capability_unavailable");
+    expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "capability_unavailable" }));
   });
 });
 

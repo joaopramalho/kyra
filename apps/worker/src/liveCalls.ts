@@ -9,8 +9,6 @@ import {
   loadLiveCallForPricing,
   markLiveCallMediaStarted,
   persistCallRecording,
-  prepareLiveCallTransfer,
-  recordLiveCallTransferResult,
   saveLiveCallTurn,
   type BinaryStorageProvider,
   type DomainContext,
@@ -20,6 +18,7 @@ import { renewVoicePresenceGateway, updateVoicePresence } from "@lobbystack/jobs
 import OpenAI from "openai";
 
 import { recordLiveCallLatency, recordLiveDelegation } from "./liveCallTelemetry";
+import { createLiveTransfer } from "./liveTransfer";
 
 export const LIVE_ATTACH_PATH = "/internal/live/attach";
 const MAX_BODY_BYTES = 16 * 1024;
@@ -74,8 +73,10 @@ function endFromCloseReason(reason: string | undefined): LiveCallEnd {
   }
 }
 
-export function actualLiveCallEnd(summary: Pick<LiveCallSummary, "closeReason" | "sessionConfirmedClosed" | "providerHangupOutcome" | "providerCallDisconnected">, requestedEnd: LiveCallEnd | undefined, channel: LiveChannel): LiveCallEnd {
-  if (requestedEnd === "transferred") return "transferred";
+type RequestedLiveCallEnd = Exclude<LiveCallEnd, "transferred">;
+
+export function actualLiveCallEnd(summary: Pick<LiveCallSummary, "closeReason" | "sessionConfirmedClosed" | "providerHangupOutcome" | "providerCallDisconnected">, requestedEnd: RequestedLiveCallEnd | undefined, channel: LiveChannel): LiveCallEnd {
+  if (requestedEnd === "transfer_outcome_unknown" && (!summary.sessionConfirmedClosed || summary.closeReason === "remote_hangup" || summary.closeReason === "connection_lost")) return requestedEnd;
   if (summary.closeReason === "remote_hangup") return "caller_hung_up";
   if (summary.closeReason === "expired") return "session_expired";
   if (summary.closeReason === "content") return "content_blocked";
@@ -227,8 +228,12 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
     const callerPhone = requestPhoneIsValid ? request.callerPhone : callRecordPhone ?? request.callerPhone;
     if (callRecordPhone && !requestPhoneIsValid) console.info(JSON.stringify({ event: "live.caller_id.recovered_from_call_record", businessId: request.businessId, callId: request.callId, sessionId: request.sessionId }));
     const telemetryCall = { ...call, channel: request.channel, ...(request.conversationId ? { conversationId: request.conversationId } : {}) };
-    let end: LiveCallEnd | undefined;
+    let end: RequestedLiveCallEnd | undefined;
     let controller: LiveCallController | undefined;
+    const callLifetime = new AbortController();
+    const transfer = phone && !request.intakeOnly ? createLiveTransfer({
+      domain: input.domain, client, snapshot, call: { ...call, sessionId: request.sessionId }, signal: callLifetime.signal,
+    }) : undefined;
 
     const hangup = async () => {
       // SIP calls hang up at the provider; closing the session ends a browser call.
@@ -246,21 +251,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
         if (reason === "abuse" && phone) await blockLiveCaller(input.domain, call);
         controller?.requestEndCall(reason);
       },
-      ...(phone ? {
-        transfer: async (destination: string) => {
-          if (!(await prepareLiveCallTransfer(input.domain, call))) return false;
-          try {
-            await client.live.sessions.refer(request.sessionId, { target_uri: `tel:${destination}` });
-            end = "transferred";
-            await recordLiveCallTransferResult(input.domain, { ...call, ok: true });
-            return true;
-          } catch (error) {
-            logError(request.sessionId, "transfer failed")(error);
-            await recordLiveCallTransferResult(input.domain, { ...call, ok: false });
-            return false;
-          }
-        },
-      } : {}),
+      ...(transfer ? { transfer: transfer.request } : {}),
     };
 
     const agent = createReceptionistAgent({
@@ -279,9 +270,19 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
     });
 
     const finish = async (summary: LiveCallSummary) => {
+      const transferState = await transfer?.finalize();
       const seconds = providerSeconds(summary, request.channel);
       const measuredSeconds = summary.durationMs / 1000;
-      const actualEnd = actualLiveCallEnd(summary, end, request.channel);
+      const requestedEnd = end ?? (transferState === "outcome_unknown" || transferState === "timed_out" ? "transfer_outcome_unknown" : undefined);
+      const actualEnd = actualLiveCallEnd(summary, requestedEnd, request.channel);
+      console.info(JSON.stringify({
+        event: "live.closed", ...call, sessionId: summary.sessionId, channel: request.channel,
+        durationMs: summary.durationMs, billedSeconds: summary.billedSeconds, end: actualEnd,
+        requestedEnd, transferState, closeReason: summary.closeReason, hangupState: summary.hangupState,
+        hangupSource: summary.hangupSource, providerHangupOutcome: summary.providerHangupOutcome,
+        sessionConfirmedClosed: summary.sessionConfirmedClosed, providerCallDisconnected: summary.providerCallDisconnected,
+        delegations: summary.delegations.length,
+      }));
       const completed = await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel });
       // Only the attach that finished the call keeps its recording and reports
       // its latency, so a late retry that re-attaches to an ended call doesn't
@@ -300,14 +301,18 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
       greeting: request.greetingOverride ?? snapshot.greeting,
       silenceTimeoutMs: SILENCE_TIMEOUT_MS,
       maxDurationMs: phone ? MAX_PHONE_CALL_MS : request.maxDurationMs ?? MAX_PHONE_CALL_MS,
+      ...(phone ? { onHumanTransfer: () => transfer?.request({ callerRequested: true }) ?? Promise.resolve("unavailable" as const) } : {}),
+      ...(transfer ? { providerMayHaveTransfer: transfer.providerMayHaveTransfer } : {}),
       onStarted: () => void markLiveCallMediaStarted(input.domain, call).catch(logError(request.sessionId, "media start not recorded")),
       onTurn: (turn) => void saveLiveCallTurn(input.domain, { ...call, ...turn }).catch(logError(request.sessionId, "transcript save failed")),
       onTimeout: (reason) => {
         end = reason;
-        controller?.endCallNow(reason);
+        if (reason === "silence_timeout" && !transfer?.providerMayHaveTransfer()) controller?.endAfterSilence();
+        else controller?.endCallNow(reason);
       },
       onEndIntent: (reason, source) => {
         end = reason;
+        callLifetime.abort();
         console.info(JSON.stringify({ event: "live.end_intent", businessId: request.businessId, callId: request.callId, sessionId: request.sessionId, reason, source }));
       },
       onHangup: async (reason) => {
@@ -322,24 +327,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
       onClose: (summary) => {
         active.delete(request.sessionId);
         setPresence(request, false);
-        console.info(JSON.stringify({
-          event: "live.closed",
-          businessId: request.businessId,
-          callId: request.callId,
-          sessionId: summary.sessionId,
-          channel: request.channel,
-          durationMs: summary.durationMs,
-          billedSeconds: summary.billedSeconds,
-          end: actualLiveCallEnd(summary, end, request.channel),
-          requestedEnd: end,
-          closeReason: summary.closeReason,
-          hangupState: summary.hangupState,
-          hangupSource: summary.hangupSource,
-          providerHangupOutcome: summary.providerHangupOutcome,
-          sessionConfirmedClosed: summary.sessionConfirmedClosed,
-          providerCallDisconnected: summary.providerCallDisconnected,
-          delegations: summary.delegations.length,
-        }));
+        callLifetime.abort();
         const pending = finish(summary).catch(logError(request.sessionId, "finish failed"));
         finishing.add(pending);
         void pending.finally(() => finishing.delete(pending));

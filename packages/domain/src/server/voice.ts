@@ -345,12 +345,15 @@ export async function completeCall(
 
 export async function setTransferState(
   context: DomainContext,
-  input: { businessId: string; callId: string; transferState: string },
-): Promise<void> {
+  input: { businessId: string; callId: string; transferState: string; expectedStates?: readonly (string | null)[]; activeSession?: { id: string; provider: string } },
+): Promise<boolean> {
   const change = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     // Compare the durable previous state so repeated no-op writes do not emit duplicate telemetry.
-    const [existing] = await tx.select({ transferState: calls.transferState, provider: calls.provider, transport: calls.transport }).from(calls).where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId))).limit(1).for("update");
-    if (!existing) return null;
+    const [existing] = await tx.select({ transferState: calls.transferState, provider: calls.provider, transport: calls.transport }).from(calls).where(and(
+      eq(calls.id, input.callId), eq(calls.businessId, input.businessId),
+      ...(input.activeSession ? [eq(calls.provider, input.activeSession.provider), eq(calls.providerCallId, input.activeSession.id), eq(calls.transport, "voice"), isNull(calls.endedAt)] : []),
+    )).limit(1).for("update");
+    if (!existing || (input.expectedStates && !input.expectedStates.includes(existing.transferState))) return null;
     const [call] = await tx.update(calls).set({ transferState: input.transferState, revision: sql`${calls.revision} + 1`, updatedAt: new Date() }).where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId))).returning({ id: calls.id, revision: calls.revision });
     if (!call) return null;
     await enqueueOutbox(tx, {
@@ -364,7 +367,7 @@ export async function setTransferState(
     if (input.transferState === "failed") await queueOperatorAlertInTransaction(tx, { businessId: input.businessId, eventKind: "transferFailed", eventKey: `transferFailed:${call.id}`, subject: "Live call transfer failed", body: "A live call transfer failed. Open the call details to review it." });
     return { callId: call.id, previousTransferState: existing.transferState, provider: existing.provider, transport: existing.transport, changed: existing.transferState !== input.transferState };
   });
-  if (!change?.changed) return;
+  if (!change?.changed) return Boolean(change);
   await recordVoiceLifecycleEvent(context, {
     name:
       input.transferState === "requested"
@@ -381,6 +384,7 @@ export async function setTransferState(
       ...(change.previousTransferState !== null ? { previousTransferState: change.previousTransferState } : {}),
     },
   });
+  return true;
 }
 
 /** What the worker needs to find the Twilio call behind a GPT-Live phone call. */

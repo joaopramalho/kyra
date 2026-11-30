@@ -21,7 +21,8 @@ describe("voice intake instructions", () => {
   it("uses one configured opening and maintains intent across small talk", () => {
     const live = buildLiveInstructions(demoSnapshot);
     expect(live).toContain("Do not introduce yourself or repeat the greeting");
-    expect(live).toContain("small talk is not a new call");
+    expect(live).toContain("Small talk is not a new call");
+    expect(live).toContain("The application evaluates the handoff from the caller's speech");
     expect(live).toContain("last question across delegations");
     expect(live).toContain("A successful booking tool result is the only authority");
     expect(live).toContain("Never speak as the customer");

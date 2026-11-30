@@ -135,6 +135,8 @@
       "received": "Received",
       "connected": "Connected",
       "transferred": "Transferred",
+      "transferRequested": "Transfer requested",
+      "transferUnconfirmed": "Transfer outcome unconfirmed",
       "blocked": "Blocked",
       "completed": "Completed",
       "failed": "Failed"

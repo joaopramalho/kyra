@@ -142,7 +142,7 @@ export async function getAnalytics(context: DomainContext, input: AnalyticsInput
     const messageBucket = analyticsBucketExpression(messages.createdAt, input.granularity);
     const economicsMonth = analyticsMonthStartExpression(unitEconomicsRollups.monthKey);
     const outcomeKey = sql<string>`case
-      when ${calls.transferState} is not null and ${calls.transferState} <> 'idle' then 'transferred'
+      when ${calls.status} = 'transferred' or ${calls.transferState} = 'completed' then 'transferred'
       when ${calls.status} in ('in_progress', 'open') and (${calls.transport} <> 'webrtc' or ${calls.startedAt} >= current_timestamp - (coalesce(${calls.webCallMaxDurationMs}, 300000) + 60000) * interval '1 millisecond') then 'live'
       when lower(coalesce(${calls.disposition}, '')) similar to '%(miss|voicemail|busy|no_answer)%' or lower(${calls.status}) like '%failed%' then 'missed'
       when ${calls.providerDurationSeconds} > 0 or ${calls.status} = 'completed' then 'completed'

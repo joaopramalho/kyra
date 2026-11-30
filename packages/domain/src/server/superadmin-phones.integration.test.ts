@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businesses, calls, createDatabaseClient, lmcSettings, outboxMessages, phoneNumbers, platformAdminAuditEvents, tenantOperationalLimits, widgetKeys, users, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { billingUsageEvents, businesses, calls, createDatabaseClient, lmcSettings, outboxMessages, phoneNumbers, platformAdminAuditEvents, tenantOperationalLimits, widgetKeys, users, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { assignManagedPhoneNumber, unassignManagedPhoneNumber } from "./superadmin-phones";
 import { reserveUsageInTransaction } from "./usage";
 import { findAvailability, rescheduleAppointmentInTransaction } from "./booking";
-import { prepareLiveCallTransfer } from "./liveCalls";
+import { prepareLiveCallTransfer, recordLiveCallTransferResult } from "./liveCalls";
 import { readManagedTenantCapabilities, updateManagedOperationalLimits, updateManagedTenantCapabilities } from "./superadmin-managed-clients";
 import { receiveInboundSms } from "./sms";
 
@@ -24,6 +24,34 @@ async function rollbackTest(run: (tx: DatabaseTransaction) => Promise<void>) {
 }
 
 describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreSQL", () => {
+  it("claims and accounts for one SIP transfer across concurrent restricted workers", async () => {
+    const businessId = randomUUID();
+    const callId = randomUUID();
+    const sessionId = `live-${callId}`;
+    const call = { businessId, callId, sessionId };
+    try {
+      await client!.db.insert(businesses).values({ id: businessId, slug: businessId, name: "SIP claim fixture", timezone: "UTC", businessType: "test", status: "active" });
+      await client!.db.insert(calls).values({ id: callId, businessId, provider: "openai_live", providerCallId: sessionId, transport: "voice", startedAt: new Date() });
+      const attempt = () => client!.db.transaction(async (tx) => {
+        await tx.execute(sql`set local role lobbystack_worker`);
+        return prepareLiveCallTransfer({ db: tx as unknown as Database }, call);
+      });
+      expect((await Promise.all([attempt(), attempt()])).sort()).toEqual(["already_requested", "preparing"]);
+      await client!.db.transaction(async (tx) => {
+        await tx.execute(sql`set local role lobbystack_worker`);
+        await recordLiveCallTransferResult({ db: tx as unknown as Database }, { ...call, result: "submitted" });
+        await recordLiveCallTransferResult({ db: tx as unknown as Database }, { ...call, result: "outcome_unknown" });
+      });
+      const [stored] = await client!.db.select().from(calls).where(eq(calls.id, callId));
+      expect(stored).toMatchObject({ transferState: "outcome_unknown", status: "started" });
+      const usage = await client!.db.select({ quantity: billingUsageEvents.quantity }).from(billingUsageEvents).where(eq(billingUsageEvents.sourceKey, `outbound_call:${callId}`));
+      expect(usage).toEqual([{ quantity: 1 }]);
+      await expect(attempt()).resolves.toBe("already_requested");
+    } finally {
+      await client!.db.delete(businesses).where(eq(businesses.id, businessId));
+    }
+  });
+
   it("serializes concurrent new-call admission at the tenant concurrency limit", async () => {
     const adminId = randomUUID(); const businessId = randomUUID();
     const callIds = [randomUUID(), randomUUID()];
@@ -71,12 +99,18 @@ describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreS
       expect(capabilityAudits.map((event) => event.action)).toContain("client.capabilities.update");
       const widgetId = randomUUID();
       await tx.insert(widgetKeys).values({ id: widgetId, businessId: firstTenant, keyHash: `hash-${widgetId}`, status: "active" });
+      const liveCallId = randomUUID();
+      const liveSessionId = `live-${liveCallId}`;
+      await tx.insert(calls).values({ id: liveCallId, businessId: firstTenant, provider: "openai_live", providerCallId: liveSessionId, transport: "voice", startedAt: new Date() });
       await tx.execute(sql`set local role lobbystack_worker`);
       const db = tx as unknown as Database;
       const contextProbe = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, async (inner) => await inner.execute<{ businessId: string; actorType: string }>(sql`select app.current_business_id() as "businessId", app.current_actor_type() as "actorType"`));
       expect(contextProbe.rows[0]).toEqual({ businessId: firstTenant, actorType: "worker" });
       await expect(findAvailability({ db }, { businessId: firstTenant, serviceId: randomUUID(), startsAt: new Date().toISOString(), timezone: "UTC" })).rejects.toMatchObject({ code: "tenant_capability_disabled", status: 403 });
-      await expect(prepareLiveCallTransfer({ db }, { businessId: firstTenant, callId: randomUUID() })).rejects.toMatchObject({ code: "tenant_capability_disabled", status: 403 });
+      await expect(prepareLiveCallTransfer({ db }, { businessId: secondTenant, callId: liveCallId, sessionId: liveSessionId })).resolves.toBe("already_requested");
+      await expect(prepareLiveCallTransfer({ db }, { businessId: firstTenant, callId: liveCallId, sessionId: "other_session" })).resolves.toBe("already_requested");
+      await expect(prepareLiveCallTransfer({ db }, { businessId: firstTenant, callId: liveCallId, sessionId: liveSessionId })).resolves.toBe("capability_unavailable");
+      await expect(prepareLiveCallTransfer({ db }, { businessId: firstTenant, callId: liveCallId, sessionId: liveSessionId })).resolves.toBe("already_requested");
       await expect(withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => rescheduleAppointmentInTransaction(inner, { businessId: firstTenant, appointmentId: randomUUID(), startsAt: new Date().toISOString(), change: { source: "api", audit: { actorUserId: null, payload: {} } } }))).rejects.toMatchObject({ code: "tenant_capability_disabled", status: 403 });
       const widgetResolution = await tx.execute(sql`select * from app.resolve_business_by_widget_key(${`hash-${widgetId}`})`);
       expect(widgetResolution.rows).toHaveLength(0);
@@ -93,6 +127,7 @@ describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreS
       const startedAt = new Date();
       const firstCallId = randomUUID(); const secondCallId = randomUUID(); const thirdCallId = randomUUID();
       await tx.execute(sql`reset role`);
+      await tx.update(calls).set({ status: "completed", endedAt: startedAt }).where(eq(calls.id, liveCallId));
       await tx.insert(calls).values({ id: firstCallId, businessId: firstTenant, providerCallId: `ops-${firstCallId}`, transport: "telephone", startedAt });
       await tx.execute(sql`set local role lobbystack_worker`);
       const firstCallAdmission = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, async (inner) => await inner.execute<{ allowed: boolean }>(sql`select app.admit_operational_voice_call(${firstTenant}::uuid,${firstCallId}::uuid,${startedAt}::timestamptz) as allowed`));
