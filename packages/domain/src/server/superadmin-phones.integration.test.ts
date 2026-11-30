@@ -127,6 +127,7 @@ describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreS
       const startedAt = new Date();
       const firstCallId = randomUUID(); const secondCallId = randomUUID(); const thirdCallId = randomUUID();
       await tx.execute(sql`reset role`);
+      await tx.update(calls).set({ status: "completed", endedAt: startedAt }).where(eq(calls.id, liveCallId));
       await tx.insert(calls).values({ id: firstCallId, businessId: firstTenant, providerCallId: `ops-${firstCallId}`, transport: "telephone", startedAt });
       await tx.execute(sql`set local role lobbystack_worker`);
       const firstCallAdmission = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, async (inner) => await inner.execute<{ allowed: boolean }>(sql`select app.admit_operational_voice_call(${firstTenant}::uuid,${firstCallId}::uuid,${startedAt}::timestamptz) as allowed`));
