@@ -48,6 +48,9 @@ export async function runTenantIsolationAudit() {
     failures.push(
       ...primaryKeys.rows.map((row) => `MUTATION_KEY_GRANT_MASK:${row.name}`),
     );
+    // Validate inserts before populating the positive controls for stored rows.
+    // The shared pricing setting has one valid key and requires that key to be empty.
+    const inserts = await probeTableInserts(db, catalog.tables);
     fixtures = await seedIsolationFixtures(db, catalog.tables);
     failures.push(...fixtures.failures);
     const stored = await probeStoredTables(
@@ -56,7 +59,6 @@ export async function runTenantIsolationAudit() {
       fixtures.a,
       fixtures.b,
     );
-    const inserts = await probeTableInserts(db, catalog.tables);
     failures.push(...stored.failures, ...inserts.failures);
     const http = await withHttpAudit(
       process.env.LMC_TEST_HTTP_BASE_URL ?? "http://localhost:3000",
