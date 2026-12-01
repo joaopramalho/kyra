@@ -33,6 +33,7 @@ KEEP=0
 SKIP_BUILD=0
 TESTS=(
   e2e/affiliate-program.e2e.ts
+  e2e/affiliate-pricing.e2e.ts
   e2e/auth-pages.e2e.ts
   e2e/auth-return-to.e2e.ts
   e2e/commercial-checkout.e2e.ts

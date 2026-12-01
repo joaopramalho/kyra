@@ -10,6 +10,7 @@ export function routeNamespaces(pathname: string, options: { affiliatePortal?: b
       ? ["common", "auth"] : ["common", "affiliate", "nav"];
   }
   if (["login", "signup", "forgot-password", "reset-password", "verify-email", "confirm-email-change", "accept-invite"].includes(section)) return ["common", "auth", "onboarding"];
+  if (path === "/internal/commercial") return ["common", "nav", "settings", "agent", "internal", "affiliate"];
   if (section === "embed") return ["common", "widget"];
   if (["demo", "claim-demo"].includes(section)) return ["common", "auth", "demos", "widget"];
   if (section === "onboarding") return ["common", "onboarding", "auth", "settings", "nav"];

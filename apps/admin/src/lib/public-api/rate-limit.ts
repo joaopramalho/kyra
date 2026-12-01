@@ -59,8 +59,7 @@ function redisStore(): RateLimitStore | undefined {
  * limiter lets requests through, matching the widget limiter; in production a
  * missing or failing Redis rejects requests instead of running unmetered.
  */
-export async function enforceApiRateLimit(apiKeyId: string, store: RateLimitStore | undefined = redisStore()): Promise<RateLimitDecision> {
-  const limit = apiRateLimitPerMinute();
+export async function enforceApiRateLimit(apiKeyId: string, store: RateLimitStore | undefined = redisStore(), limit = apiRateLimitPerMinute()): Promise<RateLimitDecision> {
   if (!store) {
     if (process.env.NODE_ENV !== "production") return { allowed: true, limit, remaining: limit, resetAt: Math.ceil(Date.now() / 60_000) * 60 };
     return { allowed: false, reason: "unavailable" };

@@ -1,9 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
-import { affiliateProfiles, commercialCustomers, commercialOffers, commercialPlans, withBusinessTransaction } from "@lobbystack/db";
+import { affiliateProfiles, commercialCustomers, commercialOffers, commercialPlans, commercialReferrals, withBusinessTransaction } from "@lobbystack/db";
+import { commercialBuyersByEmail, commercialReferralByEmail, lockCommercialBuyerEmail } from "@lobbystack/domain";
 import { StripeBillingProvider } from "@lobbystack/providers";
+import { affiliateProgramEnabled } from "@/lib/affiliate-program";
 import { getAppDatabase, readJson } from "@/lib/api-helpers";
 import { enforceApiRateLimit } from "@/lib/public-api/rate-limit";
 import { requestIpHash } from "@/lib/widget-keys";
@@ -25,15 +27,17 @@ async function rateLimit(request: Request) {
 export async function GET(request: Request, context: RouteContext) {
   const limited = await rateLimit(request);
   if (limited) return limited;
-  if (!stripeCommercialConfig()) return NextResponse.json({ error: "Checkout is not configured." }, { status: 503 });
+  const checkoutAvailable = Boolean(stripeCommercialConfig());
+  const inquiryAvailable = affiliateProgramEnabled();
+  if (!checkoutAvailable && !inquiryAvailable) return NextResponse.json({ error: "Referral link is unavailable." }, { status: 404 });
   try {
     const { code: rawCode } = await context.params;
     const code = normalizeCode(rawCode);
     const data = await withBusinessTransaction(getAppDatabase().db, { actorType: "system" }, async (tx) => {
       const affiliate = (await tx.select({ id: affiliateProfiles.id, status: affiliateProfiles.status, commissionRateBps: affiliateProfiles.commissionRateBps }).from(affiliateProfiles).where(eq(affiliateProfiles.referralCode, code)).limit(1))[0];
       if (!affiliate || affiliate.status !== "active") return null;
-      const plans = await tx.select({ slug: commercialPlans.slug, name: commercialPlans.name, description: commercialPlans.description, monthlyAmountCents: commercialPlans.monthlyAmountCents, setupAmountCents: commercialPlans.setupAmountCents, leadAllowance: commercialPlans.leadAllowance, currency: commercialPlans.currency }).from(commercialPlans).where(and(eq(commercialPlans.visible, true), eq(commercialPlans.publiclyAvailable, true), eq(commercialPlans.acceptsAffiliate, true))).orderBy(commercialPlans.monthlyAmountCents);
-      return { plans };
+      const plans = checkoutAvailable ? await tx.select({ slug: commercialPlans.slug, name: commercialPlans.name, description: commercialPlans.description, monthlyAmountCents: commercialPlans.monthlyAmountCents, setupAmountCents: commercialPlans.setupAmountCents, leadAllowance: commercialPlans.leadAllowance, currency: commercialPlans.currency }).from(commercialPlans).where(and(eq(commercialPlans.visible, true), eq(commercialPlans.publiclyAvailable, true), eq(commercialPlans.acceptsAffiliate, true))).orderBy(commercialPlans.monthlyAmountCents) : [];
+      return { plans, inquiryAvailable };
     });
     return data ? NextResponse.json(data) : NextResponse.json({ error: "Referral link is unavailable." }, { status: 404 });
   } catch { return NextResponse.json({ error: "Referral offer is temporarily unavailable." }, { status: 503 }); }
@@ -65,19 +69,25 @@ export async function POST(request: Request, context: RouteContext) {
     const now = new Date();
     const claimed = await withBusinessTransaction(db, { actorType: "system" }, async (tx) => {
       // Serialize plan selection and retries for the same referral customer.
-      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`commercial-affiliate:${code}:${email}`}, 0))`);
+      await lockCommercialBuyerEmail(tx, email);
       const [affiliate] = await tx.select().from(affiliateProfiles).where(eq(affiliateProfiles.referralCode, code)).limit(1);
       if (!affiliate || affiliate.status !== "active") throw new CheckoutUnavailable("unavailable");
       const [plan] = await tx.select().from(commercialPlans).where(and(eq(commercialPlans.slug, planSlug),
         eq(commercialPlans.visible, true), eq(commercialPlans.publiclyAvailable, true), eq(commercialPlans.acceptsAffiliate, true))).limit(1);
       if (!plan) throw new CheckoutUnavailable("unavailable");
-      let [customer] = await tx.select().from(commercialCustomers)
-        .where(and(eq(commercialCustomers.email, email), eq(commercialCustomers.affiliateProfileId, affiliate.id))).limit(1);
+      const referral = await commercialReferralByEmail(tx, email);
+      const buyers = await commercialBuyersByEmail(tx, email);
+      let customer = buyers[0];
+      if (buyers.length > 1 || (customer && customer.affiliateProfileId !== affiliate.id)
+        || (referral && referral.affiliateProfileId !== affiliate.id)) throw new CheckoutUnavailable("unavailable");
       if (customer && customer.onboardingStatus !== "awaiting_payment") throw new CheckoutUnavailable("paid");
       if (!customer) {
         [customer] = await tx.insert(commercialCustomers).values({
           name, email, affiliateProfileId: affiliate.id, commissionRateBps: affiliate.commissionRateBps,
         }).returning();
+      }
+      if (referral && !referral.customerId) {
+        await tx.update(commercialReferrals).set({ customerId: customer!.id, updatedAt: now }).where(eq(commercialReferrals.id, referral.id));
       }
       const details = { email, stripeCustomerId: customer!.stripeCustomerId };
       let [offer] = await tx.select().from(commercialOffers).where(and(eq(commercialOffers.customerId, customer!.id),
@@ -87,7 +97,7 @@ export async function POST(request: Request, context: RouteContext) {
       if (offer && (offer.planName !== plan.name || offer.monthlyAmountCents !== plan.monthlyAmountCents
         || offer.setupAmountCents !== plan.setupAmountCents || offer.currency !== plan.currency)) throw new CheckoutUnavailable("in_progress");
       // An email address alone does not entitle another browser to a Stripe bearer URL.
-      if (offer?.submissionKey && ![submissionKey, rawSubmissionKey].includes(offer.submissionKey)) throw new CheckoutUnavailable("in_progress");
+      if (offer && (!offer.submissionKey || ![submissionKey, rawSubmissionKey].includes(offer.submissionKey))) throw new CheckoutUnavailable("in_progress");
       if (!offer) {
         [offer] = await tx.insert(commercialOffers).values({
           customerId: customer!.id, tokenHash: checkoutDigest(randomBytes(32).toString("base64url")), submissionKey,

@@ -124,5 +124,65 @@
     "copied": "Lien de parrainage copié.",
     "paypalSaved": "Courriel PayPal enregistré.",
     "paypalFailed": "Impossible d'enregistrer le courriel PayPal."
+  },
+  "pricing": {
+    "title": "Calculateur de prix",
+    "approvalNotice": "Les estimations sont soumises à une approbation commerciale finale.",
+    "capabilities": "Fonctionnalités requises",
+    "calculate": "Calculer le prix",
+    "calculating": "Calcul en cours…",
+    "sending": "Envoi en cours…",
+    "submit": "Soumettre pour examen",
+    "received": "Votre demande a été reçue pour examen.",
+    "quoteError": "Impossible de calculer le prix. Vérifiez les données et réessayez.",
+    "submitError": "Impossible d’envoyer la demande. Vérifiez les coordonnées et indiquez le volume de prospects ou d’appels.",
+    "quoteUnavailable": "Le prix est indisponible pour le moment. Vous pouvez tout de même soumettre la recommandation.",
+    "estimatedUsage": "Le volume ou la durée des appels est estimé.",
+    "monthly": "Abonnement mensuel estimé",
+    "setup": "Frais de mise en service estimés",
+    "voiceMinutes": "Minutes d’appel incluses",
+    "commission": "Commission mensuelle potentielle",
+    "businessDetails": "Coordonnées de l’entreprise",
+    "pipeline": "Recommandations",
+    "pipelineCommission": "Commission mensuelle potentielle de {{amount}}",
+    "loading": "Chargement des recommandations…",
+    "loadError": "Impossible de charger les recommandations.",
+    "retry": "Réessayer",
+    "empty": "Les recommandations envoyées apparaîtront ici.",
+    "fields": {
+      "leads": "Prospects mensuels estimés",
+      "inboundCalls": "Appels entrants mensuels (si connus)",
+      "callSeconds": "Durée moyenne d’un appel (secondes, si connue)",
+      "locations": "Établissements",
+      "requirements": "Besoins supplémentaires (facultatif)",
+      "businessName": "Nom de l’entreprise",
+      "contactName": "Nom du contact",
+      "email": "Courriel professionnel",
+      "phone": "Téléphone professionnel",
+      "industry": "Secteur"
+    },
+    "capability": {
+      "voice": "Réceptionniste IA",
+      "outbound": "Appels sortants",
+      "transfer": "Transferts vers une personne",
+      "recording": "Enregistrements d’appels",
+      "email": "Courriels transactionnels",
+      "sms": "SMS (indisponible)"
+    },
+    "statuses": {
+      "submitted": "Soumise",
+      "under_review": "En cours d’examen",
+      "offer_sent": "Offre envoyée",
+      "converted": "Convertie",
+      "closed": "Clôturée"
+    },
+    "inquiry": {
+      "heading": "Présentez votre entreprise",
+      "title": "Demander une offre personnalisée",
+      "intro": "Indiquez le nombre de prospects ou d’appels mensuels pour nous aider à évaluer vos besoins.",
+      "description": "Envoyez vos coordonnées et vos volumes pour examen. L’affilié qui vous recommande peut toucher une commission.",
+      "submit": "Envoyer la demande"
+    },
+    "confirmedCommission": "Commission enregistrée de {{amount}}"
   }
 }

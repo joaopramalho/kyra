@@ -32,7 +32,7 @@ export function affiliatePortalHostPath(input: {
     path === "/favicon.ico" ||
     SAFE_STATIC_PATH.test(path) ||
     (path.startsWith("/api/auth/") && Boolean(pilotAdminRoute(path, { affiliateProgramEnabled: true }))) ||
-    path === "/api/affiliate" ||
+    (path === "/api/affiliate" || path === "/api/affiliate/pricing") ||
     path.startsWith("/_next/static/")
   ) return path;
   return false;

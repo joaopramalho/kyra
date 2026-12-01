@@ -49,11 +49,16 @@ export default defineConfig({
     env: {
       PORT: new URL(baseURL).port || "13000",
       APP_BASE_URL: baseURL,
+      SITE_URL: "https://marketing.example.invalid",
       AUTH_TRUSTED_ORIGINS: baseURL,
       ...testSecrets,
       BETTER_AUTH_USE_SECURE_COOKIES: "false",
       REQUIRE_EMAIL_VERIFICATION: "true",
       NEXT_PUBLIC_AFFILIATE_PROGRAM_ENABLED: "true",
+      // Only a synthetic billing configuration is used in this loopback browser suite.
+      STRIPE_BILLING_ENABLED: "true",
+      STRIPE_SECRET_KEY: "sk_test_local_commercial_fixture",
+      STRIPE_WEBHOOK_SECRET: "whsec_local_commercial_fixture",
       // The isolated test server is reachable only on localhost, and each spec
       // mints a unique `x-real-ip` per user so auth rate limits stay per-test
       // instead of collapsing into one shared bucket. Never copy this to a

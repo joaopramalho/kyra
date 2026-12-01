@@ -307,3 +307,4 @@ export * from "./lmc";
 
 export * from "./lmc-tenant-config";
 export * from "./superadmin";
+export * from "./commercial-pricing";

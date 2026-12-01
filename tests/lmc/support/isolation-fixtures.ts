@@ -192,6 +192,13 @@ export async function seedIsolationFixtures(
         let progress = false;
         const next: AuditTable[] = [];
         for (const table of pending) {
+          // Both tenant identities must be denied against the same persisted global setting.
+          const singleton = table.name === "commercial_pricing_settings" && tenant === b ? a.rows.get(table.name) : undefined;
+          if (singleton) {
+            tenant.rows.set(table.name, singleton);
+            progress = true;
+            continue;
+          }
           try {
             const values = buildIsolationRow(table, tenant);
             const columns = Object.keys(values);
