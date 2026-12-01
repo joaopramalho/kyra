@@ -11,7 +11,7 @@ function money(cents: number | null, currency: string | null) {
 }
 
 export function ManagedClientUnitEconomics({ data }: { data: Data }) {
-  return <Surface className="p-5 sm:p-6">
+  return <Surface id="unit-economics" className="p-5 sm:p-6">
     <div><h2 className="text-lg font-semibold">Unit economics</h2><p className="mt-1 text-sm text-muted-foreground">Internal finance data · direct contribution excludes infrastructure, taxes, and unrecorded discounts. It is not net profit.</p></div>
     {!data.billingHistoryAvailable && <p className="mt-4 rounded-md border border-border p-3 text-sm text-muted-foreground">No synced commercial transaction history is available for this tenant.</p>}
     <div className="mt-4 overflow-x-auto">

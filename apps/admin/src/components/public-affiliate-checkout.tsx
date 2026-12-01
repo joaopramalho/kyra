@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 
 import { CheckoutLoading, CheckoutSummary, checkoutMoney } from "@/components/commercial-checkout-layout";
+import { PublicAffiliateInquiry } from "@/components/public-affiliate-inquiry";
 import { CheckoutContactForm } from "@/components/checkout-contact-form";
 import { surfaceClassName } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
@@ -11,6 +13,8 @@ import { Button } from "@/components/ui/button";
 type Plan = { slug: string; name: string; description: string; monthlyAmountCents: number; setupAmountCents: number; currency: string };
 
 export function PublicAffiliateCheckout({ code, canceled }: { code: string; canceled: boolean }) {
+  const { t } = useTranslation("affiliate");
+  const [inquiryAvailable, setInquiryAvailable] = useState(false);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [slug, setSlug] = useState("");
   const [status, setStatus] = useState("loading");
@@ -31,7 +35,8 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
         }
         setPlans(data.plans);
         setSlug(data.plans[0]?.slug ?? "");
-        setStatus(data.plans.length ? "loaded" : "unavailable");
+        setInquiryAvailable(Boolean(data.inquiryAvailable));
+        setStatus(data.plans.length || data.inquiryAvailable ? "loaded" : "unavailable");
       } catch {
         if (!abort.signal.aborted) setStatus("retry");
       }
@@ -53,8 +58,8 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
   const selected = plans.find((plan) => plan.slug === slug);
   return (
     <main className="mx-auto max-w-5xl px-4 py-8 sm:px-8 sm:py-14">
-      <div className="mb-6 sm:mb-8"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Choose your plan</h1>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">Select a subscription and review your total before paying.</p>
+      <div className="mb-6 sm:mb-8"><h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{inquiryAvailable && !selected ? t("pricing.inquiry.heading") : "Choose your plan"}</h1>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground sm:text-base">{inquiryAvailable && !selected ? t("pricing.inquiry.intro") : "Select a subscription and review your total before paying."}</p>
       </div>
       {status === "loading" ? <CheckoutLoading /> : selected ? (
         <div className="grid gap-5 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
@@ -95,7 +100,7 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
             <p className="px-1 text-xs leading-5 text-muted-foreground">The referring affiliate may earn a commission. If you use a promotion code, Stripe shows your updated total before you pay.</p>
           </div>
         </div>
-      ) : (
+      ) : status !== "loaded" && (
         <section className={cn(surfaceClassName, "max-w-xl  p-6 shadow-sm")}>
           <h2 className="text-xl font-semibold">{status === "retry" ? "We couldn’t load the plans" : "This referral link is unavailable"}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{status === "retry" ? "Check your connection and try again." : "Ask the person who shared the link for help."}</p>
@@ -105,6 +110,7 @@ export function PublicAffiliateCheckout({ code, canceled }: { code: string; canc
           }}>Try again</Button>}
         </section>
       )}
+      {inquiryAvailable && status === "loaded" && <div className={selected ? "mt-8" : ""}><PublicAffiliateInquiry endpoint={`${endpoint}/inquiry`} /></div>}
     </main>
   );
 }

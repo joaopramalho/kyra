@@ -1287,6 +1287,29 @@ export const commercialOffers = pgTable(
   (table) => [uniqueIndex("commercial_offers_token_hash_unique").on(table.tokenHash), uniqueIndex("commercial_offers_submission_key_unique").on(table.submissionKey), uniqueIndex("commercial_offers_checkout_session_unique").on(table.checkoutSessionId), index("commercial_offers_status_created_idx").on(table.status, table.createdAt)],
 );
 
+export const commercialPricingSettings = pgTable("commercial_pricing_settings", {
+  id: integer("id").primaryKey(),
+  version: integer("version").notNull(),
+  assumptions: jsonb("assumptions").notNull(),
+  ...timestamps,
+});
+
+export const commercialReferrals = pgTable("commercial_referrals", {
+  id: uuid("id").defaultRandom().primaryKey(),
+  affiliateProfileId: uuid("affiliate_profile_id").notNull().references(() => affiliateProfiles.id, { onDelete: "cascade" }),
+  customerId: uuid("customer_id").references(() => commercialCustomers.id, { onDelete: "set null" }).unique(),
+  offerId: uuid("offer_id").references(() => commercialOffers.id, { onDelete: "set null" }).unique(),
+  businessName: text("business_name").notNull(),
+  contactName: text("contact_name").notNull(),
+  email: text("email").notNull().unique(),
+  phone: text("phone").notNull(),
+  industry: text("industry").notNull(),
+  status: varchar("status", { length: 24 }).default("submitted").notNull(),
+  estimate: jsonb("estimate").notNull(),
+  approval: jsonb("approval"),
+  ...timestamps,
+}, (table) => [index("commercial_referrals_affiliate_created_idx").on(table.affiliateProfileId, table.createdAt)]);
+
 export const commercialPayments = pgTable(
   "commercial_payments",
   {
@@ -2240,6 +2263,8 @@ export const schema = {
   affiliatePayoutItems,
   affiliateCommissions,
   commercialCustomers,
+  commercialPricingSettings,
+  commercialReferrals,
   commercialPlans,
   commercialOffers,
   commercialPayments,

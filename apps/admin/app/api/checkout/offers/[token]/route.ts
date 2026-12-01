@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { commercialCustomers, commercialOffers, withBusinessTransaction } from "@lobbystack/db";
+import { commercialBuyersByEmail, commercialReferralByEmail, lockCommercialBuyerEmail } from "@lobbystack/domain";
 import { StripeBillingProvider, StripeCheckoutPricingError, stripeCheckoutAmountDue, type StripeCheckoutFailureStage } from "@lobbystack/providers";
 import { getAppDatabase, readJson } from "@/lib/api-helpers";
 import { checkoutDigest, CheckoutUnavailable, claimCheckoutAttempt, continueCheckoutAttempt, getCheckoutOfferState } from "@/lib/commercial-checkout-attempt";
@@ -78,6 +79,12 @@ export async function POST(request: Request, context: RouteContext) {
       const [customer] = await tx.select().from(commercialCustomers).where(eq(commercialCustomers.id, offer.customerId)).for("update").limit(1);
       if (!customer) throw new CheckoutUnavailable("unavailable");
       if (invalidDetails && !(offer.checkoutAttemptKey && customer.email)) return null;
+      if (!customer.email) {
+        await lockCommercialBuyerEmail(tx, email);
+        if ((await commercialBuyersByEmail(tx, email)).length || await commercialReferralByEmail(tx, email)) {
+          throw new CheckoutUnavailable("unavailable");
+        }
+      }
       const details = { email: customer.email || email, stripeCustomerId: customer.stripeCustomerId };
       const attempt = await claimCheckoutAttempt(tx, offer, details, config, now);
       if (attempt.checkoutAttemptKey !== offer.checkoutAttemptKey && (!customer.email || !customer.name)) {

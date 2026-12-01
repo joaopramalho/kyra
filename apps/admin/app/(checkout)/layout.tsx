@@ -11,5 +11,5 @@ export const metadata = { ...appMetadata, referrer: "no-referrer", robots: { ind
 
 export default async function CommercialCheckoutLayout({ children }: { children: React.ReactNode }) {
   const { locale, source } = localeFromRequestHeaders(await headers());
-  return <RootDocument locale={locale} localeSource={source} namespaces={PUBLIC_ROUTE_NAMESPACES}><CheckoutLayout>{children}</CheckoutLayout></RootDocument>;
+  return <RootDocument locale={locale} localeSource={source} namespaces={[...PUBLIC_ROUTE_NAMESPACES, "affiliate"]}><CheckoutLayout>{children}</CheckoutLayout></RootDocument>;
 }

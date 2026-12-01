@@ -24,6 +24,19 @@ describe("pilot affiliate and commercial route policy", () => {
     expect(pilotAdminRoute("/api/internal/superadmin/unknown", { affiliateProgramEnabled: true })).toBeUndefined();
     expect(pilotAdminRoute("/api/affiliate/%2fother", { affiliateProgramEnabled: true })).toBeUndefined();
   });
+
+  it("permits only the reviewed commercial pricing and inquiry methods", () => {
+    const pricing = "/api/affiliate/pricing";
+    const inquiry = "/api/checkout/affiliate/referral-code/inquiry";
+    const review = "/api/internal/superadmin/commercial/referrals";
+    const enabled = { affiliateProgramEnabled: true };
+    for (const path of [pricing, inquiry, review]) expect(pilotAdminRoute(path)).toBeUndefined();
+    expect(pilotAdminRoute(pricing, enabled)?.methods).toEqual(["GET", "HEAD", "OPTIONS", "POST", "PUT"]);
+    expect(pilotAdminRoute(inquiry, enabled)?.methods).toEqual(["POST", "OPTIONS"]);
+    expect(pilotAdminRoute(review, enabled)?.methods).toEqual(["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH"]);
+    expect(pilotAdminRoute(`${pricing}/unknown`, enabled)).toBeUndefined();
+    expect(pilotAdminRoute(`${inquiry}/unknown`, enabled)).toBeUndefined();
+  });
 });
 
 describe("pilot route allowlist for service intake", () => {

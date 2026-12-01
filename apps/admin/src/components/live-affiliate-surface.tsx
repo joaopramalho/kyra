@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { localizeMarketingHref } from "@/lib/marketing-site-url";
 import { resolveLocale, type SupportedLocale } from "@/lib/locale";
 
+import { AffiliatePricingPanel } from "./affiliate-pricing-panel";
 import { PageSurface } from "./page-surface";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
@@ -104,8 +105,9 @@ export function LiveAffiliateSurface() {
       </div>
 
       <Tabs defaultValue="quickstart">
-        <TabsList className="max-w-full flex-wrap justify-start gap-y-3 group-data-horizontal/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none" variant="line"><TabsTrigger value="quickstart">{t("tabs.quickstart")}</TabsTrigger><TabsTrigger value="earnings">{t("tabs.earnings")}</TabsTrigger><TabsTrigger value="payouts">{t("tabs.payouts")}</TabsTrigger><TabsTrigger value="faq">{t("tabs.faq")}</TabsTrigger><TabsTrigger value="settings">{t("settings.open")}</TabsTrigger></TabsList>
+        <TabsList className="max-w-full flex-wrap justify-start gap-y-3 group-data-horizontal/tabs:h-auto [&>[data-slot=tabs-trigger]]:flex-none" variant="line"><TabsTrigger value="quickstart">{t("tabs.quickstart")}</TabsTrigger>{profile?.status === "active" && <TabsTrigger value="pricing">{t("pricing.title")}</TabsTrigger>}<TabsTrigger value="earnings">{t("tabs.earnings")}</TabsTrigger><TabsTrigger value="payouts">{t("tabs.payouts")}</TabsTrigger><TabsTrigger value="faq">{t("tabs.faq")}</TabsTrigger><TabsTrigger value="settings">{t("settings.open")}</TabsTrigger></TabsList>
         <TabsContent className="pt-4" value="quickstart"><div className="grid gap-4 md:grid-cols-3">{["share", "resources", "receive"].map((key) => <Card key={key}><CardHeader><CardTitle>{t(`quickstart.${key}.title`)}</CardTitle><CardDescription>{t(`quickstart.${key}.description`)}</CardDescription></CardHeader></Card>)}</div></TabsContent>
+        {profile?.status === "active" && <TabsContent className="pt-4" value="pricing"><AffiliatePricingPanel /></TabsContent>}
         <TabsContent className="pt-4" value="earnings"><CommissionsTable commissions={data?.commissions ?? []} locale={locale} t={t} /></TabsContent>
         <TabsContent className="pt-4" value="payouts"><PayoutsTable locale={locale} payoutEmail={profile?.payoutEmail ?? null} payouts={data?.payouts ?? []} t={t} /></TabsContent>
         <TabsContent className="pt-4" value="faq"><div className="grid gap-4 md:grid-cols-2">{["when", "minimum", "method", "refunds"].map((key) => <Card key={key}><CardHeader><CardTitle>{t(`faq.${key}.question`)}</CardTitle><CardDescription>{t(`faq.${key}.answer`)}</CardDescription></CardHeader></Card>)}</div></TabsContent>

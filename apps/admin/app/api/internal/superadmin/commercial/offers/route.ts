@@ -1,8 +1,10 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { affiliateProfiles, billingAccounts, billingCheckoutRequests, businesses, commercialCustomers, commercialOffers, commercialPlans, platformAdminAuditEvents, withBusinessTransaction } from "@lobbystack/db";
+import { commercialBuyersByEmail, commercialReferralByEmail, createCommercialReferralOffer, lockCommercialBuyerEmail } from "@lobbystack/domain";
 import { stripeCheckoutAmountDue } from "@lobbystack/providers";
 import { asApiResponse, getAppDatabase, readJson } from "@/lib/api-helpers";
 import { requireSuperAdminSession } from "@/lib/superadmin";
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
     const planName = typeof input.planName === "string" ? input.planName.trim().slice(0, 120) : "";
     const email = typeof input.customerEmail === "string" ? input.customerEmail.trim().toLowerCase() : "";
     const notes = typeof input.internalNotes === "string" ? input.internalNotes.trim().slice(0, 4000) : null;
-    if (!name || !planName) throw new Error("Customer and plan names are required.");
+    if (!planName || (!input.referralId && !name)) throw Object.assign(new Error("Customer and plan names are required."), { status: 400 });
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Customer email is invalid.");
     const monthlyAmountCents = cents(input.monthlyAmountCents, "Monthly amount");
     const setupAmountCents = cents(input.setupAmountCents, "Setup amount", true);
@@ -75,6 +77,27 @@ export async function POST(request: Request) {
     const origin = process.env.APP_BASE_URL?.replace(/\/$/, "");
     if (!origin) throw new Error("APP_BASE_URL is required to create commercial payment links.");
     const offer = await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id }, async (tx) => {
+      if (input.referralId !== undefined) {
+        const terms = z.object({
+          referralId: z.uuid(), expectedVersion: z.number().int().min(0), expectedReferralUpdatedAt: z.iso.datetime(),
+          includedVoiceMinutes: z.number().int().min(0).max(maxCents),
+          includedOutboundCalls: z.number().int().min(0).max(maxCents),
+          overrideReason: z.string().trim().max(1_000).optional(),
+          authorizeBelowPolicy: z.boolean().optional(),
+        }).safeParse(input);
+        if (!terms.success || discountAmountCents !== 0) throw Object.assign(new Error("Review the referral pricing and allowances before approving."), { status: 400 });
+        const { authorizeBelowPolicy, overrideReason, ...approval } = terms.data;
+        return createCommercialReferralOffer(tx, {
+          ...approval, ...(authorizeBelowPolicy && overrideReason ? { overrideReason } : {}),
+          offerId, tokenHash, actorUserId: session.user.id, planName, monthlyAmountCents, setupAmountCents, expiresAt,
+        });
+      }
+      if (email) {
+        await lockCommercialBuyerEmail(tx, email);
+        if ((await commercialBuyersByEmail(tx, email)).length || await commercialReferralByEmail(tx, email)) {
+          throw Object.assign(new Error("This email already has a customer or referral record. Open that record to continue."), { status: 409 });
+        }
+      }
       if (tenantId) {
         const tenant = (await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, tenantId)).limit(1))[0];
         if (!tenant) throw new Error("The selected tenant does not exist.");

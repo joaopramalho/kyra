@@ -124,5 +124,65 @@
     "copied": "Referral link copied.",
     "paypalSaved": "PayPal email saved.",
     "paypalFailed": "Could not save PayPal email."
+  },
+  "pricing": {
+    "title": "Pricing calculator",
+    "approvalNotice": "Estimates are subject to final commercial approval.",
+    "capabilities": "Required capabilities",
+    "calculate": "Calculate estimate",
+    "calculating": "Calculating…",
+    "sending": "Submitting…",
+    "submit": "Submit for review",
+    "received": "Your submission was received for review.",
+    "quoteError": "Could not calculate an estimate. Check the usage fields and try again.",
+    "submitError": "Could not submit. Check the required details and enter monthly leads or calls.",
+    "quoteUnavailable": "An estimate is currently unavailable. You can still submit this referral for review.",
+    "estimatedUsage": "Call volume or duration uses an estimate.",
+    "monthly": "Estimated monthly subscription",
+    "setup": "Estimated setup fee",
+    "voiceMinutes": "Included voice minutes",
+    "commission": "Potential monthly commission",
+    "businessDetails": "Business details",
+    "pipeline": "Referrals",
+    "pipelineCommission": "Potential monthly commission {{amount}}",
+    "loading": "Loading referrals…",
+    "loadError": "Referrals could not be loaded.",
+    "retry": "Try again",
+    "empty": "Your submitted referrals will appear here.",
+    "fields": {
+      "leads": "Estimated monthly leads",
+      "inboundCalls": "Monthly inbound calls (if known)",
+      "callSeconds": "Average call length (seconds, if known)",
+      "locations": "Business locations",
+      "requirements": "Additional requirements (optional)",
+      "businessName": "Business name",
+      "contactName": "Contact name",
+      "email": "Business email",
+      "phone": "Business phone",
+      "industry": "Industry"
+    },
+    "capability": {
+      "voice": "AI receptionist",
+      "outbound": "Outbound calls",
+      "transfer": "Human transfers",
+      "recording": "Call recordings",
+      "email": "Transactional email",
+      "sms": "SMS (unavailable)"
+    },
+    "statuses": {
+      "submitted": "Submitted",
+      "under_review": "Under review",
+      "offer_sent": "Offer sent",
+      "converted": "Converted",
+      "closed": "Closed"
+    },
+    "inquiry": {
+      "heading": "Tell us about your business",
+      "title": "Request a custom offer",
+      "intro": "Share your monthly lead or call volume so we can review your needs.",
+      "description": "Send your contact and usage details for review. The referring affiliate may earn a commission.",
+      "submit": "Send business inquiry"
+    },
+    "confirmedCommission": "Recorded commission {{amount}}"
   }
 }

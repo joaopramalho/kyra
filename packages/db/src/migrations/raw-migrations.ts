@@ -102,6 +102,7 @@ export const SCHEMA_MIGRATIONS = [
   "0094_worker_heartbeat_lifecycle.sql",
   "0095_checkout_attempt.sql",
   "0096_dispatcher_stripe_revenue.sql",
+  "0097_commercial_referral_pricing.sql",
 ] as const;
 
 const CONCURRENT_INDEX_DIRECTIVE = /^-- lobbystack:concurrent-index ([a-z][a-z0-9_]*)$/m;

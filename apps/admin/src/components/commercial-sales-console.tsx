@@ -2,8 +2,11 @@
 /* eslint-disable jsx-a11y/label-has-associated-control -- labels wrap the custom Input controls used throughout this form. */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { Check, Copy, Link2, LoaderCircle, Plus, RefreshCw } from "lucide-react";
 
+import { CommercialPricingConsole, type ReferralOfferDraft } from "@/components/commercial-pricing-console";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +28,12 @@ function cents(value: string): number | null {
 function money(amount: number, currency = "usd") { return new Intl.NumberFormat("en-US", { style: "currency", currency: currency.toUpperCase() }).format(amount / 100); }
 
 export function CommercialSalesConsole() {
+  const { t } = useTranslation(["affiliate", "internal"]);
+  const cache = useQueryClient();
+  const [referralDraft, setReferralDraft] = useState<ReferralOfferDraft | null>(null);
+  const [overrideReason, setOverrideReason] = useState("");
+  const [authorizedOverride, setAuthorizedOverride] = useState(false);
+  const [paymentUrl, setPaymentUrl] = useState("");
   const [offers, setOffers] = useState<Offer[]>([]);
   const [plans, setPlans] = useState<Plan[]>([customPlan]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -72,19 +81,51 @@ export function CommercialSalesConsole() {
     setPlanName(plan.name); setMonthly(plan.monthly); setSetup(plan.setup);
   }
 
+  function fillReferralOffer(draft: ReferralOfferDraft) {
+    setReferralDraft(draft);
+    setPlanName("Custom");
+    setCustomerName(draft.name);
+    setCustomerEmail(draft.email);
+    setMonthly((draft.monthlyCents / 100).toFixed(2));
+    setSetup((draft.setupCents / 100).toFixed(2));
+    setDiscount("0.00");
+    setAffiliateProfileId("");
+    setTenantId("");
+    setInternalNotes("");
+    setAuthorizedOverride(false);
+    setOverrideReason("");
+    setPaymentUrl("");
+    document.getElementById("create-commercial-offer")?.scrollIntoView({ block: "start" });
+  }
+
+  function clearReferralOffer() {
+    setReferralDraft(null);
+    setMonthly("");
+    setSetup("0.00");
+    setCustomerName("");
+    setCustomerEmail("");
+    setAuthorizedOverride(false);
+    setOverrideReason("");
+  }
+
   async function createOffer(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError("");
     const monthlyAmountCents = cents(monthly); const setupAmountCents = cents(setup || "0"); const discountAmountCents = cents(discount || "0");
     if (monthlyAmountCents === null || setupAmountCents === null || discountAmountCents === null) { setError("Enter prices using dollars and cents, such as 499.00."); setBusy(false); return; }
     const expiresAt = expiresInDays ? new Date(Date.now() + Number(expiresInDays) * 86_400_000).toISOString() : null;
     try {
-      const response = await fetch("/api/internal/superadmin/commercial/offers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName, customerEmail, planName: planName === "Custom" ? customOfferName : planName, monthlyAmountCents, setupAmountCents, discountAmountCents, leadAllowance: planName === "Custom" ? null : selectedPlan.leads ? Number(selectedPlan.leads) : null, tenantId: tenantId || null, affiliateProfileId: affiliateProfileId || null, internalNotes, expiresAt }) });
+      const response = await fetch("/api/internal/superadmin/commercial/offers", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ customerName, customerEmail, planName: planName === "Custom" ? customOfferName : planName, monthlyAmountCents, setupAmountCents, discountAmountCents, leadAllowance: planName === "Custom" ? null : selectedPlan.leads ? Number(selectedPlan.leads) : null, tenantId: tenantId || null, affiliateProfileId: affiliateProfileId || null, internalNotes, expiresAt,
+        ...(referralDraft ? { referralId: referralDraft.referralId, expectedVersion: referralDraft.expectedVersion, expectedReferralUpdatedAt: referralDraft.expectedReferralUpdatedAt,
+          includedVoiceMinutes: referralDraft.includedVoiceMinutes, includedOutboundCalls: referralDraft.includedOutboundCalls,
+          authorizeBelowPolicy: authorizedOverride, overrideReason } : {}),
+      }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error ?? "Offer could not be created.");
-      await navigator.clipboard.writeText(data.paymentUrl);
-      setCopiedId(data.id);
+      setPaymentUrl(data.paymentUrl);
+      if (await navigator.clipboard?.writeText(data.paymentUrl).then(() => true, () => false)) setCopiedId(data.id);
+      if (referralDraft) clearReferralOffer();
       setCustomerName(""); setCustomerEmail(""); setInternalNotes(""); setAffiliateProfileId(""); setTenantId("");
-      await refresh();
+      await Promise.all([refresh(), cache.invalidateQueries({ queryKey: ["commercial-referral-review"] })]);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Offer could not be created."); }
     finally { setBusy(false); }
   }
@@ -146,22 +187,37 @@ export function CommercialSalesConsole() {
   return <div className="space-y-8">
     {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm text-destructive">{error}</div>}
     <section aria-label="Commercial overview" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{[["Monthly recurring revenue", money(overview.mrr)], ["Active paid subscriptions", String(overview.activeSubscriptions)], ["New this month", String(overview.newSubscriptions)], ["Setup fees sold", money(overview.setupFeesSold)], ["Cash collected, net of refunds", money(overview.cashCollected)], ["Failed invoice payments", String(overview.failedPayments)], ["Paid, awaiting onboarding", String(overview.awaitingOnboarding)], ["Awaiting tenant association", String(overview.awaitingTenant)], ["Pending commissions", money(overview.pendingCommissions)], ["Available commissions", money(overview.availableCommissions)], ["Paid commissions", money(overview.paidCommissions)]].map(([label, value]) => <div className={`${surfaceClassName} p-4`} key={label}><p className="text-xs text-muted-foreground">{label}</p><p className="mt-2 text-xl font-semibold tabular-nums">{value}</p></div>)}</section>
-    <section className={`${surfaceClassName} p-5 sm:p-7`}>
+    <CommercialPricingConsole onOffer={fillReferralOffer} />
+    <section className={`${surfaceClassName} scroll-mt-4 p-5 sm:p-7`} id="create-commercial-offer">
       <div className="mb-6 flex items-start justify-between gap-4"><div><h2 className="text-lg font-semibold">Create payment offer</h2><p className="mt-1 text-sm text-muted-foreground">The hosted link collects payment details through Stripe. Tenant setup remains a manual step.</p></div><span className="rounded-full bg-muted p-2 text-muted-foreground"><Link2 className="size-4" /></span></div>
+      {referralDraft && <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 text-sm">
+        <p>{t("internal:pricing.internal.linked", { name: referralDraft.name, minutes: referralDraft.includedVoiceMinutes, outbound: referralDraft.includedOutboundCalls })}</p>
+        <Button size="sm" variant="ghost" type="button" onClick={clearReferralOffer}>{t("internal:pricing.internal.clear")}</Button>
+      </div>}
       <form className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" onSubmit={createOffer}>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Customer or company</span><Input required maxLength={180} value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Email (optional)</span><Input type="email" value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} /></label>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Preset (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={plans.find((plan) => plan.name === planName)?.slug ?? customPlan.slug} onChange={(event) => changePlan(event.target.value)}><option value={customPlan.slug}>Custom negotiated offer</option>{plans.filter((plan) => plan.visible && plan.slug !== customPlan.slug).map((plan) => <option key={plan.slug} value={plan.slug}>{plan.name}</option>)}</select></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Customer or company</span><Input required readOnly={Boolean(referralDraft)} maxLength={180} value={customerName} onChange={(event) => setCustomerName(event.target.value)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Email (optional)</span><Input type="email" readOnly={Boolean(referralDraft)} value={customerEmail} onChange={(event) => setCustomerEmail(event.target.value)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Preset (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={plans.find((plan) => plan.name === planName)?.slug ?? customPlan.slug} disabled={Boolean(referralDraft)} onChange={(event) => changePlan(event.target.value)}><option value={customPlan.slug}>Custom negotiated offer</option>{plans.filter((plan) => plan.visible && plan.slug !== customPlan.slug).map((plan) => <option key={plan.slug} value={plan.slug}>{plan.name}</option>)}</select></label>
         {planName === "Custom" && <label className="space-y-1.5 text-sm"><span className="font-medium">Offer name</span><Input required maxLength={120} value={customOfferName} onChange={(event) => setCustomOfferName(event.target.value)} /></label>}
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Monthly price (USD)</span><Input inputMode="decimal" required value={monthly} onChange={(event) => setMonthly(event.target.value)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Monthly price (USD)</span><Input inputMode="decimal" required readOnly={Boolean(referralDraft)} value={monthly} onChange={(event) => setMonthly(event.target.value)} /></label>
         <label className="space-y-1.5 text-sm"><span className="font-medium">One-time setup (USD)</span><Input inputMode="decimal" value={setup} onChange={(event) => setSetup(event.target.value)} /></label>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Discount today (USD)</span><Input inputMode="decimal" value={discount} onChange={(event) => setDiscount(event.target.value)} /></label>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Existing tenant (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={tenantId} onChange={(event) => setTenantId(event.target.value)}><option value="">No tenant yet</option>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} · {tenant.slug}</option>)}</select></label>
-        <label className="space-y-1.5 text-sm"><span className="font-medium">Affiliate (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={affiliateProfileId} onChange={(event) => setAffiliateProfileId(event.target.value)}><option value="">No affiliate</option>{affiliates.map((affiliate) => <option key={affiliate.id} value={affiliate.id}>{affiliate.userName ?? affiliate.email} · {(affiliate.commissionRateBps / 100).toFixed(2)}%</option>)}</select></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Discount today (USD)</span><Input inputMode="decimal" readOnly={Boolean(referralDraft)} value={discount} onChange={(event) => setDiscount(event.target.value)} /></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Existing tenant (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={tenantId} disabled={Boolean(referralDraft)} onChange={(event) => setTenantId(event.target.value)}><option value="">No tenant yet</option>{tenants.map((tenant) => <option key={tenant.id} value={tenant.id}>{tenant.name} · {tenant.slug}</option>)}</select></label>
+        <label className="space-y-1.5 text-sm"><span className="font-medium">Affiliate (optional)</span><select className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" value={affiliateProfileId} disabled={Boolean(referralDraft)} onChange={(event) => setAffiliateProfileId(event.target.value)}><option value="">No affiliate</option>{affiliates.map((affiliate) => <option key={affiliate.id} value={affiliate.id}>{affiliate.userName ?? affiliate.email} · {(affiliate.commissionRateBps / 100).toFixed(2)}%</option>)}</select></label>
         <label className="space-y-1.5 text-sm"><span className="font-medium">Link expires in days (blank for no expiry)</span><Input inputMode="numeric" min="1" max="365" value={expiresInDays} onChange={(event) => setExpiresInDays(event.target.value)} /></label>
-        <label className="space-y-1.5 text-sm sm:col-span-2 lg:col-span-3"><span className="font-medium">Internal notes</span><textarea className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" maxLength={4000} value={internalNotes} onChange={(event) => setInternalNotes(event.target.value)} /></label>
-        <div className="flex items-center gap-3 sm:col-span-2 lg:col-span-3"><Button disabled={busy} type="submit">{busy ? <LoaderCircle className="size-4 animate-spin" /> : copiedId ? <Check className="size-4" /> : <Plus className="size-4" />}{busy ? "Creating…" : copiedId ? "Link created and copied" : "Create and copy payment link"}</Button><span className="text-xs text-muted-foreground">Monthly: {monthly && cents(monthly) !== null ? money(cents(monthly)!) : "—"} · Setup: {setup && cents(setup) !== null ? money(cents(setup)!) : money(0)}</span></div>
+        <label className="space-y-1.5 text-sm sm:col-span-2 lg:col-span-3"><span className="font-medium">Internal notes</span><textarea className="min-h-20 w-full rounded-md border border-input bg-background px-3 py-2 text-sm" maxLength={4000} disabled={Boolean(referralDraft)} value={internalNotes} onChange={(event) => setInternalNotes(event.target.value)} /></label>
+        {referralDraft?.belowPolicy && <fieldset className="space-y-3 rounded-lg border border-destructive/40 p-3 sm:col-span-2 lg:col-span-3">
+          <legend className="px-1 text-sm font-semibold">{t("internal:pricing.internal.override")}</legend>
+          <label className="flex items-center gap-2 text-sm"><input className="accent-primary" type="checkbox" checked={authorizedOverride}
+            required onChange={(event) => setAuthorizedOverride(event.target.checked)} />{t("internal:pricing.internal.confirmOverride")}</label>
+          <label className="block space-y-1.5 text-sm"><span>{t("internal:pricing.internal.justification")}</span>
+            <Input required minLength={10} maxLength={1000} value={overrideReason} onChange={(event) => setOverrideReason(event.target.value)} />
+          </label>
+        </fieldset>}
+        <div className="flex flex-wrap items-center gap-3 sm:col-span-2 lg:col-span-3"><Button disabled={busy} type="submit">{busy ? <LoaderCircle className="size-4 animate-spin" /> : copiedId ? <Check className="size-4" /> : <Plus className="size-4" />}{busy ? "Creating…" : copiedId ? "Link created and copied" : "Create and copy payment link"}</Button><span className="text-xs text-muted-foreground">Monthly: {monthly && cents(monthly) !== null ? money(cents(monthly)!) : "—"} · Setup: {setup && cents(setup) !== null ? money(cents(setup)!) : money(0)}</span></div>
       </form>
+      {paymentUrl && <div className="mt-4 space-y-1.5" role="status"><label className="text-sm font-medium" htmlFor="new-payment-link">
+        {t("internal:pricing.internal.privateLink")}</label><Input id="new-payment-link" value={paymentUrl} readOnly /></div>}
     </section>
 
     <section className="space-y-3"><div><h2 className="text-lg font-semibold">Plan catalog</h2><p className="text-sm text-muted-foreground">Changes apply to future offers. Existing offers keep their original price.</p></div><div className="grid gap-3 lg:grid-cols-3">{plans.filter((plan) => plan.slug !== customPlan.slug).map((plan) => <PlanEditor key={plan.slug} plan={plan} onSaved={refresh} />)}</div></section>
