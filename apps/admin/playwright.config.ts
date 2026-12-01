@@ -49,6 +49,7 @@ export default defineConfig({
     env: {
       PORT: new URL(baseURL).port || "13000",
       APP_BASE_URL: baseURL,
+      SITE_URL: "https://marketing.example.invalid",
       AUTH_TRUSTED_ORIGINS: baseURL,
       ...testSecrets,
       BETTER_AUTH_USE_SECURE_COOKIES: "false",

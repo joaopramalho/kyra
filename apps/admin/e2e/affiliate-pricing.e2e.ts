@@ -51,8 +51,13 @@ test("accepts referrals without public offers and approves configured pricing in
     await db.db.insert(accounts).values([affiliateUser, adminUser].map(userId => ({ userId, accountId: userId, providerId: "credential", password: hash })));
     await db.db.insert(affiliateProfiles).values({ userId: affiliateUser, referralCode: code, status: "active" });
 
+    const affiliate = await affiliateContext.newPage();
+    await signIn(affiliate, affiliateEmail, origin, testInfo);
+    await affiliate.goto("/affiliate-portal");
+    const referralLink = affiliate.locator('input[readonly]');
+    await expect(referralLink).toHaveValue(`${origin}/checkout/affiliate/${code}`);
     const prospect = await publicContext.newPage();
-    await prospect.goto(`/checkout/affiliate/${code}`);
+    await prospect.goto(await referralLink.inputValue());
     await expect(prospect.getByRole("heading", { name: "Request a custom offer" })).toBeVisible();
     await expect(prospect.getByRole("button", { name: "Continue to Stripe" })).toHaveCount(0);
     await contact(prospect, "Direct HVAC Inquiry", directEmail);
@@ -60,9 +65,6 @@ test("accepts referrals without public offers and approves configured pricing in
     await prospect.getByRole("button", { name: "Send business inquiry" }).click();
     await expect(prospect.getByRole("status")).toHaveText("Your submission was received for review.");
 
-    const affiliate = await affiliateContext.newPage();
-    await signIn(affiliate, affiliateEmail, origin, testInfo);
-    await affiliate.goto("/affiliate-portal");
     await affiliate.getByRole("tab", { name: "Pricing calculator" }).click();
     await affiliate.getByLabel("Estimated monthly leads").fill("100");
     await affiliate.getByRole("button", { name: "Calculate estimate" }).click();

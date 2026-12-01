@@ -27,7 +27,7 @@ export async function GET(request: Request) {
         if (profile) await tx.insert(affiliateProfileStats).values({ affiliateProfileId: profile.id }).onConflictDoNothing();
       }
       if (!profile) throw new Error("Affiliate profile could not be created.");
-      const siteUrl = (process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? process.env.APP_BASE_URL ?? "https://app.lobbystack.com").replace(/\/$/, "");
+      const checkoutOrigin = (process.env.APP_BASE_URL ?? process.env.SITE_URL ?? process.env.NEXT_PUBLIC_SITE_URL ?? "https://app.lobbystack.com").replace(/\/$/, "");
 
       const stats = await tx.select({ clickCount: affiliateProfileStats.clickCount, referralCount: affiliateProfileStats.referralCount, conversionCount: affiliateProfileStats.conversionCount, pendingCommissionCents: affiliateProfileStats.pendingCommissionCents, paidCommissionCents: affiliateProfileStats.paidCommissionCents }).from(affiliateProfileStats).where(eq(affiliateProfileStats.affiliateProfileId, profile.id)).limit(1);
       const clicks = await tx.select({ clickedAt: affiliateClicks.clickedAt, sourceUrl: affiliateClicks.sourceUrl }).from(affiliateClicks).where(eq(affiliateClicks.affiliateProfileId, profile.id)).orderBy(desc(affiliateClicks.clickedAt)).limit(20);
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
       const commissions = await tx.select({ sourceKey: affiliateCommissions.sourceKey, amountCents: affiliateCommissions.amountCents, commissionCents: affiliateCommissions.commissionCents, currency: affiliateCommissions.currency, status: affiliateCommissions.status, payoutState: affiliateCommissions.payoutState, occurredAt: affiliateCommissions.occurredAt, clearsAt: affiliateCommissions.clearsAt }).from(affiliateCommissions).where(eq(affiliateCommissions.affiliateProfileId, profile.id)).orderBy(desc(affiliateCommissions.occurredAt)).limit(50);
       const payouts = await tx.select({ periodKey: affiliatePayoutRuns.periodKey, status: affiliatePayoutItems.status, amountCents: affiliatePayoutItems.amountCents, currency: affiliatePayoutItems.currency, paidAt: affiliatePayoutItems.paidAt, externalReference: affiliatePayoutItems.externalReference }).from(affiliatePayoutItems).innerJoin(affiliatePayoutRuns, eq(affiliatePayoutRuns.id, affiliatePayoutItems.payoutRunId)).where(eq(affiliatePayoutItems.affiliateProfileId, profile.id)).orderBy(desc(affiliatePayoutItems.createdAt)).limit(20);
 
-      return { profile: { ...profile, referralLink: `${siteUrl}/checkout/affiliate/${encodeURIComponent(profile.referralCode)}` }, stats: stats[0] ?? { clickCount: 0, referralCount: 0, conversionCount: 0, pendingCommissionCents: 0, paidCommissionCents: 0 }, clicks, attributions, commissions, payouts };
+      return { profile: { ...profile, referralLink: `${checkoutOrigin}/checkout/affiliate/${encodeURIComponent(profile.referralCode)}` }, stats: stats[0] ?? { clickCount: 0, referralCount: 0, conversionCount: 0, pendingCommissionCents: 0, paidCommissionCents: 0 }, clicks, attributions, commissions, payouts };
     });
     const commercialData = await withBusinessTransaction(getAppDatabase().db, { userId: session.user.id, actorType: "system" }, async (tx) => {
       const ownedProfile = (await tx.select({ id: affiliateProfiles.id }).from(affiliateProfiles).where(eq(affiliateProfiles.userId, session.user.id)).limit(1))[0];

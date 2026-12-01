@@ -29,6 +29,12 @@ describe("commercial pricing", () => {
     expect(result).toMatchObject({ operatingCents: 10_030, minimumMonthlyCents: 59_000, recommendedMonthlyCents: 59_000 });
   });
 
+  it("retains the stricter pre-commission floor for a lower commission rate", () => {
+    const result = estimateCommercialPricing({ ...settings, paymentRateBps: 300 }, inputs,
+      { commissionRateBps: 1_000, proposedMonthlyCents: 45_454 });
+    expect(result).toMatchObject({ minimumMonthlyCents: 45_455, recommendedMonthlyCents: 45_455, belowPolicy: true });
+  });
+
   it("uses lead conversion and calls per converted lead, while preserving known zero calls", () => {
     const config = { ...settings, leadToCallBps: 4_000, callsPerConvertedLeadHundredths: 150, callSeconds: 90 };
     expect(estimateCommercialPricing(config, { ...inputs, leads: 50 }, { commissionRateBps: 0 }).usage)
