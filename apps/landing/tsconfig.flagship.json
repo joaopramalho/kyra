@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "include": [
+    ".astro/types.d.ts",
+    "flagship/src/**/*",
+    "pilot/src/pages/privacy.astro",
+    "pilot/src/pages/terms.astro",
+    "src/layouts/pilot.astro"
+  ],
+  "exclude": ["dist", "dist-flagship"]
+}

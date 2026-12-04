@@ -1,0 +1,134 @@
+---
+import { ArrowUpRight } from "lucide-react"
+import { brand, getWalkthroughEmail } from "../lib/config"
+import shareImage from "../media/share.jpg?url"
+import "../styles/flagship.css"
+
+interface Props {
+  title: string
+  description: string
+  home?: boolean
+}
+
+const { title, description, home = false } = Astro.props
+const canonical = new URL(Astro.url.pathname, brand.site)
+const ogImage = new URL(shareImage, brand.site)
+const walkthrough = home ? "#walkthrough" : "/#walkthrough"
+const emailLink = getWalkthroughEmail(
+  "Hi, I'd like a walkthrough for my business."
+)
+---
+
+<!doctype html>
+<html lang="en-US">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content={description} />
+    <meta name="robots" content={home ? "index, follow" : "noindex, follow"} />
+    <meta name="theme-color" content="#101610" />
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/geist-latin-wght-normal.woff2"
+      crossorigin="anonymous"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="en_US" />
+    <meta property="og:site_name" content={brand.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Lead My Company. Your next customer is calling."
+    />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={title} />
+    <meta name="twitter:description" content={description} />
+    <meta name="twitter:image" content={ogImage} />
+    <meta
+      name="twitter:image:alt"
+      content="Lead My Company. Your next customer is calling."
+    />
+    <title>{title}</title>
+  </head>
+  <body data-marketing-page={home ? "home" : Astro.url.pathname}>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="site-header">
+      <div class="wrap nav-inner">
+        <a class="wordmark" href="/" aria-label="Lead My Company home">
+          <img src="/brand/lmc-logo.svg" width="32" height="32" alt="" />
+          <span>Lead My Company</span>
+        </a>
+        <nav class="main-nav" aria-label="Main">
+          <a href={home ? "#journey" : "/#journey"}>Hear a call</a>
+          <a href={home ? "#calculator" : "/#calculator"}>Calculator</a>
+          <a href={home ? "#setup" : "/#setup"}>Setup</a>
+        </nav>
+        <a class="nav-action" href={walkthrough} data-primary-cta="nav"
+          >Request a walkthrough <ArrowUpRight
+            size={15}
+            aria-hidden="true"
+          /></a
+        >
+      </div>
+    </header>
+    <main id="main"><slot /></main>
+    <footer class="site-footer">
+      <div class="wrap">
+        <div class="foot-main">
+          <div>
+            <a class="wordmark" href="/" aria-label="Lead My Company home">
+              <img src="/brand/lmc-logo.svg" width="32" height="32" alt="" />
+              <span>Lead My Company</span>
+            </a>
+            <p>Phone answering for service businesses.</p>
+          </div>
+          <nav aria-label="Company">
+            <a href="/contact/">Contact</a><a href={brand.login}
+              >Sign in <ArrowUpRight size={14} aria-hidden="true" /></a>
+          </nav>
+        </div>
+        <div class="foot-baseline">
+          <small>© {new Date().getUTCFullYear()} Lead My Company</small>
+          <nav aria-label="Legal">
+            <a href="/privacy/">Privacy</a><a href="/terms/">Terms</a><a
+              href="/cookie-policy/">Cookies</a
+            >
+            <a href="/attributions/NOTICE.txt">Software notices</a>
+          </nav>
+        </div>
+        <details class="privacy-settings" id="analytics-preferences" hidden>
+          <summary>Analytics preferences</summary>
+          <p>
+            Allow optional analytics for page visits and feature interactions.
+            Form entries and conversation content stay out of analytics.
+          </p>
+          <div class="privacy-buttons">
+            <button type="button" data-consent="allow">Allow analytics</button>
+            <button type="button" data-consent="decline"
+              >Keep analytics off</button
+            >
+          </div>
+          <p data-consent-status role="status"></p>
+        </details>
+      </div>
+    </footer>
+    <noscript
+      ><p class="noscript-notice">
+        For a walkthrough, <a href={emailLink}>email Lead My Company</a>.
+      </p></noscript
+    >
+  </body>
+</html>
+<script>
+  import { initMarketing } from "../lib/marketing"
+  initMarketing()
+</script>

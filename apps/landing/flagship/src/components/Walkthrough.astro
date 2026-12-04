@@ -1,0 +1,74 @@
+---
+import { ArrowUpRight } from "lucide-react"
+import { brand, getScheduler, getWalkthroughEmail } from "../lib/config"
+const scheduler = getScheduler(import.meta.env.PUBLIC_LMC_WALKTHROUGH_URL)
+const draft = getWalkthroughEmail("Hi, I'd like a walkthrough for my business.")
+---
+
+<section
+  class="walkthrough section-pad"
+  id="walkthrough"
+  aria-labelledby="walkthrough-title"
+>
+  <div class="wrap walkthrough-grid">
+    <div>
+      <h2 id="walkthrough-title">See how we’d answer your next call.</h2>
+      <p>
+        Bring a real example from your business. We’ll walk through what the
+        receptionist would say, collect, and do next.
+      </p>
+    </div>
+    <div class="walkthrough-action">
+      {
+        scheduler ? (
+          <a
+            class="button button-inverse"
+            href={scheduler}
+            data-booking-link
+            data-primary-cta="walkthrough"
+          >
+            Open walkthrough calendar{" "}
+            <ArrowUpRight size={18} aria-hidden="true" />
+          </a>
+        ) : (
+          <form data-inquiry-form method="post">
+            <fieldset disabled>
+              <label for="inquiry-business">
+                Business name <span>(optional)</span>
+              </label>
+              <input
+                id="inquiry-business"
+                name="business"
+                type="text"
+                maxlength="120"
+                autocomplete="organization"
+              />
+              <label for="inquiry-email">Work email</label>
+              <input
+                id="inquiry-email"
+                name="email"
+                type="email"
+                maxlength="254"
+                autocomplete="email"
+                required
+              />
+              <button class="button button-inverse" type="submit">
+                Prepare email request{" "}
+                <ArrowUpRight size={18} aria-hidden="true" />
+              </button>
+              <p class="form-note">
+                Opens a draft in your email app. If you allow analytics,
+                campaign labels may be included in the draft.
+              </p>
+              <p role="status" data-inquiry-status />
+            </fieldset>
+          </form>
+        )
+      }
+      <p class="direct-email">
+        <a href={draft} data-inquiry-email data-primary-cta="email"
+          >Email {brand.email} <ArrowUpRight size={14} aria-hidden="true" /></a>
+      </p>
+    </div>
+  </div>
+</section>
