@@ -20,6 +20,7 @@ node_modules
 apps/landing/.astro
 apps/landing/.wrangler
 apps/landing/dist
+apps/landing/dist-flagship
 **/.next/
 *.tsbuildinfo
 test-results/

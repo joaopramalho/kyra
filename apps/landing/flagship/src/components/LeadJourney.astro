@@ -1,0 +1,176 @@
+---
+import {
+  CalendarCheck,
+  ChevronDown,
+  CornerUpRight,
+  PhoneIncoming,
+  Play,
+  Pause,
+} from "lucide-react"
+import bookingAudio from "../media/booking.mp3?url"
+import handoffAudio from "../media/handoff.mp3?url"
+import scenarios from "../lib/scenarios.json"
+import timing from "../lib/audio-timing.json"
+
+const tracks = { booking: bookingAudio, handoff: handoffAudio }
+const stages = ["Incoming call", "Conversation", "Qualification", "Next step"]
+---
+
+<section
+  id="journey"
+  class="journey section-pad"
+  aria-labelledby="journey-title"
+>
+  <div class="wrap">
+    <div class="section-intro journey-intro">
+      <h2 id="journey-title">The Lead Journey<span>.</span></h2>
+      <p>
+        Hear how a call turns into an appointment or a request to reach your
+        team.
+      </p>
+    </div>
+    <div class="journey-console" data-journey>
+      <div class="console-bar">
+        <div class="call-label">
+          <PhoneIncoming size={18} aria-hidden="true" /><span
+            >Example HVAC call</span>
+        </div>
+        <div
+          class="scenario-buttons"
+          role="group"
+          aria-label="Choose an example call"
+          data-scenario-controls
+        >
+          {
+            scenarios.map(({ id, label }, index) => (
+              <button
+                type="button"
+                aria-pressed={index === 0 ? "true" : "false"}
+                data-scenario={id}
+                disabled
+              >
+                {label}
+              </button>
+            ))
+          }
+        </div>
+      </div>
+      <ol class="call-steps" aria-label="Call stages">
+        {
+          stages.map((stage, index) => (
+            <li
+              data-stage={index}
+              aria-current={index === 0 ? "step" : undefined}
+            >
+              <span class="step-dot" aria-hidden="true" />
+              {stage}
+            </li>
+          ))
+        }
+      </ol>
+      {
+        scenarios.map(({ id, lines, facts, outcome, detail, label }, index) => {
+          const key = id as keyof typeof tracks
+          const track = timing[key]
+          return (
+            <div class="scene" data-scene={id} hidden={index !== 0}>
+              <div class="scene-main">
+                <div class="scene-caption">
+                  <span class="status-dot" aria-hidden="true" /> Scripted
+                  example · Synthetic audio
+                </div>
+                <div class="player" data-player>
+                  <button
+                    type="button"
+                    class="play"
+                    aria-label={`Play example: ${label.toLowerCase()}`}
+                    data-play
+                    disabled
+                  >
+                    <span data-play-icon aria-hidden="true">
+                      <Play size={25} fill="currentColor" />
+                    </span>
+                    <span data-pause-icon aria-hidden="true" hidden>
+                      <Pause size={25} fill="currentColor" />
+                    </span>
+                  </button>
+                  <div class="track">
+                    <div class="wave" aria-hidden="true">
+                      {track.levels.map((level) => (
+                        <i class={`level-${level}`} />
+                      ))}
+                    </div>
+                    <div class="transport">
+                      <input
+                        aria-label="Seek in example call"
+                        type="range"
+                        min="0"
+                        max={track.duration}
+                        step="0.1"
+                        value="0"
+                        data-seek
+                        disabled
+                      />
+                      <span data-time>0:00</span>
+                    </div>
+                  </div>
+                  <audio preload="none" data-audio data-src={tracks[key]} />
+                </div>
+                <div class="spoken" data-spoken>
+                  <span data-speaker>{lines[0].speaker}</span>
+                  <p data-line>{lines[0].text}</p>
+                </div>
+                <p data-playback-status role="status" class="player-status" />
+                <details class="transcript">
+                  <summary>
+                    Read the transcript{" "}
+                    <ChevronDown size={16} aria-hidden="true" />
+                  </summary>
+                  <ol>
+                    {lines.map((line, lineIndex) => (
+                      <li
+                        data-line-entry
+                        data-start={track.starts[lineIndex]}
+                        data-line-stage={line.stage}
+                      >
+                        <strong>{line.speaker}</strong> {line.text}
+                      </li>
+                    ))}
+                  </ol>
+                </details>
+              </div>
+              <aside class="scene-record" aria-label="Sample call details">
+                <p>What the team sees</p>
+                <dl>
+                  {facts.map(([label, value]) => (
+                    <div>
+                      <dt>{label}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <div class="scene-outcome">
+                  {id === "booking" ? (
+                    <CalendarCheck size={22} aria-hidden="true" />
+                  ) : (
+                    <CornerUpRight size={22} aria-hidden="true" />
+                  )}
+                  <div>
+                    <>
+                      <strong>{outcome}</strong>
+                      <span>{detail}</span>
+                    </>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          )
+        })
+      }
+    </div>
+  </div>
+</section>
+<script>
+  import { initJourney } from "../lib/journey"
+  initJourney()
+</script>
