@@ -15,7 +15,7 @@ export function AgentShell({ children }: { children: React.ReactNode }) {
   const { t } = useTranslation("agent");
   const section = pathname.includes("/knowledge") ? "knowledge" : pathname.includes("/services") ? "services" : pathname.includes("/rules") ? "rules" : "basicSettings";
   return (
-    <section className="flex flex-1 flex-col gap-6">
+    <section className="lmc-config flex flex-1 flex-col gap-6">
       <PageHeader description={t(`sections.${section}.description`)} title={t(`sections.${section}.title`)} />
       {!businessId && (
         <nav className="flex flex-wrap gap-1 border-b pb-2" aria-label={t("nav:items.agentSettings")}>

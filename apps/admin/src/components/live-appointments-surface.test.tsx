@@ -32,7 +32,7 @@ describe("new appointments locale baseline", () => {
     expect(screen.getByText(/dim\./)).toBeTruthy();
     expect(screen.getByText("Confirmé")).toBeTruthy();
     expect(screen.getByText("Synchronisé")).toBeTruthy();
-    expect(screen.getByText("Contact inconnu")).toBeTruthy();
+    expect(screen.getByRole("heading",{name:"Contact inconnu"})).toBeTruthy();
     expect(screen.getByText("Clinic · 1 rendez-vous à venir")).toBeTruthy();
   });
 });

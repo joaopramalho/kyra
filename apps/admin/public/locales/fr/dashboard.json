@@ -16,6 +16,17 @@
   },
   "home": {
     "live": {
+      "line": "Ligne active",
+      "all": "Tout voir",
+      "prior": "vs {{count}} jours précédents",
+      "last": "Dernier appel",
+      "peak": "Pic · {{day}} · {{value}}",
+      "volume": "Volume des appels",
+      "noVoice": "Aucun appel pour le moment",
+      "monitor": "Consulter les appels et transferts",
+      "tools": "Gérer votre forfait",
+      "review": "Consulter",
+
       "welcome": "Bonjour, {{name}}",
       "agent": "Réceptionniste IA",
       "test": "Tester l’agent",

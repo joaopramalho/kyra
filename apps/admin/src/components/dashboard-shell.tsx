@@ -31,7 +31,7 @@ import { UsersIcon } from "@/components/ui/users";
 import { WorkflowIcon } from "@/components/ui/workflow";
 import { WorkspaceSwitcher } from "@/components/layout/workspace-switcher";
 import { Main } from "@/components/layout/main";
-import { SiteHeader } from "@/components/site-header";
+
 import {
   Sidebar,
   SidebarContent,
@@ -139,17 +139,22 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
       <SidebarProvider
         className="relative min-h-0 flex-1 overflow-hidden"
         defaultOpen={getSidebarDefaultOpen()}
-        style={{ "--sidebar-width": "14.5rem" } as React.CSSProperties}
+        style={{ "--sidebar-width": "14.125rem" } as React.CSSProperties}
       >
         <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
         >
-          <SiteHeader fixed scrollContainerRef={contentScrollRef} />
-          <WorkspaceSearch links={Object.values(groups).flat()} businessId={pilotBusinessId} pilotMode={pilotMode} />
-          {!pilotMode && <DashboardUtilityBar />}
-          <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
+
+          <WorkspaceSearch links={Object.values(groups).flat()} businessId={pilotBusinessId} pilotMode={pilotMode}
+            section={pathname === "/agent" || pathname.startsWith("/agent/") || (pathname === "/" && view === "health") ? "sidebar.agent"
+              : pathname === "/analytics" || (pathname === "/" && view === "impact") ? "items.reports"
+              : pathname.startsWith("/settings") || pathname === "/integrations" ? "sidebar.other" : "sidebar.general"}
+            profile={<UserMenu user={user} pilotMode={pilotMode} />}>
+            {!pilotMode && <DashboardUtilityBar />}
+          </WorkspaceSearch>
+          <Main data-page={pathname.split("/")[1] || view || "home"} id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name }}>
               {children}
             </PilotDashboardContext.Provider>
@@ -198,7 +203,7 @@ function useNavigationGroups(pilotMode: boolean, pilotCapabilities: readonly Pil
     ...(pilotHas("knowledge") ? [{ label: t("agent:sections.knowledge.title"), href: "/agent/knowledge", icon: BookTextIcon }] : []),
     ...(pilotHas("services") ? [{ label: t("agent:sections.services.title"), href: "/agent/services", icon: BlocksIcon }] : []),
   ] : [
-    { label: t("nav:items.agentSettings"), href: "/agent", icon: ClipboardCheckIcon },
+    { label: t("nav:items.agentSettings"), href: "/agent", icon: ClipboardCheckIcon, glyph: AudioLines },
   ];
   if (!pilotMode || showVoice) {
     receptionist.unshift({ label: t("nav:items.health"), href: "/?view=health", icon: HomeIcon, glyph: Activity });
@@ -233,7 +238,7 @@ function ReplacementSidebar({ user, pilotMode, groups }: {
   return (
     <Sidebar className="absolute inset-y-0 h-full" collapsible="icon" variant="sidebar">
       <SidebarHeader>
-        <div className="flex h-11 items-center gap-2.5 px-2">
+        <div className="lmc-brand flex h-11 items-center gap-2.5 px-2">
           <span aria-hidden="true" className="flex size-8 shrink-0 items-center justify-center rounded-xl bg-sidebar-primary text-sidebar-primary-foreground shadow-sm"><AudioLines className="size-[18px]" /></span>
           <span className="truncate text-sm font-semibold tracking-tight text-sidebar-foreground group-data-[collapsible=icon]:hidden">{t("common:appName")}</span>
         </div>
@@ -313,7 +318,7 @@ function UserMenu({ user, pilotMode = false }: Pick<DashboardShellProps, "user" 
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const business = selectActiveBusiness(businesses.data?.businesses);
   const billing = useQuery({ queryKey: ["billing", business?.businessId], enabled: !pilotMode && Boolean(business?.businessId), queryFn: () => requestJson<{ account: { plan: string | null } | null; permissions: BillingPermissions; availableCheckoutPlans: Array<"starter" | "pro">; availableCheckoutIntervals: Record<"starter" | "pro", string[]> }>(`/api/billing?businessId=${encodeURIComponent(business!.businessId)}`) });
-  const showUpgradeToPro = !pilotMode && billing.data?.permissions.hasCheckoutAccess === true && (billing.data.account?.plan ?? "free_cloud") === "free_cloud" && (billing.data.availableCheckoutPlans ?? []).some(plan => billing.data?.availableCheckoutIntervals[plan].length);
+  const showUpgradeToPro = !pilotMode && billing.data?.permissions?.hasCheckoutAccess === true && (billing.data.account?.plan ?? "free_cloud") === "free_cloud" && (billing.data.availableCheckoutPlans ?? []).some(plan => billing.data?.availableCheckoutIntervals[plan].length);
   async function signOut() {
     if (signingOut) return;
     setSigningOut(true);

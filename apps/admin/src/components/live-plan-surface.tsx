@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { billingPlanCatalog, type BillingPlanSlug } from "@lobbystack/shared";
-import { ArrowUpRight, Check } from "lucide-react";
+import Link from "next/link";
+import { ArrowUpRight, Check, CreditCard } from "lucide-react";
 import { toast } from "sonner";
 import type { BillingPermissions } from "./billing-past-due-banner";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -88,7 +89,13 @@ export function LivePlanSurface() {
   const canManage = commercialProviderResolved && !hasStripeCommercialCustomer && permissions?.hasCustomerPortalAccess === true;
 
   return <PageSurface description="" title={t("sections.billing")}>
-    <div className="flex w-full flex-col gap-10">
+    <div className="lmc-billing">
+    <aside className="lmc-plan-tools">
+      <CreditCard size={23}/>
+      <h2>{t("dashboard:home.live.tools")}</h2>
+      <Link href="/?view=impact">{t("nav:items.impact")}<ArrowUpRight size={16}/></Link>
+      <Link href="/settings/usage">{t("sections.usage")}<ArrowUpRight size={16}/></Link>
+    </aside>
     <SectionBlock title={t("billing.currentPlan.title")}>
       <Surface className="px-6 py-5">
         <div className="flex flex-col gap-6">
@@ -370,7 +377,7 @@ function BillingSkeleton({
   t: Translate;
 }) {
   return (
-    <div className="flex w-full flex-col gap-10">
+    <div className="flex flex-col gap-6">
       <PlanSectionSkeleton t={t} />
       <SpendingCapSectionSkeleton t={t} />
       <TransactionsSectionSkeleton t={t} />

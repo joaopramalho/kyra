@@ -38,7 +38,7 @@ describe("contact list parity and pagination", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "table.actions.deleteConfirm" }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(error));
     expect(screen.getByRole("alertdialog")).toBeTruthy();
-    expect(screen.getByText("Contact 1")).toBeTruthy();
+    expect(screen.getByText("Contact 1", { selector: "h2" })).toBeTruthy();
   });
   it("renders the original trailing actions layout", async () => {
     const { container } = setup();
@@ -47,24 +47,24 @@ describe("contact list parity and pagination", () => {
   });
   it("uses total row count and fetches contacts beyond the first hundred", async () => {
     const { fetchMock } = setup();
-    await screen.findByText("Contact 1");
+    await screen.findByRole("heading",{name:"Contact 1"});
     await userEvent.click(screen.getByRole("button", { name: "pagination.lastPage" }));
-    expect(await screen.findByText("Contact 101")).toBeTruthy();
+    expect(await screen.findByRole("heading",{name:"Contact 101"})).toBeTruthy();
     expect(fetchMock.mock.calls.some(([url]) => url.includes("offset=100"))).toBe(true);
     expect(screen.getByRole("button", { name: "pagination.nextPage" }).hasAttribute("disabled")).toBe(true);
   });
   it("searches the tenant's complete contact set and resets pagination", async () => {
     const { fetchMock } = setup();
-    await screen.findByText("Contact 1");
+    await screen.findByRole("heading",{name:"Contact 1"});
     await userEvent.click(screen.getByRole("button", { name: "pagination.lastPage" }));
-    await screen.findByText("Contact 101");
+    await screen.findByRole("heading",{name:"Contact 101"});
     await userEvent.type(screen.getByPlaceholderText("page.searchPlaceholder"), "beyond");
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes("offset=0&search=beyond"))).toBe(true));
-    expect(await screen.findByText("Matching contact beyond first 100")).toBeTruthy();
+    expect(await screen.findByRole("heading",{name:"Matching contact beyond first 100"})).toBeTruthy();
   });
   it("records contact_opened with the active business and contact identifiers", async () => {
     setup();
-    await userEvent.click(await screen.findByText("Contact 1"));
+    await userEvent.click(await screen.findByRole("button",{name:/Contact 1/}));
     telemetryRef.current!.expectEvent("web.contacts.contact_opened", { businessId: "business", contactId: "contact-0" });
   });
 });
