@@ -44,8 +44,10 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const now = new Date();
-      const currentStart = new Date(now.getTime() - 30 * DAY_MS);
-      const previousStart = new Date(now.getTime() - 60 * DAY_MS);
+      const range = new URL(request.url).searchParams.get("days");
+      const days = range === "7" ? 7 : range === "90" ? 90 : 30;
+      const currentStart = new Date(now.getTime() - days * DAY_MS);
+      const previousStart = new Date(now.getTime() - 2 * days * DAY_MS);
       const chartStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 11, 1));
 
       const pilotMode = isPilotMode(process.env);
@@ -86,6 +88,9 @@ export async function GET(request: Request) {
       return {
         businessId,
         capabilities: { voice, email, sms },
+        periodStart: currentStart.toISOString(),
+        voiceDays: voice ? aggregates?.voiceDays ?? [] : [],
+        failures: voice ? aggregates?.failures ?? [] : [],
         kpis: {
           calls: { total: currentCallsTotal, deltaPercent: percentageDelta(currentCallsTotal, previousCallsTotal) },
           messages: { total: aggregates?.messagesCurrent ?? 0, deltaPercent: percentageDelta(aggregates?.messagesCurrent ?? 0, aggregates?.messagesPrevious ?? 0) },

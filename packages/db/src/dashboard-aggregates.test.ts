@@ -18,3 +18,14 @@ describe("dashboard aggregates", () => {
     expect(statement).toContain("FROM appointments");
   });
 });
+
+it("does not read calls or expose failure records without voice", () => {
+  const query = dashboardAggregatesQuery({
+    businessId: "00000000-0000-0000-0000-000000000001",
+    currentStart: new Date(), previousStart: new Date(), chartStart: new Date(),
+    includeCalls: false,
+  });
+  const { sql } = new PgDialect().sqlToQuery(query);
+  expect(sql).not.toMatch(/FROM calls/i);
+  expect(sql).toContain("'[]'::json AS failures");
+});

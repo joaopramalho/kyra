@@ -9,7 +9,7 @@ import { DashboardShell } from "./dashboard-shell";
 import { UpgradePlanDialogProvider } from "./upgrade-plan-dialog-context";
 const route = vi.hoisted(() => ({ pathname: "/", router: { push: vi.fn(), refresh: vi.fn(), replace: vi.fn() } }));
 vi.mock("@/components/product-analytics", () => ({ useTelemetry: () => ({ track: vi.fn(), identify: vi.fn(), reset: vi.fn(), setOptOut: vi.fn(), setSensitiveRoute: vi.fn() }) }));
-vi.mock("next/navigation", () => ({ usePathname: () => route.pathname, useRouter: () => route.router }));
+vi.mock("next/navigation", () => ({ usePathname: () => route.pathname, useSearchParams: () => new URLSearchParams(), useRouter: () => route.router }));
 vi.mock("react-i18next", () => ({ useTranslation: () => ({ i18n: { language: "en" }, t: (key: string) => key }) }));
 vi.mock("./live-upgrade-plan-provider", () => ({ LiveUpgradePlanProvider: ({ children }: { children: ReactNode }) => <UpgradePlanDialogProvider onOpen={vi.fn()}>{children}</UpgradePlanDialogProvider> }));
 vi.mock("./dashboard-utility-bar", () => ({ DashboardUtilityBar: () => null }));
@@ -31,12 +31,12 @@ function setup(role = "business_owner", pilotMode = false, pilotCapabilities: re
   const view = render(content());
   return { ...view, client, navigate(pathname: string) { route.pathname = pathname; view.rerender(content()); } };
 }
-describe("original shared navigation", () => {
-  it("keeps the original group ordering and integrations link", () => {
+describe("workspace navigation", () => {
+  it("groups reports and billing and integrations link", () => {
     setup();
     // The branded workspace header remains text-first and does not use an image logo.
     expect(screen.queryByRole("img", { name: "Lead My Company" })).toBeNull();
-    expect(screen.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["#dashboard-main-content", "/", "/calls", "/appointments", "/messages", "/contacts", "/agent", "/agent/knowledge", "/agent/services", "/agent/rules", "/analytics", "/integrations", "/settings/usage"]);
+    expect(screen.getAllByRole("link").map(link => link.getAttribute("href"))).toEqual(["#dashboard-main-content", "/", "/calls", "/appointments", "/messages", "/contacts", "/?view=health", "/agent", "/analytics", "/?view=impact", "/settings/plan", "/integrations", "/settings/usage"]);
     expect(document.getElementById("dashboard-main-content")?.tabIndex).toBe(-1);
   });
   it("keeps integrations visible for viewers", () => {
@@ -60,7 +60,7 @@ describe("original shared navigation", () => {
   it("supports repeated mobile navigation across every original group", async () => {
     window.innerWidth = 390;
     const view = setup();
-    for (const [label, href] of [["nav:items.calls", "/calls"], ["agent:sections.knowledge.title", "/agent/knowledge"], ["settings:sections.integrations", "/integrations"]]) {
+    for (const [label, href] of [["nav:items.calls", "/calls"], ["nav:items.agentSettings", "/agent"], ["settings:sections.integrations", "/integrations"]]) {
       await userEvent.click(screen.getByRole("button", { name: "Toggle sidebar" }));
       const dialog = await screen.findByRole("dialog");
       await userEvent.click(within(dialog).getByRole("button", { name: label! }));

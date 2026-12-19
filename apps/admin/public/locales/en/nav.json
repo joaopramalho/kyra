@@ -1,5 +1,10 @@
 {
   "items": {
+    "health": "Agent health",
+    "impact": "Financial impact",
+    "plan": "Subscription",
+    "reports": "Reports",
+    "agentSettings": "Agent settings",
     "home": "Home",
     "calls": "Calls",
     "appointments": "Appointments",
@@ -13,6 +18,11 @@
     "emailSettings": "Email automation"
   },
   "search": {
+    "alerts": "Notifications",
+    "tasks": "Follow-ups",
+    "none": "No matching results",
+    "clear": "No recent alerts",
+
     "placeholder": "Search workspace..."
   },
   "sidebar": {
