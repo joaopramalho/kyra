@@ -9,6 +9,8 @@ export type DashboardAggregates = {
   messagesPrevious: number;
   averageDurationCurrent: number;
   averageDurationPrevious: number;
+  voiceDays: Array<{ day: number; calls: number; booked: number; seconds: number; failed: number }>;
+  failures: Array<{ id: string; startedAt: string; transfer: boolean }>;
   monthlyCalls: Array<{ month: string; total: number }>;
 };
 
@@ -26,9 +28,29 @@ export function dashboardAggregatesQuery(input: { businessId: string; currentSta
     ? sql`0::int AS "messagesPrevious"`
     : sql`(SELECT count(*)::int FROM messages WHERE business_id = ${input.businessId}::uuid AND created_at >= ${input.previousStart} AND created_at < ${input.currentStart}) AS "messagesPrevious"`;
   const callMetrics = input.includeCalls === false ? sql`
+    '[]'::json AS "voiceDays", '[]'::json AS failures,
     0::int AS "callsCurrent", 0::int AS "callsPrevious",
     0::int AS "averageDurationCurrent", 0::int AS "averageDurationPrevious", '[]'::json AS "monthlyCalls"
   ` : sql`
+      (SELECT COALESCE(json_agg(d ORDER BY day), '[]'::json) FROM (
+        SELECT floor(extract(epoch FROM (c.started_at - ${input.previousStart}::timestamptz)) / 86400)::int AS day,
+          count(*)::int AS calls,
+          count(*) FILTER (WHERE EXISTS (
+            SELECT 1 FROM appointments a WHERE a.business_id = c.business_id
+              AND a.origin_call_id = c.id AND a.status <> 'canceled'
+          ))::int AS booked,
+          sum(${durationExpression}) AS seconds,
+          count(*) FILTER (WHERE c.status = 'failed' OR c.transfer_state = 'failed')::int AS failed
+        FROM calls c
+        WHERE c.business_id = ${input.businessId}::uuid AND c.started_at >= ${input.previousStart}
+        GROUP BY 1
+      ) d) AS "voiceDays",
+      (SELECT COALESCE(json_agg(f ORDER BY f."startedAt" DESC), '[]'::json) FROM (
+        SELECT id, started_at AS "startedAt", coalesce(transfer_state = 'failed', false) AS transfer
+        FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}
+          AND (status = 'failed' OR transfer_state = 'failed')
+        ORDER BY started_at DESC, id DESC LIMIT 20
+      ) f) AS failures,
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}) AS "callsCurrent",
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.previousStart} AND started_at < ${input.currentStart}) AS "callsPrevious",
       (SELECT COALESCE(ROUND(AVG(duration)::numeric), 0)::int FROM (

@@ -6,7 +6,7 @@ import { createBrowserTelemetry } from "@lobbystack/telemetry/browser";
 import { isLmcEmailLeadsEnabled, type PilotDashboardCapability } from "@lobbystack/shared";
 import { requestJson } from "@/lib/request-json";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   forwardRef,
   useEffect,
@@ -21,7 +21,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import { BookTextIcon } from "@/components/ui/book-text";
 import { BlocksIcon } from "@/components/ui/blocks";
 import { ChartColumnIncreasingIcon } from "@/components/ui/chart-column-increasing";
-import { AudioLines, CalendarDaysIcon } from "lucide-react";
+import { Activity, AudioLines, CalendarDaysIcon, CreditCard, DollarSign } from "lucide-react";
 import { ClipboardCheckIcon } from "@/components/ui/clipboard-check";
 import { HomeIcon, type HomeIconHandle } from "@/components/ui/home";
 import { MessageSquareMoreIcon } from "@/components/ui/message-square-more";
@@ -49,6 +49,7 @@ import {
 } from "@/components/ui/sidebar";
 import { LiveUpgradePlanProvider } from "./live-upgrade-plan-provider";
 import { BillingPastDueBanner, type BillingPermissions } from "./billing-past-due-banner";
+import { WorkspaceSearch } from "./workspace-search";
 import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
@@ -79,6 +80,7 @@ type NavigationItem = {
   href: string;
   label: string;
   icon: typeof HomeIcon;
+  glyph?: typeof Activity;
 };
 
 const AppointmentsIcon = forwardRef<
@@ -113,12 +115,14 @@ function getSidebarDefaultOpen(): boolean {
 export function DashboardShell({ children, user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled = false }: DashboardShellProps) {
   const { t } = useTranslation("common");
   const pathname = usePathname();
+  const view = useSearchParams()?.get("view");
   const contentScrollRef = useRef<HTMLElement>(null);
   const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean } }>({
     queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
   });
   const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
   const showVoice = data?.capabilities?.voice ?? pilotCapabilities.includes("voice");
+  const groups = useNavigationGroups(pilotMode, pilotCapabilities, showEmail, showVoice);
   const emailSettingsEnabled = showEmail && pilotCapabilities.includes("email_settings");
 
   useLayoutEffect(() => {
@@ -126,28 +130,27 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
     if (!contentScroll) return;
     contentScroll.scrollTop = 0;
     contentScroll.scrollLeft = 0;
-  }, [pathname]);
+  }, [pathname, view]);
 
   const shell = (
-    <div className="flex h-svh w-full flex-col overflow-hidden bg-background">
+    <div className="lmc-workspace flex h-svh w-full flex-col overflow-hidden bg-background">
       <a href="#dashboard-main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-xl focus:bg-background focus:p-4">{t("accessibility.skipToContent")}</a>
       {!pilotMode && <BillingBanner />}
       <SidebarProvider
         className="relative min-h-0 flex-1 overflow-hidden"
         defaultOpen={getSidebarDefaultOpen()}
-        style={{ "--sidebar-width": "16rem" } as React.CSSProperties}
+        style={{ "--sidebar-width": "14.5rem" } as React.CSSProperties}
       >
-        <ReplacementSidebar user={user} pilotMode={pilotMode} pilotCapabilities={pilotCapabilities}
-          showEmail={showEmail} showVoice={showVoice} />
+        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
         >
           <SiteHeader fixed scrollContainerRef={contentScrollRef} />
-          <div className="hidden h-16 shrink-0 border-b md:block" />
+          <WorkspaceSearch links={Object.values(groups).flat()} businessId={pilotBusinessId} pilotMode={pilotMode} />
           {!pilotMode && <DashboardUtilityBar />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
-            <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled }}>
+            <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name }}>
               {children}
             </PilotDashboardContext.Provider>
           </Main>
@@ -172,14 +175,7 @@ function BillingBanner() {
   return <BillingPastDueBanner businessId={business.businessId} plan={billing.data.account.plan} subscriptionState={billing.data.account.subscriptionState} permissions={billing.data.permissions} />;
 }
 
-function ReplacementSidebar({ user, pilotMode, pilotCapabilities, showEmail, showVoice }: {
-  user: DashboardShellProps["user"];
-  pilotMode: boolean;
-  pilotCapabilities: readonly PilotDashboardCapability[];
-  showEmail: boolean;
-  showVoice: boolean;
-}) {
-  const pathname = usePathname();
+function useNavigationGroups(pilotMode: boolean, pilotCapabilities: readonly PilotDashboardCapability[], showEmail: boolean, showVoice: boolean) {
   const { t } = useTranslation(["nav", "settings", "agent", "common"]);
   const pilotHas = (capability: PilotDashboardCapability) => pilotCapabilities.includes(capability);
   const general: NavigationItem[] = pilotMode ? [
@@ -202,21 +198,38 @@ function ReplacementSidebar({ user, pilotMode, pilotCapabilities, showEmail, sho
     ...(pilotHas("knowledge") ? [{ label: t("agent:sections.knowledge.title"), href: "/agent/knowledge", icon: BookTextIcon }] : []),
     ...(pilotHas("services") ? [{ label: t("agent:sections.services.title"), href: "/agent/services", icon: BlocksIcon }] : []),
   ] : [
-    { label: t("agent:sections.basicSettings.title"), href: "/agent", icon: ClipboardCheckIcon },
-    { label: t("agent:sections.knowledge.title"), href: "/agent/knowledge", icon: BookTextIcon },
-    { label: t("agent:sections.services.title"), href: "/agent/services", icon: BlocksIcon },
-    { label: t("agent:sections.rules.title"), href: "/agent/rules", icon: WorkflowIcon },
+    { label: t("nav:items.agentSettings"), href: "/agent", icon: ClipboardCheckIcon },
+  ];
+  if (!pilotMode || showVoice) {
+    receptionist.unshift({ label: t("nav:items.health"), href: "/?view=health", icon: HomeIcon, glyph: Activity });
+  }
+  const reports: NavigationItem[] = [
+    ...(!pilotMode ? [{ label: t("nav:items.analytics"), href: "/analytics", icon: ChartColumnIncreasingIcon }] : []),
+    ...(!pilotMode || showVoice ? [{ label: t("nav:items.impact"), href: "/?view=impact", icon: HomeIcon, glyph: DollarSign }] : []),
   ];
   const other: NavigationItem[] = pilotMode ? [
     ...(pilotHas("business_profile") ? [{ label: t("settings:sections.businessProfile"), href: "/settings/business", icon: SettingsIcon }] : []),
     ...(pilotHas("integrations") ? [{ label: t("settings:sections.integrations"), href: "/integrations", icon: BlocksIcon }] : []),
     ...(showEmail && pilotHas("email_settings") ? [{ label: t("nav:items.emailSettings"), href: "/settings/email", icon: SettingsIcon }] : []),
   ] : [
-    { label: t("nav:items.analytics"), href: "/analytics", icon: ChartColumnIncreasingIcon },
+    { label: t("nav:items.plan"), href: "/settings/plan", icon: SettingsIcon, glyph: CreditCard },
     { label: t("settings:sections.integrations"), href: "/integrations", icon: BlocksIcon },
     { label: t("nav:items.settings"), href: "/settings/usage", icon: SettingsIcon },
   ];
 
+  return { general, receptionist, reports, other };
+}
+
+function ReplacementSidebar({ user, pilotMode, groups }: {
+  user: DashboardShellProps["user"];
+  pilotMode: boolean;
+  groups: ReturnType<typeof useNavigationGroups>;
+}) {
+  const path = usePathname();
+  const view = useSearchParams()?.get("view");
+  const pathname = path === "/" && (view === "impact" || view === "health") ? "/?view=" + view : path;
+  const { t } = useTranslation(["nav", "settings", "agent", "common"]);
+  const { general, receptionist, reports, other } = groups;
   return (
     <Sidebar className="absolute inset-y-0 h-full" collapsible="icon" variant="sidebar">
       <SidebarHeader>
@@ -229,6 +242,7 @@ function ReplacementSidebar({ user, pilotMode, pilotCapabilities, showEmail, sho
       <SidebarContent>
         <NavigationGroup items={general} pathname={pathname} title={t("nav:sidebar.general")} />
         {receptionist.length > 0 && <NavigationGroup items={receptionist} pathname={pathname} title={t("nav:sidebar.agent")} />}
+        {reports.length > 0 && <NavigationGroup items={reports} pathname={pathname} title={t("nav:items.reports")} />}
         <NavigationGroup items={other} pathname={pathname} title={t("nav:sidebar.other")} />
       </SidebarContent>
       <SidebarFooter>
@@ -257,7 +271,7 @@ function NavigationGroup({ items, pathname, title }: { items: NavigationItem[]; 
     .filter((item) => item.href !== "/" && (
       pathname === item.href
       || pathname.startsWith(`${item.href}/`)
-      || (item.href === "/settings/usage" && pathname.startsWith("/settings/"))
+      || (item.href === "/settings/usage" && pathname !== "/settings/plan" && pathname.startsWith("/settings/"))
     ))
     .sort((left, right) => right.href.length - left.href.length)[0]?.href
     ?? (pathname === "/" && items.some((item) => item.href === "/") ? "/" : null);
@@ -279,7 +293,7 @@ function NavigationGroup({ items, pathname, title }: { items: NavigationItem[]; 
                 tooltip={item.label}
                 onClick={() => { if (isMobile) { router.push(item.href); setOpenMobile(false); } }}
               >
-                <AnimatedNavigationIcon icon={item.icon} hovered={hoveredItem === item.href} />
+                {item.glyph ? <item.glyph className="size-4" /> : <AnimatedNavigationIcon icon={item.icon} hovered={hoveredItem === item.href} />}
                 <span>{item.label}</span>
               </SidebarMenuButton>
             </SidebarMenuItem>

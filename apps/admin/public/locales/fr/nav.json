@@ -1,5 +1,10 @@
 {
   "items": {
+    "health": "État de l’agent",
+    "impact": "Impact financier",
+    "plan": "Abonnement",
+    "reports": "Rapports",
+    "agentSettings": "Paramètres de l’agent",
     "home": "Accueil",
     "calls": "Appels",
     "appointments": "Rendez-vous",
@@ -13,6 +18,11 @@
     "emailSettings": "Automatisation e-mail"
   },
   "search": {
+    "alerts": "Notifications",
+    "tasks": "Suivis",
+    "none": "Aucun résultat",
+    "clear": "Aucune alerte récente",
+
     "placeholder": "Rechercher dans l'espace..."
   },
   "sidebar": {

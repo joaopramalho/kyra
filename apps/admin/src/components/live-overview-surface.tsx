@@ -7,13 +7,17 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { getTestCallStarter, startTestCall, subscribeTestCallStarter } from "@/lib/test-call-launcher";
+import { compareVoice, type CallFailure, type Metric, type VoiceDay } from "./overview-model";
+import { HealthReport, ImpactReport } from "./overview-reports";
 import { getFollowUpDisplayTitle, isUrgentFollowUpValue, parseFollowUpTaskBody } from "@/lib/follow-up-task";
-import { useContext, useEffect, type ReactNode } from "react";
+import { useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { motion } from "framer-motion";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowUpRight, CalendarDays, ChevronRight, Clock3, PhoneCall, UserRound } from "lucide-react";
+import { Activity, AudioLines, AlertCircle, ArrowUpRight, CalendarDays, ChevronRight, PhoneCall, UserRound } from "lucide-react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -44,21 +48,20 @@ type DashboardSummary = {
     appointments: { total: number; deltaPercent: number };
     averageDuration: { totalSeconds: number; deltaSeconds: number };
   };
+  liveCalls?: number;
+  voiceDays?: VoiceDay[];
+  failures?: CallFailure[];
+  periodStart?: string;
   monthlyCalls: Array<{ monthStart: string; total: number }>;
   recentCalls: Array<{ id: string; startedAt: string; status: string; durationSeconds: number; contactName: string | null; contactPhone: string | null }>;
   actionRequired: Array<{ id: string; kind: string; title: string; body: string; createdAt: string; conversationId?: string; callId?: string | null }>;
   upcoming: Array<{ id: string; startsAt: string; timezone: string; status: string; sourceChannel: string; contactName: string | null; serviceName: string | null; staffName: string | null }>;
 };
 
-function getSummary(businessId: string | undefined, signal: AbortSignal): Promise<DashboardSummary> {
+function getSummary(businessId: string | undefined, signal: AbortSignal, days: number): Promise<DashboardSummary> {
   const endpoint = businessId ? `/api/dashboard?businessId=${encodeURIComponent(businessId)}` : "/api/dashboard";
-  return requestJson<DashboardSummary>(endpoint, { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) });
-}
-
-function formatDuration(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  const remainder = seconds % 60;
-  return minutes === 0 ? `${remainder}s` : `${minutes}m ${remainder.toString().padStart(2, "0")}s`;
+  const url = days === 30 ? endpoint : endpoint + (businessId ? "&" : "?") + "days=" + days;
+  return requestJson<DashboardSummary>(url, { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) });
 }
 
 function initials(value: string | null): string {
@@ -70,11 +73,18 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
   const { i18n, t } = useTranslation("dashboard");
   const { t: tNav } = useTranslation("nav");
   const queryClient = useQueryClient();
-  const { businessId: pilotBusinessId } = useContext(PilotDashboardContext);
+  const { businessId: pilotBusinessId, userName } = useContext(PilotDashboardContext);
+  const view = useSearchParams()?.get("view");
+  const [period, setPeriod] = useState(30);
+  const [width, setWidth] = useState(1);
+  const [selected, setSelected] = useState<Metric>("calls");
+  const days = view === "impact" ? 30 : period;
+  const canTest = useSyncExternalStore(subscribeTestCallStarter, () => getTestCallStarter() !== null, () => false);
+  const key = pilotMode ? ["dashboard", pilotBusinessId] : ["dashboard"];
   const summary = useQuery({
-    queryKey: pilotMode ? ["dashboard", pilotBusinessId] : ["dashboard"],
+    queryKey: days === 30 ? key : [...key, days],
     enabled: !pilotMode || Boolean(pilotBusinessId),
-    queryFn: ({ signal }) => getSummary(pilotBusinessId, signal),
+    queryFn: ({ signal }) => getSummary(pilotBusinessId, signal, days),
     networkMode: "always",
     retry: (failureCount, error) => failureCount < 1 && !isTerminalReadError(error),
     refetchOnWindowFocus: (query) => pilotMode && !isTerminalReadError(query.state.error),
@@ -91,34 +101,31 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
     return subscribeRealtimeQuery(queryClient, businessId, ["dashboard"], ["call.started", "call.updated", "call.completed", "message.upserted", "appointment.updated"]);
   }, [businessId, pilotMode, queryClient]);
 
-  const metrics = summary.data ? [
-    ...(showVoice ? [{ key: "calls", value: summary.data.kpis.calls.total.toLocaleString(i18n.language), description: formatDelta(summary.data.kpis.calls.deltaPercent, t), icon: PhoneCall }] : []),
-    { key: "appointments", value: summary.data.kpis.appointments.total.toLocaleString(i18n.language), description: formatDelta(summary.data.kpis.appointments.deltaPercent, t), icon: CalendarDays },
-    ...(showVoice ? [{ key: "averageDuration", value: formatDuration(summary.data.kpis.averageDuration.totalSeconds), description: formatDurationDelta(summary.data.kpis.averageDuration.deltaSeconds, t), icon: Clock3 }] : []),
-  ] as const : [];
+  const data = summary.data;
+  const voice = compareVoice(data?.voiceDays ?? [], days, width);
+  const format = (key: Metric, value: number | null) => value === null ? "—" : value.toLocaleString(i18n.language, {
+    maximumFractionDigits: 1, style: key === "rate" ? "percent" : "decimal",
+  });
+  const health = showVoice && view === "health";
+  const impact = showVoice && view === "impact";
+  const metrics: Metric[] = ["calls", "booked", "hours", "rate"];
+  const periodControl = (
+    <select aria-label={t("home.live.period")} value={days} onChange={e => setPeriod(Number(e.target.value))}
+      className="rounded-xl border border-input bg-background px-3 py-2 text-sm">
+      {[7, 30, 90].map(n => <option key={n} value={n}>{t("home.live.days", { count: n })}</option>)}
+    </select>
+  );
+  const chart = voice.points.map(({ offset, now, before }) => ({
+    name: formatDateTime(new Date(Date.parse(data?.periodStart ?? "1970-01-01") + offset * 86400000).toISOString(), i18n.language, { month: "short", day: "numeric", timeZone: "UTC" }),
+    total: now[selected], prior: before[selected],
+  }));
 
   return (
     <div className="flex flex-col gap-6">
-      <PageHeader
-        actions={(
-          showVoice && !loadFailed ? <>
-            <Button className="rounded-xl" nativeButton={false} render={<Link href="/appointments" />} variant="outline">
-              <CalendarDays data-icon="inline-start" />
-              {tNav("items.appointments")}
-            </Button>
-            <Button className="rounded-xl" nativeButton={false} render={<Link href="/calls" />}>
-              <PhoneCall data-icon="inline-start" />
-              {tNav("items.calls")}
-              <ArrowUpRight data-icon="inline-end" />
-            </Button>
-          </> : null
-        )}
-        description={t("headers.dashboardDescription")}
-        eyebrow={t("home.overviewEyebrow")}
-        title={t("home.title")}
-      />
-      <div className="flex flex-col gap-6">
-        {!pilotMode && !loadFailed && <DashboardActivationCard businessId={businessId} />}
+      <PageHeader title={!health && !impact && userName && !userName.includes("@") ? t("home.live.welcome", { name: userName.trim().split(/\s+/)[0] }) : t(health ? "home.live.health" : impact ? "home.live.impact" : "home.title")}
+        actions={showVoice && !impact && !loadFailed && periodControl} />
+      <div className="flex flex-col gap-5">
+        {!pilotMode && !loadFailed && !health && !impact && <DashboardActivationCard businessId={businessId} />}
         {loadFailed ? (
           <Alert variant="destructive">
             <AlertCircle />
@@ -133,30 +140,56 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
           </Alert>
         ) : null}
         {!loadFailed ? <>
-        {summary.isLoading ? <MetricCardGridSkeleton count={3} /> : (
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-3">
-            {metrics.map((metric) => (
-              <Card className="group relative gap-5 overflow-hidden rounded-2xl border-border/70 py-0 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-border hover:shadow-lg hover:shadow-foreground/[0.04]" key={metric.key}>
-                <div aria-hidden="true" className="pointer-events-none absolute -right-12 -top-12 size-36 rounded-full bg-primary/[0.035] blur-2xl transition-colors group-hover:bg-primary/[0.07]" />
-                <CardHeader className="relative flex grid-cols-none flex-row items-center justify-between px-5 pt-5 pb-0 sm:px-6 sm:pt-6">
-                  <CardTitle className="text-sm font-medium text-muted-foreground">{t(`home.metrics.${metric.key}.title`)}</CardTitle>
-                  <span className="flex size-10 items-center justify-center rounded-xl border border-border/70 bg-background text-foreground shadow-sm">
-                    <metric.icon aria-hidden="true" className="size-[18px]" />
-                  </span>
-                </CardHeader>
-                <CardContent className="relative flex flex-col gap-4 px-5 pb-5 sm:px-6 sm:pb-6">
-                  <p className="text-[2.35rem] font-semibold leading-none tracking-[-0.055em] text-foreground tabular-nums">{metric.value}</p>
-                  <p className="flex min-h-7 items-center gap-2 text-xs text-muted-foreground">
-                    <span className="inline-flex items-center rounded-full border border-border/70 bg-muted/60 px-2.5 py-1 font-medium text-foreground/80">{metric.description}</span>
-                  </p>
-                </CardContent>
-              </Card>
+        {summary.isLoading ? <><MetricCardGridSkeleton count={4} /><OverviewChartSkeleton /></> : data && (health ?
+          <HealthReport failures={data.failures ?? []} total={voice.current.failed} /> : impact ?
+          <ImpactReport key={data.businessId} businessId={data.businessId} booked={voice.current.booked} pilotMode={pilotMode} /> : <>
+          {showVoice && <section className="relative isolate flex flex-wrap items-center gap-4 overflow-hidden rounded-xl border bg-linear-to-r from-accent via-accent to-primary/40 p-5">
+            <svg className="pointer-events-none absolute inset-y-0 right-0 -z-10 h-full w-2/3 opacity-40" viewBox="0 0 800 140" preserveAspectRatio="none" aria-hidden="true">
+              {Array.from({length: 54}, (_, i) => {
+                const n = i / 53;
+                return <path key={i} fill="none" stroke={i < 24 ? "var(--primary)" : "white"} opacity={0.26 + Math.sin(n * Math.PI) * 0.32}
+                  d={`M0 ${100+n*98} C200 ${8+n*190} 270 ${200-n*235} 414 ${93-n*49} S590 ${-91+n*345} 805 ${36-n*85}`} />;
+              })}
+            </svg>
+            <span className="grid size-11 place-items-center rounded-full bg-primary text-primary-foreground shadow-sm ring-4 ring-primary/10"><AudioLines /></span>
+            <div className="flex-1"><h2 className="type-section-title">{t("home.live.agent")}</h2>
+              <p className="text-sm text-muted-foreground">{t("home.live.ongoing", { count: data.liveCalls ?? 0 })}</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" nativeButton={false} render={<Link href="/?view=health" />}>
+                <Activity className={voice.current.failed ? "text-destructive" : "text-primary"} />
+                {voice.current.failed ? t("home.live.incidents", { count: voice.current.failed }) : t("home.live.health")}
+              </Button>
+              {!pilotMode && canTest && <Button onClick={() => startTestCall()}><PhoneCall />{t("home.live.test")}</Button>}
+            </div>
+          </section>}
+          {showVoice && data.voiceDays ? <Surface className="grid grid-cols-2 lg:grid-cols-4">
+            {metrics.map(metric => (
+              <button key={metric} type="button" aria-pressed={metric === selected} onClick={() => setSelected(metric)}
+                className="flex min-w-0 flex-col gap-2 border-border p-4 text-start odd:border-r max-lg:nth-[-n+2]:border-b hover:bg-muted focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring aria-pressed:bg-accent/60 aria-pressed:shadow-[inset_0_-3px_var(--primary)] lg:not-last:border-r lg:p-5">
+                <span className="text-sm font-medium">{t(`home.live.${metric}`)}</span>
+                <strong className="text-2xl font-semibold tracking-tight tabular-nums">{format(metric, voice.current[metric])}</strong>
+                <span className="text-xs text-muted-foreground">{t("home.live.compare", { value: format(metric, voice.previous[metric]) })}</span>
+              </button>
             ))}
-          </div>
-        )}
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)]">
+          </Surface> : <Card><CardHeader><CardTitle>{t(showVoice ? "home.metrics.calls.title" : "home.metrics.appointments.title")}</CardTitle></CardHeader>
+            <CardContent>{(showVoice ? data.kpis.calls.total : data.kpis.appointments.total).toLocaleString(i18n.language)}</CardContent></Card>}
+          <div className={showVoice ? "grid items-start gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" : "grid items-start gap-5 xl:grid-cols-2"}>
+          {showVoice && <Card className="min-w-0 max-xl:order-2">
+            <CardHeader className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle>{t(data.voiceDays ? `home.live.${selected}` : "home.chart.title")}</CardTitle>
+              {data.voiceDays && <select aria-label={t("home.live.chart")} className="rounded-xl border border-input bg-background px-3 py-2 text-xs" value={width} onChange={e => setWidth(+e.target.value)}>
+                <option value={1}>{t("home.live.daily")}</option><option value={7}>{t("home.live.weekly")}</option>
+              </select>}
+            </CardHeader>
+            <CardContent className="ps-2">
+              <OverviewCallChart current={t("home.live.now")} previous={t("home.live.before")} format={v => format(selected, v)}
+                data={data.voiceDays ? chart : data.monthlyCalls.map(item => ({ name: formatDateTime(item.monthStart, i18n.language, { month: "short", timeZone: "UTC" }), total: item.total }))} />
+              {selected === "rate" && <p className="px-4 text-xs text-muted-foreground">{t("home.live.definition")}</p>}
+            </CardContent>
+          </Card>}
           <motion.section animate={{ opacity: 1, y: 0 }} initial={{ opacity: 0, y: 10 }} transition={{ delay: 0.05, duration: 0.2, ease: "easeOut" }} className="flex flex-col gap-3 xl:h-full">
-            <div className="flex items-center justify-between gap-4 px-1"><h2 className="type-section-title">{t("home.actionRequired.title")}</h2>{summary.isLoading ? <Skeleton className="h-6 w-12 rounded-full" /> : <Badge className="rounded-full px-2.5" variant="outline">{(summary.data?.actionRequired.length ?? 0).toLocaleString(i18n.language)}</Badge>}</div>
+            <div className="flex items-center justify-between gap-4 px-1"><h2 className="type-section-title" id="follow-ups">{t("home.actionRequired.title")}</h2>{summary.isLoading ? <Skeleton className="h-6 w-12 rounded-full" /> : <Badge className="rounded-full px-2.5" variant="outline">{(summary.data?.actionRequired.length ?? 0).toLocaleString(i18n.language)}</Badge>}</div>
             {summary.isLoading ? <ActionRequiredSkeleton /> : summary.data?.actionRequired.length ? <Card className="border-border/70">
                   <CardContent>
                     <ItemGroup>
@@ -246,7 +279,9 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
                 </CardContent>
               </Card> : <div className="rounded-xl border border-dashed p-12 text-center xl:flex xl:flex-1 xl:flex-col xl:items-center xl:justify-center"><p className="type-empty-title">{t("home.actionRequired.emptyTitle")}</p><p className="type-empty-description mt-2">{t("home.actionRequired.emptyDescription")}</p></div>}
           </motion.section>
-          <motion.section animate={{ opacity: 1, y: 0 }} initial={{ opacity: 0, y: 12 }} transition={{ delay: 0.1, duration: 0.22, ease: "easeOut" }} className="flex flex-col gap-3 xl:h-full">
+          {showVoice && <div className="min-w-0 max-xl:order-3">          <Card className="min-w-0"><CardHeader><CardTitle>{t("home.recentCalls.title")}</CardTitle><CardDescription>{t("home.recentCalls.description", { count: summary.data?.recentCalls.length ?? 0 })}</CardDescription></CardHeader><CardContent><div className="flex flex-col">{!data?.recentCalls.length && <p className="text-sm text-muted-foreground">{t("home.live.noCalls")}</p>}{(summary.data?.recentCalls ?? []).map((call) => <Link className="group flex items-center gap-4 rounded-xl px-2 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&+a]:border-t [&+a]:border-border/60" href={`/calls/${encodeURIComponent(call.id)}`} key={call.id}><Avatar className="h-10 w-10 border border-border/70 shadow-sm"><AvatarFallback>{initials(call.contactName)}</AvatarFallback></Avatar><div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 flex-col gap-1"><p className="type-item-title truncate leading-none">{call.contactName ?? t("home.recentCalls.unknownCaller")}</p><p className="type-body-muted truncate">{(call.contactPhone ? formatPhoneNumberDisplay(call.contactPhone, i18n.language) : null) ?? formatDateTime(call.startedAt, i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p></div><div className="flex shrink-0 items-center gap-2"><span className="type-item-title">{call.durationSeconds ? t("home.recentCalls.durationValue", { value: call.durationSeconds }) : call.status}</span><ChevronRight aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div></div></Link>)}</div></CardContent></Card>
+          </div>}
+          <motion.section animate={{ opacity: 1, y: 0 }} initial={{ opacity: 0, y: 12 }} transition={{ delay: 0.1, duration: 0.22, ease: "easeOut" }} className="flex flex-col gap-3 xl:h-full max-xl:order-4">
             <div className="flex items-center justify-between gap-4 px-1"><h2 className="type-section-title">{t("home.upcoming.title")}</h2>{summary.isLoading ? <Skeleton className="h-6 w-12 rounded-full" /> : <Badge className="rounded-full px-2.5" variant="outline">{(summary.data?.upcoming.length ?? 0).toLocaleString(i18n.language)}</Badge>}</div>
             {summary.isLoading ? <UpcomingSkeleton /> : summary.data?.upcoming.length ? (
               <Card className="border-border/70"><CardContent className="flex flex-col gap-4">
@@ -260,25 +295,19 @@ export function LiveOverviewSurface({ pilotMode = false }: { pilotMode?: boolean
               </CardContent></Card>
             ) : <div className="rounded-xl border border-dashed p-12 text-center xl:flex xl:flex-1 xl:flex-col xl:items-center xl:justify-center"><p className="type-empty-title">{t("home.upcoming.emptyTitle")}</p><p className="type-empty-description mt-2">{t("home.upcoming.emptyDescription")}</p></div>}
           </motion.section>
-        </div>
-        {summary.isLoading ? <OverviewChartSkeleton /> : showVoice && <div className="grid grid-cols-1 gap-4 lg:grid-cols-7">
-          <Card className="col-span-1 lg:col-span-4"><CardHeader><CardTitle>{t("home.chart.title")}</CardTitle></CardHeader><CardContent className="ps-2"><OverviewCallChart data={(summary.data?.monthlyCalls ?? []).map((item) => ({ name: formatDateTime(item.monthStart, i18n.language, { month: "short", timeZone: "UTC" }), total: item.total }))} /></CardContent></Card>
-          <Card className="col-span-1 lg:col-span-3"><CardHeader><CardTitle>{t("home.recentCalls.title")}</CardTitle><CardDescription>{t("home.recentCalls.description", { count: summary.data?.recentCalls.length ?? 0 })}</CardDescription></CardHeader><CardContent><div className="flex flex-col">{(summary.data?.recentCalls ?? []).map((call) => <Link className="group flex items-center gap-4 rounded-xl px-2 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&+a]:border-t [&+a]:border-border/60" href={`/calls/${encodeURIComponent(call.id)}`} key={call.id}><Avatar className="h-10 w-10 border border-border/70 shadow-sm"><AvatarFallback>{initials(call.contactName)}</AvatarFallback></Avatar><div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3"><div className="flex min-w-0 flex-col gap-1"><p className="type-item-title truncate leading-none">{call.contactName ?? t("home.recentCalls.unknownCaller")}</p><p className="type-body-muted truncate">{(call.contactPhone ? formatPhoneNumberDisplay(call.contactPhone, i18n.language) : null) ?? formatDateTime(call.startedAt, i18n.language, { dateStyle: "medium", timeStyle: "short" })}</p></div><div className="flex shrink-0 items-center gap-2"><span className="type-item-title">{call.durationSeconds ? t("home.recentCalls.durationValue", { value: call.durationSeconds }) : call.status}</span><ChevronRight aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" /></div></div></Link>)}</div></CardContent></Card>
-        </div>}
+          </div>
+          {showVoice && <div className="flex flex-wrap gap-2">
+            <Button nativeButton={false} render={<Link href="/calls" />} variant="outline"><PhoneCall />{tNav("items.calls")}</Button>
+            <Button nativeButton={false} render={<Link href="/appointments" />} variant="outline"><CalendarDays />{tNav("items.appointments")}</Button>
+            <Button nativeButton={false} render={<Link href="/?view=impact" />} variant="outline">{t("home.live.impact")}<ArrowUpRight /></Button>
+            {!pilotMode && <Button nativeButton={false} render={<Link href="/settings/plan" />} variant="outline">{t("home.live.plan")}</Button>}
+          </div>}
+        </>)}
+
         </> : null}
       </div>
     </div>
   );
-}
-
-function formatDelta(value: number, t: ReturnType<typeof useTranslation<"dashboard">>["t"]): string {
-  if (value === 0) return t("delta.flat");
-  return value > 0 ? t("delta.up", { value: Math.abs(value).toFixed(1) }) : t("delta.down", { value: Math.abs(value).toFixed(1) });
-}
-
-function formatDurationDelta(value: number, t: ReturnType<typeof useTranslation<"dashboard">>["t"]): string {
-  if (value === 0) return t("delta.flat");
-  return value > 0 ? t("delta.durationUp", { value: formatDuration(Math.abs(value)) }) : t("delta.durationDown", { value: formatDuration(Math.abs(value)) });
 }
 
 function ActionRequiredSkeleton() {

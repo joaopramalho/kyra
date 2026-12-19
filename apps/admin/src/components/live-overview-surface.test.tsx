@@ -62,6 +62,8 @@ describe("pilot Home initialization", () => {
     return Response.json({
       businessId, capabilities: { voice, email, sms: false },
       kpis: { calls: { total: calls, deltaPercent: 0 }, appointments: { total: calls + 1, deltaPercent: 0 }, averageDuration: { totalSeconds: 20, deltaSeconds: 0 } },
+      periodStart: "2026-12-01T00:00:00Z", failures: [], liveCalls: 0,
+      voiceDays: voice ? [{ day: 30, calls, booked: 2, seconds: 3600, failed: 1 }] : [],
       monthlyCalls: [], recentCalls: [], actionRequired: [], upcoming: [],
     });
   }
@@ -72,6 +74,9 @@ describe("pilot Home initialization", () => {
     const view = await pilot();
     const rendered = render(view("tenant-a"));
     expect(await screen.findByText("17")).toBeTruthy();
+    expect(screen.getByText("11.8%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Failed calls or transfers · 1" }).getAttribute("href")).toBe("/?view=health");
+    expect(screen.queryByText("Subscription")).toBeNull();
     expect(screen.getByRole("button", { name: "items.calls" }).getAttribute("href")).toBe("/calls");
     rendered.rerender(view("tenant-b"));
     expect(screen.queryByText("17")).toBeNull();
@@ -93,6 +98,9 @@ describe("pilot Home initialization", () => {
     vi.stubGlobal("fetch", fetch);
     render((await pilot())("tenant-a"));
     expect(await screen.findByText("17")).toBeTruthy();
+    expect(screen.getByText("11.8%")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Failed calls or transfers · 1" }).getAttribute("href")).toBe("/?view=health");
+    expect(screen.queryByText("Subscription")).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
