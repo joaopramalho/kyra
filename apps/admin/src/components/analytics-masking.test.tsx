@@ -55,8 +55,9 @@ describe("session replay masking", () => {
       }], pagination: { total: 1 } });
     }));
     renderWithClient(<LiveContactsSurface />);
-    const name = await screen.findByText("Ada Caller");
-    expect(name.className).toContain("ph-mask");
+    const names = await screen.findAllByText("Ada Caller");
+    expect(names).toHaveLength(2);
+    for (const name of names) expect(name.className).toContain("ph-mask");
     expect(screen.getByText("ada@example.invalid").closest(".ph-no-capture")).toBeTruthy();
   });
 

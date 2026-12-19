@@ -1,4 +1,5 @@
 @import "./theme.css";
+@import "./workspace.css";
 
 /* Replacement surfaces still being moved onto semantic classes inherit the
    original neutral shadcn palette during the transition. */

@@ -106,6 +106,17 @@ function CallEventTimeline({ events, locale }: { events: Detail["timeline"]; loc
   );
 }
 
+export function CallTranscriptPanel({businessId,callId}:{businessId:string;callId:string}) {
+  const {t}=useTranslation("calls");
+  const {data,isLoading}=useQuery({
+    queryKey:["call",businessId,callId],
+    queryFn:()=>getJson<Detail>(`/api/calls/${encodeURIComponent(callId)}?businessId=${encodeURIComponent(businessId)}`),
+  });
+  if(isLoading) return <Skeleton className="my-4 h-20" />;
+  if(!data?.transcript) return <p role="alert">{t("detail.notFound")}</p>;
+  return <TranscriptTab detail={data}/>;
+}
+
 export function LiveCallDetailSurface({ callId }: { callId: string }) {
   const { i18n, t } = useTranslation("calls");
   const telemetry = useTelemetry();

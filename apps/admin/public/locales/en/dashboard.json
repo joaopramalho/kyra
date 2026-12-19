@@ -16,6 +16,17 @@
   },
   "home": {
     "live": {
+      "line": "Line active",
+      "all": "View all",
+      "prior": "vs prior {{count}} days",
+      "last": "Last call",
+      "peak": "Peak · {{day}} · {{value}}",
+      "volume": "Call volume",
+      "noVoice": "No call activity yet",
+      "monitor": "Review calls and transfers",
+      "tools": "Manage your plan",
+      "review": "Review",
+
       "welcome": "Welcome back, {{name}}",
       "agent": "AI receptionist",
       "test": "Test agent",

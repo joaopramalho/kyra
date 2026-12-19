@@ -97,7 +97,7 @@ export function LiveMessagesSurface() {
   }
 
   return (
-    <section className="flex h-full min-w-0 gap-6">
+    <section className="lmc-inbox flex h-full min-w-0 gap-6">
       <div className={cn("flex min-w-0 w-full flex-col gap-3 lg:w-72 2xl:w-80", selected && "hidden lg:flex")}>
         <div className="sticky top-0 z-10 -mx-4 flex flex-col gap-3 bg-background px-4 py-2 sm:static sm:z-auto sm:mx-0 sm:p-0">
           <PageHeader className="py-0" title={t("page.title")} />

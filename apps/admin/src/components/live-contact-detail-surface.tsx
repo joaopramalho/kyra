@@ -106,6 +106,17 @@ function appointmentStatusLabel(status: string, t: ReturnType<typeof useTranslat
   return humanize(status);
 }
 
+export function ContactHistoryPanel({businessId,contactId}:{businessId:string;contactId:string}) {
+  const {t,i18n}=useTranslation("contacts");
+  const {data,isLoading}=useQuery({
+    queryKey:["contact",businessId,contactId],
+    queryFn:()=>getJson<Detail>(`/api/contacts/${encodeURIComponent(contactId)}?businessId=${encodeURIComponent(businessId)}`),
+  });
+  if(isLoading) return <Skeleton className="my-4 h-20" />;
+  if(!data?.contact) return <p role="alert">{t("detail.notFound")}</p>;
+  return <ActivityTab data={data} locale={i18n.language}/>;
+}
+
 export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   const { i18n, t } = useTranslation("contacts");
   const router = useRouter();

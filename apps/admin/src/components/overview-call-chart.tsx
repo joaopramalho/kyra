@@ -18,7 +18,7 @@ export function OverviewCallChart({ data, current, previous, format }: Props) {
         <span className="flex items-center gap-2"><i className="w-4 border-t-2 border-primary" />{current}</span>
         {data[0]?.prior !== undefined && <span className="flex items-center gap-2"><i className="w-4 border-t-2 border-dashed" />{previous}</span>}
       </div>
-      <ResponsiveContainer height={220} width="100%">
+      <ResponsiveContainer height={186} width="100%">
         <AreaChart data={data} margin={{ top: 8, right: 12 }}>
           <defs>
             <linearGradient id={fillId} x1="0" x2="0" y1="0" y2="1">
@@ -30,8 +30,8 @@ export function OverviewCallChart({ data, current, previous, format }: Props) {
           <XAxis axisLine={false} dataKey="name" fontSize={11} stroke="var(--muted-foreground)" tickLine={false} minTickGap={24} />
           <YAxis axisLine={false} fontSize={11} stroke="var(--muted-foreground)" tickLine={false} tickFormatter={format} />
           <Tooltip formatter={value => format(Number(value))} contentStyle={{ background: "var(--card)", borderRadius: 12, borderColor: "var(--border)" }} />
-          <Area name={previous} dataKey="prior" fill="none" stroke="var(--muted-foreground)" strokeDasharray="5 5" isAnimationActive={false} />
-          <Area name={current} dataKey="total" type="monotone" stroke="var(--primary)" strokeWidth={2.5} fill={`url(#${fillId})`} isAnimationActive={false} />
+          <Area name={previous} dataKey="prior" fill="none" stroke="#b8b1da" strokeDasharray="5 5" isAnimationActive={false} />
+          <Area name={current} dataKey="total" type="monotone" stroke="var(--primary)" strokeWidth={2.3} fill={`url(#${fillId})`} isAnimationActive={false} />
         </AreaChart>
       </ResponsiveContainer>
     </div>

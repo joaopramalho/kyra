@@ -137,7 +137,7 @@ export function NavUser({
   const [open, setOpen] = useState(false);
   const { isMobile } = useSidebar();
   const { resolvedTheme, setTheme } = useTheme();
-  const emailInitial = user.email.trim().charAt(0).toUpperCase() || "?";
+  const emailInitial = user.name?.trim().split(/\s+/).slice(0,2).map(part => part[0]).join("").toUpperCase() || user.email.trim().charAt(0).toUpperCase() || "?";
   const toggleTheme = () => setTheme(resolvedTheme === "dark" ? "light" : "dark");
   const accountIconRef = useRef<UserIconHandle>(null);
   const themeIconRef = useRef<ContrastIconHandle>(null);
@@ -171,8 +171,8 @@ export function NavUser({
               <AvatarImage src={user.avatar} alt={user.name} />
               <AvatarFallback>{emailInitial}</AvatarFallback>
             </Avatar>
-            <div className="grid flex-1 text-start text-sm leading-tight">
-              <span className="truncate text-sm">{user.email}</span>
+            <div className="ph-no-capture grid flex-1 text-start text-sm leading-tight">
+              <span className="truncate text-sm font-semibold">{user.name || user.email}</span>{user.name && <small className="truncate text-muted-foreground">{user.email}</small>}
             </div>
             <ChevronsUpDown className="ms-auto size-4" />
           </DropdownMenuTrigger>

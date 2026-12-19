@@ -1,4 +1,24 @@
 {
+  "workspaceView": {
+    "directory": "Directory",
+    "table": "Table",
+    "all": "All",
+    "search": "Search…",
+    "open": "Full details",
+    "summary": "Summary",
+    "activity": "Activity",
+    "transcript": "Transcript",
+    "duration": "Duration",
+    "status": "Status",
+    "from": "Received",
+    "phone": "Phone",
+    "email": "Email",
+    "calls": "Calls",
+    "messages": "Messages",
+    "visits": "Appointments",
+    "nextWeek": "Next week",
+    "prevWeek": "Previous week"
+  },
   "appName": "Lead My Company",
   "accessibility": {
     "close": "Close",

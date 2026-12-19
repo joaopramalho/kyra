@@ -61,7 +61,8 @@ it("shows confirmed live sessions and updates via SSE instead of counting stale 
     expect(indicator.querySelector(".bg-emerald-500")).not.toBeNull();
     expect(indicator.querySelector(".animate-ping")).toBeNull();
   }
-  expect(screen.getAllByText("Caller 0")).toHaveLength(2);
+  expect(screen.getAllByRole("heading",{name:"Caller 0"})).toHaveLength(2);
+  expect(screen.getAllByRole("button",{name:/Caller 0/,pressed:true})).toHaveLength(2);
   expect(sources).toHaveLength(2);
   count = 2;
   for (const source of sources) source.emit("call.updated");
