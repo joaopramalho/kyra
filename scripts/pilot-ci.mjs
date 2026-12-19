@@ -131,10 +131,31 @@ async function vitest(name, cwd, expectedFiles, args, env = environment) {
   summary.results.push({ phase: name, ...result });
   console.log(`${name}: ${result.passed} passed; ${result.skipped} skipped.`);
 }
-async function waitForHealth(base) {
+function exited(child) {
+  return child.exitCode !== null || child.signalCode !== null;
+}
+async function stopOwnedServer() {
+  const child = server;
+  if (!child) return;
+  if (!exited(child)) {
+    // Next forwards SIGTERM to its worker. Signalling both interrupts dev lock cleanup.
+    const ended = once(child, "exit");
+    child.kill("SIGTERM");
+    const timeout = setTimeout(() => {
+      if (!exited(child)) process.kill(-child.pid, "SIGKILL");
+    }, 10000);
+    try { await ended; } finally { clearTimeout(timeout); }
+  }
+  server = undefined;
+}
+async function waitForHealth(base, version) {
   for (let attempt = 0; attempt < 90; attempt++) {
-    if (server.exitCode !== null) throw new Error("PILOT_CI_OWNED_HTTP_SERVER_EXITED");
-    try { const response = await fetch(base + "/healthz", { signal: AbortSignal.timeout(1000) }); const ready = response.status === 200; await response.arrayBuffer(); if (ready) return; } catch {}
+    if (exited(server)) throw new Error("PILOT_CI_OWNED_HTTP_SERVER_EXITED");
+    try {
+      const response = await fetch(base + "/healthz", { signal: AbortSignal.timeout(1000), redirect: "error" });
+      const body = await response.json();
+      if (response.status === 200 && body.ok && body.service === "lobbystack-admin" && body.version === version) return;
+    } catch {}
     await delay(500);
   }
   throw new Error("PILOT_CI_HTTP_NOT_READY");
@@ -175,15 +196,9 @@ try {
     await vitest("workspace-" + manifest.name, workspace.path, files, []);
   }
   await vitest("scripts", root, tracked.filter(path => path.startsWith("scripts/") && path.endsWith(".test.ts")), ["--config", "scripts/vitest.config.ts"]);
-  const listener = createServer();
-  await new Promise(done => listener.listen(0, "127.0.0.1", done));
-  const appPort = listener.address().port;
-  await new Promise(done => listener.close(done));
-  const base = `http://127.0.0.1:${appPort}`;
-  summary.httpTestOrigin = base;
   const fixture = join(privateRoot, "inbound.json");
   await step("inbound-fixture", process.execPath, ["scripts/security/prepare-pilot-inbound-fixture.mjs", fixture]);
-  const httpEnvironment = { ...environment, OTEL_SDK_DISABLED: "true", ADMIN_PORT: String(appPort), APP_BASE_URL: base, AUTH_TRUSTED_ORIGINS: base, LMC_PUBLIC_BASE_URL: base, LMC_PILOT_MODE: "true", LMC_FAKE_INBOUND_FIXTURE_FILE: fixture, LMC_TEST_HTTP_BASE_URL: base, TURNSTILE_SECRET_KEY: "" };
+  const httpEnvironment = { ...environment, OTEL_SDK_DISABLED: "true", LMC_PILOT_MODE: "true", LMC_FAKE_INBOUND_FIXTURE_FILE: fixture, TURNSTILE_SECRET_KEY: "" };
   const contexts = pilotAcceptanceContexts(tracked.filter(path => path.startsWith("tests/lmc/") && path.endsWith(".acceptance.ts")));
   summary.acceptanceContexts = contexts.map(context => ({ name: context.name, pilot: context.pilot, sourceFiles: context.files.length }));
   for (const context of contexts) {
@@ -193,14 +208,23 @@ try {
     const contextRedisUrl = "redis://127.0.0.1:" + port(contextRedis, "6379/tcp");
     // Only the loopback-only cohort server accepts its owned fixture's IP
     // header. Dedicated auth and exhaustive checks retain the default.
+    const listener = createServer();
+    listener.listen(0, "127.0.0.1");
+    await once(listener, "listening");
+    const appPort = listener.address().port;
+    await new Promise(done => listener.close(done));
+    const base = `http://127.0.0.1:${appPort}`;
+    const version = randomUUID();
     const contextEnvironment = { ...httpEnvironment, LMC_PILOT_MODE: String(context.pilot),
+      ADMIN_PORT: String(appPort), APP_BASE_URL: base, AUTH_TRUSTED_ORIGINS: base,
+      LMC_PUBLIC_BASE_URL: base, LMC_TEST_HTTP_BASE_URL: base, SERVICE_VERSION: version,
       TRUSTED_CLIENT_IP_HEADER: context.name === "pilot" ? "x-real-ip" : "",
       REDIS_URL: contextRedisUrl, REDIS_TEST_URL: contextRedisUrl, LOBBYSTACK_TEST_REDIS_URL: contextRedisUrl };
     phase = "start-owned-http-" + context.name;
     const fd = openSync(join(privateRoot, `admin-${context.name}.log`), "wx", 0o600);
     server = spawn(process.execPath, [join(root, "apps/admin/node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", String(appPort)], { cwd: join(root, "apps/admin"), env: contextEnvironment, detached: true, stdio: ["ignore", fd, fd] });
     closeSync(fd);
-    await waitForHealth(base);
+    await waitForHealth(base, version);
     phase = "anonymous-http-startup-" + context.name;
     // Startup has no tenant identity/capability and never invokes auth writes.
     const boundaries = [["/en/login", 200], ["/api/auth/get-session", 200], ["/api/leads", 401], ["/api/lmc/settings", 401], ...(context.pilot ? [["/leads", 307], ["/settings/email", 307]] : [])];
@@ -209,17 +233,8 @@ try {
       await response.arrayBuffer();
       if (response.status !== status) throw new Error("PILOT_CI_ANONYMOUS_STARTUP_BOUNDARY");
     }
-    try {
-      await vitest("lmc-acceptance-" + context.name, root, context.files, ["--config", "tests/lmc/vitest.config.mts"], contextEnvironment);
-    } finally {
-      if (server.exitCode === null) {
-        const ended = once(server, "exit");
-        process.kill(-server.pid, "SIGTERM");
-        await Promise.race([ended, delay(10000)]);
-        if (server.exitCode === null) { process.kill(-server.pid, "SIGKILL"); await ended; }
-      }
-      server = undefined;
-    }
+    await vitest("lmc-acceptance-" + context.name, root, context.files, ["--config", "tests/lmc/vitest.config.mts"], contextEnvironment);
+    await stopOwnedServer();
   }
   await step("production-public-auth-static", process.execPath, ["--test", "tests/lmc/pilot-public-assets.node.mjs"], httpEnvironment);
   if (summary.results.reduce((total, result) => total + result.tests, 0) === 0) throw new Error("PILOT_CI_EMPTY_VALIDATION");
@@ -231,12 +246,7 @@ try {
   console.error("Pilot CI failed in " + phase + "; raw logs/reports remain private.");
 } finally {
   try {
-    if (server?.exitCode === null) {
-      const ended = once(server, "exit");
-      process.kill(-server.pid, "SIGTERM");
-      await Promise.race([ended, delay(10000)]);
-      if (server.exitCode === null) { process.kill(-server.pid, "SIGKILL"); await ended; }
-    }
+    await stopOwnedServer();
     const owned = docker(["ps", "-aq", "--filter", "label=" + label]).split("\n").filter(Boolean);
     if (owned.length) docker(["rm", "-f", "-v", ...owned]);
     if (docker(["ps", "-aq", "--filter", "label=" + label])) throw new Error("PILOT_CI_RESOURCE_CLEANUP_FAILED");

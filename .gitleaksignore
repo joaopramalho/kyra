@@ -31,3 +31,4 @@ ce0408dc3f45a059b4794fcd459683d10675aea0:packages/testing/src/twilioSmsDelivery.
 76d49d5b6785ab6e3c5ccc7921dcd87e32730839:convex/lib/node/tessdataEng.ts:generic-api-key:25994
 76d49d5b6785ab6e3c5ccc7921dcd87e32730839:convex/lib/node/tessdataEng.ts:generic-api-key:27152
 76d49d5b6785ab6e3c5ccc7921dcd87e32730839:convex/lib/node/tessdataEng.ts:generic-api-key:29483
+69ac0baeb23dabaca4d9fd0e1bad8f58809c74a8:apps/landing/flagship/src/lib/analytics.ts:generic-api-key:9
