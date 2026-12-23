@@ -3,49 +3,62 @@
 import Link from "next/link";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
+import { VoiceRing } from "@/components/voice/voice-ring";
 import { formatRelativeTime } from "@/lib/locale";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
-import { cn } from "@/lib/utils";
 
 export type PhoneState = { number: string | null; state: "on" | "off" | "no_number" | "limit_reached" };
 
+const link = "rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-white";
+
 /**
- * The painted-van-door panel: is the phone being answered, and on which number.
- * It is the one loud element on the page; keep everything around it quiet.
+ * The receptionist herself: a closed ring while ready, an open wave while a
+ * caller is on the line, unlit when calls are not being answered.
  */
 export function StatusPanel({ phone, liveCalls, lastCallAt, failed, calls, booked, days, actions }: {
   phone: PhoneState; liveCalls: number; lastCallAt: string | null; failed: number; calls: number; booked: number; days: number; actions?: React.ReactNode;
 }) {
   const { t, i18n } = useTranslation("dashboard");
   const on = phone.state === "on";
+  const live = on && liveCalls > 0;
   return (
-    <section className="flex flex-col gap-8 rounded-xl bg-livery p-5 text-livery-foreground sm:p-8 lg:flex-row lg:items-end lg:justify-between">
-      <div className="min-w-0">
+    <section className="voice-stage grid overflow-hidden rounded-2xl md:grid-cols-[minmax(0,1fr)_minmax(16rem,24rem)]">
+      <div className="flex min-w-0 flex-col p-5 sm:p-8 md:pe-0">
         <h1 className="flex items-center gap-2.5 text-[15px] font-medium sm:text-base">
-          <span aria-hidden="true" className={cn("size-2.5 shrink-0 rounded-full", on ? "bg-[#5fd08f]" : "bg-signal")} />
+          {on ? null : <span aria-hidden="true" className="size-2.5 shrink-0 rounded-full bg-warning-bright" />}
           {t(`home.status.${phone.state}.title`)}
         </h1>
         {phone.number
-          ? <p className="mt-2 font-heading text-[clamp(2.5rem,11vw,4.5rem)] leading-none font-semibold whitespace-nowrap tabular-nums">{formatPhoneNumberDisplay(phone.number, i18n.language)}</p>
+          ? <p className="mt-2 font-heading text-[clamp(2.125rem,9.5vw,3.75rem)] leading-none font-semibold tracking-[-0.045em] whitespace-nowrap tabular-nums">{formatPhoneNumberDisplay(phone.number, i18n.language)}</p>
           : null}
-        <p className="mt-3 max-w-prose text-[15px] leading-6 text-livery-muted">
+        <p aria-live="polite" className="mt-4 max-w-prose text-[15px] leading-6 text-stage-muted">
           {!on ? t(`home.status.${phone.state}.help`)
-            : liveCalls > 0 ? <strong className="font-semibold text-signal">{t("home.status.live", { count: liveCalls })}</strong>
+            : live ? <strong className="font-medium text-stage-foreground">{t("home.status.live", { count: liveCalls })}</strong>
             : lastCallAt ? t("home.status.lastCall", { time: formatRelativeTime(lastCallAt, i18n.language) })
             : t("home.status.noCalls")}
         </p>
         {actions ? <div className="mt-4">{actions}</div> : null}
-      </div>
-      <div className="shrink-0 border-t border-white/20 pt-5 lg:border-t-0 lg:pt-0 lg:text-end">
-        <p className="text-sm text-livery-muted">{t("home.live.days", { count: days })}</p>
-        <p className="mt-1 text-lg leading-7">
-          <Link className="rounded-sm underline decoration-white/40 underline-offset-4 outline-none hover:decoration-white focus-visible:ring-2 focus-visible:ring-white" href="/calls">{t("home.status.calls", { count: calls })}</Link>
-          <br />
-          <Link className="rounded-sm underline decoration-white/40 underline-offset-4 outline-none hover:decoration-white focus-visible:ring-2 focus-visible:ring-white" href="/?view=impact">{t("home.status.booked", { count: booked })}</Link>
+        <p className="mt-auto flex flex-wrap items-center gap-x-6 gap-y-2 pt-6 text-[15px] max-md:hidden">
+          <Outcomes booked={booked} failed={failed} />
         </p>
-        {failed > 0 ? <Button className="mt-3 border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white" nativeButton={false} render={<Link href="/?view=health" />} size="sm" variant="outline">{t("home.status.failed", { count: failed })}</Button> : null}
+      </div>
+      <div className="flex items-center gap-5 px-5 pb-5 md:p-6 md:ps-0">
+        <VoiceRing className="h-40 w-40 shrink-0 md:h-72 md:w-full" state={!on ? "off" : live ? "live" : "idle"}>
+          {live ? null : <>
+            <Link aria-label={t("home.status.calls", { count: calls })} className={`${link} font-heading text-4xl leading-none font-semibold tracking-[-0.04em] tabular-nums md:text-6xl`} href="/calls">{calls.toLocaleString(i18n.language)}</Link>
+            <span className="mt-1 max-w-20 text-xs leading-4 text-stage-muted md:mt-2 md:max-w-28 md:text-sm md:leading-5">{t("home.status.ring", { count: calls, days })}</span>
+          </>}
+        </VoiceRing>
+        <p className="flex min-w-0 flex-col items-start gap-3 text-[15px] md:hidden"><Outcomes booked={booked} failed={failed} /></p>
       </div>
     </section>
   );
+}
+
+function Outcomes({ booked, failed }: { booked: number; failed: number }) {
+  const { t } = useTranslation("dashboard");
+  return <>
+    <Link className={`${link} font-medium underline decoration-electric decoration-2 underline-offset-[6px] hover:decoration-white`} href="/?view=impact">{t("home.status.booked", { count: booked })}</Link>
+    {failed > 0 ? <Link className={`${link} text-stage-muted underline decoration-white/25 underline-offset-[6px] hover:text-white hover:decoration-white`} href="/?view=health">{t("home.status.failed", { count: failed })}</Link> : null}
+  </>;
 }

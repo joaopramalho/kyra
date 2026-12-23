@@ -11,6 +11,7 @@ import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
+import { VoiceBars } from "@/components/voice/voice-bars";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { classifyCall, type CallResult } from "@/lib/call-outcome";
 import { dayKey, formatDayHeading } from "@/lib/duration";
@@ -116,7 +117,7 @@ function LiveCount({ businessId }: { businessId: string | undefined }) {
   const count = active.isError || active.fetchStatus === "paused" || !active.data || Date.now() - active.dataUpdatedAt > 15_000 ? null : active.data.active;
   return (
     <p aria-live="polite" className="flex items-center gap-2 text-sm" data-testid="live-call-indicator">
-      <span aria-hidden="true" className={cn("size-2.5 rounded-full", count ? "bg-success motion-safe:animate-pulse" : "bg-muted-foreground/40")} />
+      <VoiceBars className={cn("h-5", count === null ? "text-muted-foreground" : "text-primary")} state={count ? "live" : count === null ? "off" : "idle"} />
       {count === null ? t("page.liveUnavailable") : count === 0 ? t("page.liveNone") : t("page.liveCount", { count, formatted: count.toLocaleString(i18n.language) })}
     </p>
   );

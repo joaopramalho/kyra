@@ -2,15 +2,17 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, CalendarCheck2 } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { CallOutcome } from "../../../../packages/domain/src/server/callOutcome";
 import { CallRecordingPlayer } from "@/components/audio/call-recording-player";
+import { CallOpportunityCard } from "@/components/call-opportunity-card";
 import { CallResultBadge } from "@/components/call-row";
 import { FollowUpCard } from "@/components/follow-up-card";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PhoneLink } from "@/components/phone-link";
+import { VoiceBars } from "@/components/voice/voice-bars";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
@@ -84,7 +86,6 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
               {contact?.blockedAt ? <Badge variant="destructive">{t("detail.blocking.badge")}</Badge> : null}
             </div>
             <p className="mt-1 text-[15px] text-muted-foreground">{duration ? t("detail.startedWithDuration", { started, duration }) : started}</p>
-            {summary ? <p className="ph-mask mt-3 max-w-prose text-[17px] leading-7">{summary}</p> : null}
             {contact ? <p className="mt-3 text-[15px]">
               <Link className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${contact.id}`}>{t("detail.viewCustomer")}</Link>
             </p> : null}
@@ -100,28 +101,15 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
         </section>
       ) : null}
 
-      {visits.length ? (
-        <section aria-labelledby="call-visits" className="flex flex-col gap-3">
-          <h2 className="type-section-title" id="call-visits">{t("detail.visits.title")}</h2>
-          <Surface className="divide-y overflow-hidden">
-            {visits.map((visit) => (
-              <div className="flex items-start gap-3 px-4 py-4 sm:px-5" key={visit.id}>
-                <CalendarCheck2 aria-hidden="true" className="mt-0.5 size-5 shrink-0 text-success" />
-                <div className="min-w-0 flex-1">
-                  <p className="text-[15px] font-medium">{visit.serviceName}</p>
-                  <p className="text-sm text-muted-foreground">{t("detail.visits.when", { time: new Intl.DateTimeFormat(i18n.language, { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: visit.timezone }).format(new Date(visit.startsAt)), staff: visit.staffName })}</p>
-                </div>
-                <Badge variant={visit.status.startsWith("cancel") ? "destructive" : "secondary"}>{t(`detail.visits.status.${visit.status}`, { defaultValue: visit.status })}</Badge>
-              </div>
-            ))}
-          </Surface>
-        </section>
-      ) : null}
-
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(19rem,23rem)]">
+        <div className="lg:sticky lg:top-6 lg:order-2">
+          <CallOpportunityCard name={name} phone={phone} result={result} summary={summary} visits={visits} />
+        </div>
+        <div className="flex min-w-0 flex-col gap-8">
       <section aria-labelledby="call-recording" className="flex flex-col gap-3">
         <h2 className="type-section-title" id="call-recording">{t("detail.tabs.recording")}</h2>
         {recording.data?.url
-          ? <Surface className="ph-no-capture p-3 sm:p-4"><CallRecordingPlayer className="p-0" downloadLabel={t("actions.download")} initialDurationSeconds={call.providerDurationSeconds ?? 0} pauseLabel={t("actions.pause")} playLabel={t("actions.play")} src={recording.data.url} /></Surface>
+          ? <Surface className="ph-no-capture p-3 sm:p-4"><CallRecordingPlayer blades className="p-0" downloadLabel={t("actions.download")} initialDurationSeconds={call.providerDurationSeconds ?? 0} pauseLabel={t("actions.pause")} playLabel={t("actions.play")} src={recording.data.url} /></Surface>
           : recording.isError ? <LoadError onRetry={() => void recording.refetch()} retrying={recording.isFetching} title={t("detail.recording.loadFailed")} />
           : recording.isLoading ? <Skeleton className="h-16 rounded-xl" />
           : <p className="text-[15px] text-muted-foreground">{t(detail.data.recording.state === "pending" ? "detail.recording.pending" : detail.data.recording.state === "expired" ? "detail.recording.expired" : "detail.recording.unavailable")}</p>}
@@ -135,7 +123,7 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
                 const caller = segment.speaker === "caller" || segment.speaker === "user";
                 return (
                   <div className={cn("flex flex-col gap-1", caller ? "items-start" : "items-end")} key={segment.id}>
-                    <span className="text-sm text-muted-foreground">{t(caller ? "detail.transcript.caller" : "detail.transcript.assistant")}</span>
+                    <span className="flex items-center gap-1.5 text-sm text-muted-foreground">{caller ? null : <VoiceBars className="h-3 text-primary" />}{t(caller ? "detail.transcript.caller" : "detail.transcript.assistant")}</span>
                     <p className={cn("ph-mask max-w-[min(85%,38rem)] rounded-xl px-4 py-2.5 text-[15px] leading-6 whitespace-pre-wrap", caller ? "bg-muted" : "bg-accent text-accent-foreground")}>{segment.text}</p>
                   </div>
                 );
@@ -157,6 +145,8 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
           </ol>
         </details>
       ) : null}
+        </div>
+      </div>
     </div>
   );
 }

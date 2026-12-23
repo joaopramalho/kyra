@@ -55,11 +55,11 @@ export function ResultsView({ pilotMode }: { pilotMode: boolean }) {
             {metrics.map((metric) => (
               <button
                 aria-pressed={metric === selected}
-                className="flex min-w-0 flex-col gap-1 border-b p-4 text-start outline-none odd:border-r hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-accent aria-pressed:shadow-[inset_0_-3px_var(--primary)] lg:not-last:border-r lg:p-5"
+                className="flex min-w-0 flex-col gap-1 border-b p-4 text-start outline-none odd:border-r hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-pressed:bg-accent transition-colors aria-pressed:shadow-[inset_0_-3px_var(--primary)] lg:not-last:border-r lg:p-5"
                 key={metric} onClick={() => setSelected(metric)} type="button"
               >
                 <span className="text-sm">{t(`home.live.${metric}`)}</span>
-                <strong className="font-heading text-4xl leading-none font-semibold tabular-nums">{format(metric, voice.current[metric])}</strong>
+                <strong className="font-heading text-4xl leading-none font-semibold tracking-[-0.04em] tabular-nums">{format(metric, voice.current[metric])}</strong>
                 <span className="text-sm text-muted-foreground">{t("home.live.compare", { value: format(metric, voice.previous[metric]) })}</span>
               </button>
             ))}

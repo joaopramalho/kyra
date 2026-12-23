@@ -1,7 +1,8 @@
 import Link from "next/link";
+import { BrandMark } from "@/components/brand-mark";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { Banknote, Building2, LayoutDashboard, AudioLines } from "lucide-react";
+import { Banknote, Building2, LayoutDashboard } from "lucide-react";
 import { isPilotMode, pilotAdminRoute } from "@lobbystack/shared";
 
 import { affiliateProgramEnabled } from "@/lib/affiliate-program";
@@ -44,9 +45,7 @@ export default async function InternalLayout({ children }: { children: React.Rea
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <Link href="/internal" className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex size-9 items-center justify-center rounded-full bg-livery text-white">
-              <AudioLines className="size-5" aria-hidden="true" />
-            </span>
+            <BrandMark className="size-9" />
             <span>
               <span className="block font-heading text-base font-semibold leading-tight">Lead My Company</span>
               <span className="block text-xs text-muted-foreground">{t("navigation.superAdmin")}</span>

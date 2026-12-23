@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 
 type CallRecordingPlayerProps = {
   autoPlay?: boolean;
+  /** Show the recording itself as blades instead of a plain track. */
+  blades?: boolean;
   className?: string;
   downloadLabel: string;
   initialDurationSeconds?: number;
@@ -44,6 +46,7 @@ function normalizeDurationSeconds(seconds: number): number {
 
 export function CallRecordingPlayer({
   autoPlay,
+  blades = false,
   className,
   downloadLabel,
   initialDurationSeconds = 0,
@@ -65,6 +68,7 @@ export function CallRecordingPlayer({
   const [isPlaying, setIsPlaying] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [playbackSrc, setPlaybackSrc] = useState<string | null>(null);
+  const [peaks, setPeaks] = useState<number[] | null>(null);
 
   useEffect(() => {
     onEndedRef.current = onEnded;
@@ -79,6 +83,7 @@ export function CallRecordingPlayer({
     preparedForSrcRef.current = null;
     playOnLoadRef.current = false;
     setPlaybackSrc(null);
+    setPeaks(null);
   }, [src]);
 
   async function ensurePlaybackSource(): Promise<string | null> {
@@ -116,6 +121,8 @@ export function CallRecordingPlayer({
 
         try {
           const audioBuffer = await decodeContext.decodeAudioData(inputBuffer.slice(0));
+
+          if (blades) setPeaks(measurePeaks(audioBuffer));
 
           if (audioBuffer.numberOfChannels < 2) {
             preparedForSrcRef.current = src;
@@ -164,6 +171,12 @@ export function CallRecordingPlayer({
     preparingPlaybackSrcRef.current = promise;
     return await promise;
   }
+
+  useEffect(() => {
+    // The shape of the call is only known once the recording is decoded.
+    if (blades && src) void ensurePlaybackSource();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blades, src]);
 
   useEffect(() => {
     if (!autoPlay || !src || playbackSrc) {
@@ -363,8 +376,10 @@ export function CallRecordingPlayer({
           {isPlaying ? <Pause fill="currentColor" /> : <Play fill="currentColor" />}
         </Button>
 
+        <div className="relative min-w-24 flex-1">
+        {blades ? <RecordingBlades peaks={peaks} progress={progress} /> : null}
         <Slider
-          className="min-w-24 flex-1"
+          className={cn(blades && "absolute inset-0 opacity-0 focus-within:opacity-100")}
           max={100}
           min={0}
           onValueChange={(value) => {
@@ -384,6 +399,7 @@ export function CallRecordingPlayer({
           }}
           value={[progress]}
         />
+        </div>
 
         <time className="min-w-10 text-right text-sm tabular-nums text-muted-foreground">
           {formatDuration(displayedRemainingSeconds)}
@@ -401,6 +417,38 @@ export function CallRecordingPlayer({
           <Download />
         </Button>
       </div>
+    </div>
+  );
+}
+
+const BLADE_COUNT = 72;
+
+function measurePeaks(audio: AudioBuffer): number[] {
+  const channels = Array.from({ length: audio.numberOfChannels }, (_, index) => audio.getChannelData(index));
+  const span = audio.length / BLADE_COUNT;
+  const levels = Array.from({ length: BLADE_COUNT }, (_, blade) => {
+    const from = Math.floor(blade * span);
+    const to = Math.max(from + 1, Math.floor((blade + 1) * span));
+    const step = Math.max(1, Math.floor((to - from) / 400));
+    let sum = 0;
+    let count = 0;
+    for (let index = from; index < to; index += step) for (const channel of channels) { sum += (channel[index] ?? 0) ** 2; count += 1; }
+    return Math.sqrt(sum / Math.max(1, count));
+  });
+  const loudest = Math.max(...levels);
+  return loudest > 0 ? levels.map((level) => level / loudest) : levels;
+}
+
+/** Flat until the recording is decoded, so it never invents a shape. */
+function RecordingBlades({ peaks, progress }: { peaks: number[] | null; progress: number }) {
+  return (
+    <div aria-hidden="true" className="flex h-12 items-center justify-between gap-px">
+      {Array.from({ length: BLADE_COUNT }, (_, index) => (
+        <i
+          className={cn("w-[3px] min-w-px shrink rounded-[1px] transition-[height] duration-500", (index / BLADE_COUNT) * 100 < progress ? "bg-primary" : "bg-chart-context")}
+          key={index} style={{ height: `${peaks ? 10 + 90 * (peaks[index] ?? 0) : 10}%` }}
+        />
+      ))}
     </div>
   );
 }

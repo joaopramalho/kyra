@@ -53,7 +53,8 @@ export function FollowUpCard({ item, businessId, linkToCall = true }: { item: Fo
     },
   });
   return (
-    <article className={cn("flex flex-col gap-3 border-s-4 px-4 py-4 sm:flex-row sm:items-start sm:gap-6 sm:px-5", urgent ? "border-s-destructive" : "border-s-signal")}>
+    <article className={cn("relative flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:gap-6 sm:ps-6")}>
+      <span aria-hidden="true" className={cn("absolute inset-y-4 start-0 w-[3px] rounded-e-sm", urgent ? "bg-destructive" : "bg-signal")} />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="ph-mask text-base font-semibold">

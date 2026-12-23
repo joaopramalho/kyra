@@ -23,6 +23,7 @@ import { ChartColumnIncreasingIcon } from "@/components/ui/chart-column-increasi
 import { Activity, BadgeDollarSign, Bot, CalendarDaysIcon, CreditCard, DollarSign, Ellipsis, Mail, Store } from "lucide-react";
 import { ClipboardCheckIcon } from "@/components/ui/clipboard-check";
 import { BrandMark } from "@/components/brand-mark";
+import { ReceptionistPresence } from "@/components/voice/receptionist-presence";
 import { HomeIcon, type HomeIconHandle } from "@/components/ui/home";
 import { MessageSquareMoreIcon } from "@/components/ui/message-square-more";
 import { PhoneAnimatedIcon } from "@/components/ui/phone-animated";
@@ -136,6 +137,8 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
     contentScroll.scrollLeft = 0;
   }, [pathname, view]);
 
+  const presence = pilotMode && showVoice && pilotBusinessId ? <ReceptionistPresence businessId={pilotBusinessId} /> : null;
+
   const shell = (
     <div className="flex h-svh w-full flex-col overflow-hidden bg-background">
       <a href="#dashboard-main-content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:rounded-xl focus:bg-background focus:p-4">{t("accessibility.skipToContent")}</a>
@@ -143,14 +146,14 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
       <SidebarProvider
         className="relative min-h-0 flex-1 overflow-hidden max-md:flex-col"
         defaultOpen={getSidebarDefaultOpen()}
-        style={{ "--sidebar-width": "14.5rem" } as React.CSSProperties}
+        style={{ "--sidebar-width": "15.5rem" } as React.CSSProperties}
       >
-        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} openTasks={openTasks} search={<WorkspaceSearch links={links} businessId={pilotBusinessId} />} />
+        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} presence={presence} openTasks={openTasks} search={<WorkspaceSearch links={links} businessId={pilotBusinessId} />} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
         >
-          <MobileHeader search={<WorkspaceSearch compact links={links} businessId={pilotBusinessId} />} />
+          <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} search={<WorkspaceSearch compact links={links} businessId={pilotBusinessId} />} />
           {!pilotMode && <DashboardUtilityBar />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
@@ -257,12 +260,12 @@ function OpenTasksBadge({ count }: { count: number }) {
   return <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-signal px-1.5 text-xs font-semibold text-signal-foreground tabular-nums"><span aria-hidden="true">{count}</span><span className="sr-only">{t("items.openTasks", { count })}</span></span>;
 }
 
-function MobileHeader({ search }: { search: React.ReactNode }) {
+function MobileHeader({ search, presence }: { search: React.ReactNode; presence: React.ReactNode }) {
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: getBusinesses });
   const { t } = useTranslation("common");
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 md:hidden">
-      <BrandMark />
+      {presence ?? <BrandMark />}
       <span className="ph-mask min-w-0 flex-1 truncate text-[15px] font-semibold">{selectActiveBusiness(businesses.data?.businesses)?.name ?? t("appName")}</span>
       {search}
     </header>
@@ -292,7 +295,8 @@ function MobileTabBar({ items, openTasks }: { items: NavigationItem[]; openTasks
   );
 }
 
-function ReplacementSidebar({ user, pilotMode, groups, openTasks, search }: {
+function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presence }: {
+  presence: React.ReactNode;
   user: DashboardShellProps["user"];
   pilotMode: boolean;
   groups: Omit<ReturnType<typeof useNavigationGroups>, "sections">;
@@ -309,7 +313,7 @@ function ReplacementSidebar({ user, pilotMode, groups, openTasks, search }: {
       <SidebarHeader>
         <div className="flex h-11 items-center gap-2 ps-2 group-data-[collapsible=icon]:h-auto group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:px-0">
           <BrandMark />
-          <span className="flex-1 truncate font-heading text-base font-semibold text-sidebar-foreground group-data-[collapsible=icon]:hidden">{t("common:appName")}</span>
+          <span className="flex-1 truncate font-heading text-[15px] font-semibold tracking-[-0.015em] text-sidebar-foreground group-data-[collapsible=icon]:hidden">{t("common:appName")}</span>
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" />
         </div>
         <WorkspaceSwitcher allowCreate={!pilotMode} />
@@ -323,6 +327,7 @@ function ReplacementSidebar({ user, pilotMode, groups, openTasks, search }: {
       </SidebarContent>
       <SidebarFooter>
         {!pilotMode && <DashboardSetupGuideCard />}
+        {presence}
         <UserMenu user={user} pilotMode={pilotMode} />
       </SidebarFooter>
       <SidebarRail />

@@ -228,7 +228,9 @@
       "booked_one": "{{count}} turned into a job",
       "booked_other": "{{count}} turned into jobs",
       "failed_one": "{{count}} problem call",
-      "failed_other": "{{count}} problem calls"
+      "failed_other": "{{count}} problem calls",
+      "ring_one": "call in {{days}} days",
+      "ring_other": "calls in {{days}} days"
     },
     "visitsLast30_one": "{{count}} appointment in the last 30 days",
     "visitsLast30_other": "{{count}} appointments in the last 30 days"
@@ -319,6 +321,7 @@
     "title": "Results",
     "description": "What your receptionist handled and what it brought in.",
     "chartDaily": "{{metric}}, by day",
-    "chartWeekly": "{{metric}}, by week"
+    "chartWeekly": "{{metric}}, by week",
+    "day": "Date"
   }
 }

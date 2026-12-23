@@ -3,99 +3,107 @@
 @import "shadcn/tailwind.css";
 @import "@fontsource/geist-sans/latin.css";
 @import "@fontsource-variable/geist";
-@import "@fontsource/barlow-semi-condensed/latin-600.css";
 
 @custom-variant dark (&:is(.dark *));
 
-/* Uniform navy for structure, signal yellow only for what needs the owner,
-   green only for booked work. Keep yellow scarce so it keeps its meaning. */
+/* The brand film's world: near-white rooms, one near-black stage where the
+   receptionist lives, and electric blue for whatever is active or needs you.
+   Amber is only for warnings, red for urgent, green for booked work. */
 :root {
-  --radius: 0.5rem;
-  --background: #eff3f7;
-  --foreground: #0f2740;
+  --radius: 0.625rem;
+  --background: #fbfbfe;
+  --foreground: #0a0e27;
   --card: #ffffff;
-  --card-foreground: #0f2740;
+  --card-foreground: #0a0e27;
   --table-header: var(--card);
   --popover: #ffffff;
-  --popover-foreground: #0f2740;
-  --primary: #144e8a;
+  --popover-foreground: #0a0e27;
+  --primary: #3452f5;
   --primary-foreground: #ffffff;
-  --secondary: #e6edf4;
-  --secondary-foreground: #0f2740;
-  --muted: #e9eff5;
-  --muted-foreground: #4c6176;
-  --accent: #dfeaf5;
-  --accent-foreground: #123f70;
-  --destructive: #b42318;
+  --secondary: #eff1fb;
+  --secondary-foreground: #0a0e27;
+  --muted: #f3f4fb;
+  --muted-foreground: #5a6080;
+  --accent: #ebefff;
+  --accent-foreground: #243bc4;
+  --destructive: #c8233a;
   --destructive-foreground: #ffffff;
-  --border: #d5dee7;
-  --input: #bccad8;
-  --ring: #3b7dbf;
-  --signal: #ffc72e;
-  --signal-foreground: #3a2a00;
-  --signal-soft: #fff4d1;
-  --success: #1b6e45;
-  --success-soft: #dff3e7;
-  --livery: #0e3156;
-  --livery-foreground: #ffffff;
-  --livery-muted: #b6cbe0;
-  --chart-1: #144e8a;
-  --chart-2: #c98a00;
-  --chart-3: #1b6e45;
-  --chart-4: #b4532a;
-  --chart-5: #6b5aa8;
+  --border: #e6e8f3;
+  --input: #cfd3e6;
+  --ring: #5f7bff;
+  --signal: #3452f5;
+  --signal-foreground: #ffffff;
+  --signal-soft: #ebefff;
+  --success: #0f7a4f;
+  --success-soft: #e0f6ec;
+  --stage: #04061a;
+  --stage-foreground: #ffffff;
+  --stage-muted: #a3abcf;
+  --electric: #6b8aff;
+  --warning-bright: #ffb84d;
+  --chart-1: #3452f5;
+  --chart-2: #b45f06;
+  --chart-3: #0f7a4f;
+  --chart-4: #c8233a;
+  --chart-5: #7a4fd0;
+  --chart-context: #b9bfd6;
+  --lift: 0 1px 2px rgb(10 14 39 / 0.03), 0 10px 28px -18px rgb(10 14 39 / 0.14);
   --sidebar: #ffffff;
-  --sidebar-foreground: #0f2740;
-  --sidebar-primary: #144e8a;
+  --sidebar-foreground: #0a0e27;
+  --sidebar-primary: #3452f5;
   --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #dfeaf5;
-  --sidebar-accent-foreground: #123f70;
-  --sidebar-border: #d5dee7;
-  --sidebar-ring: #3b7dbf;
+  --sidebar-accent: #f0f2ff;
+  --sidebar-accent-foreground: #243bc4;
+  --sidebar-border: #e6e8f3;
+  --sidebar-ring: #5f7bff;
 }
 
 .dark {
-  --background: #0b1b2c;
-  --foreground: #eaf1f8;
-  --card: #12273c;
-  --card-foreground: #eaf1f8;
-  --table-header: #17304a;
-  --popover: #17304a;
-  --popover-foreground: #eaf1f8;
-  --primary: #8cc0f2;
-  --primary-foreground: #08203a;
-  --secondary: #1f3a55;
-  --secondary-foreground: #eaf1f8;
-  --muted: #1a3248;
-  --muted-foreground: #a5b8ca;
-  --accent: #1d3c59;
-  --accent-foreground: #d8e9f9;
-  --destructive: #ff9c8f;
-  --destructive-foreground: #3b0a04;
-  --border: #274158;
-  --input: #3b5670;
-  --ring: #6ea9e0;
-  --signal: #ffc72e;
-  --signal-foreground: #3a2a00;
-  --signal-soft: #3d3310;
-  --success: #7fd3a4;
-  --success-soft: #173d2b;
-  --livery: #143a63;
-  --livery-foreground: #ffffff;
-  --livery-muted: #b6cbe0;
-  --chart-1: #8cc0f2;
-  --chart-2: #ffc72e;
-  --chart-3: #7fd3a4;
-  --chart-4: #f0a178;
-  --chart-5: #b9abed;
-  --sidebar: #0f2236;
-  --sidebar-foreground: #eaf1f8;
-  --sidebar-primary: #8cc0f2;
-  --sidebar-primary-foreground: #08203a;
-  --sidebar-accent: #1d3c59;
-  --sidebar-accent-foreground: #d8e9f9;
-  --sidebar-border: #274158;
-  --sidebar-ring: #6ea9e0;
+  --background: #070a1f;
+  --foreground: #f1f3ff;
+  --card: #0e1330;
+  --card-foreground: #f1f3ff;
+  --table-header: #141a3d;
+  --popover: #141a3d;
+  --popover-foreground: #f1f3ff;
+  --primary: #8fa6ff;
+  --primary-foreground: #060a24;
+  --secondary: #1a2148;
+  --secondary-foreground: #f1f3ff;
+  --muted: #151b3d;
+  --muted-foreground: #a3abcf;
+  --accent: #1b2556;
+  --accent-foreground: #d5ddff;
+  --destructive: #ff94a2;
+  --destructive-foreground: #3a0510;
+  --border: #222a55;
+  --input: #3a4478;
+  --ring: #8fa6ff;
+  --signal: #8fa6ff;
+  --signal-foreground: #060a24;
+  --signal-soft: #1b2556;
+  --success: #74d8ab;
+  --success-soft: #10382a;
+  --stage: #02030f;
+  --stage-foreground: #ffffff;
+  --stage-muted: #a3abcf;
+  --electric: #6b8aff;
+  --warning-bright: #ffb84d;
+  --chart-1: #8fa6ff;
+  --chart-2: #ffb84d;
+  --chart-3: #74d8ab;
+  --chart-4: #ff94a2;
+  --chart-5: #bda4f5;
+  --chart-context: #4d568a;
+  --lift: none;
+  --sidebar: #0a0e27;
+  --sidebar-foreground: #f1f3ff;
+  --sidebar-primary: #8fa6ff;
+  --sidebar-primary-foreground: #060a24;
+  --sidebar-accent: #1b2556;
+  --sidebar-accent-foreground: #d5ddff;
+  --sidebar-border: #222a55;
+  --sidebar-ring: #8fa6ff;
 }
 
 @theme inline {
@@ -122,9 +130,13 @@
   --color-signal-soft: var(--signal-soft);
   --color-success: var(--success);
   --color-success-soft: var(--success-soft);
-  --color-livery: var(--livery);
-  --color-livery-foreground: var(--livery-foreground);
-  --color-livery-muted: var(--livery-muted);
+  --color-stage: var(--stage);
+  --color-stage-foreground: var(--stage-foreground);
+  --color-stage-muted: var(--stage-muted);
+  --color-electric: var(--electric);
+  --color-warning-bright: var(--warning-bright);
+  --color-chart-context: var(--chart-context);
+  --shadow-lift: var(--lift);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -148,7 +160,7 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
-  --font-heading: 'Barlow Semi Condensed', var(--font-sans);
+  --font-heading: 'Geist Variable', sans-serif;
 }
 
 @layer base {
@@ -205,7 +217,7 @@
 }
 
 @utility type-page-title {
-  @apply font-heading text-[2rem] leading-tight font-semibold text-foreground;
+  @apply font-heading text-[1.875rem] leading-tight font-semibold tracking-[-0.03em] text-foreground;
 }
 
 @utility type-page-description {
@@ -213,7 +225,7 @@
 }
 
 @utility type-section-title {
-  @apply font-heading text-[1.375rem] leading-tight font-semibold text-foreground;
+  @apply font-heading text-lg leading-tight font-semibold tracking-[-0.015em] text-foreground;
 }
 
 @utility type-section-description {
@@ -258,6 +270,44 @@
 
 @utility type-empty-description {
   @apply text-[15px] leading-6 text-muted-foreground;
+}
+
+/* The receptionist's stage: lit from below, like the brand film. */
+@utility voice-stage {
+  color: var(--stage-foreground);
+  background: radial-gradient(60% 70% at 78% 112%, rgb(52 82 245 / 0.34), transparent 72%), var(--stage);
+}
+
+@utility voice-bar-live {
+  animation: voiceBar 900ms ease-in-out infinite alternate;
+}
+
+/* A blade that rises at the leading edge of a row being pointed at. */
+@utility blade-row {
+  position: relative;
+  transition: background-color 160ms ease-out;
+
+  &::before {
+    content: "";
+    position: absolute;
+    inset-block: 0.75rem;
+    inset-inline-start: 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+    background: var(--primary);
+    transform: scaleY(0);
+    transition: transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+
+  &:hover::before,
+  &:focus-visible::before {
+    transform: scaleY(1);
+  }
+}
+
+@keyframes voiceBar {
+  from { transform: scaleY(0.35); }
+  to { transform: scaleY(1); }
 }
 
 @utility no-scrollbar {

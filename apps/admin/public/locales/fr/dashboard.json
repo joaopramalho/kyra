@@ -228,7 +228,9 @@
       "booked_one": "{{count}} transformé en visite",
       "booked_other": "{{count}} transformés en visites",
       "failed_one": "{{count}} appel à problème",
-      "failed_other": "{{count}} appels à problème"
+      "failed_other": "{{count}} appels à problème",
+      "ring_one": "appel en {{days}} jours",
+      "ring_other": "appels en {{days}} jours"
     },
     "visitsLast30_one": "{{count}} rendez-vous ces 30 derniers jours",
     "visitsLast30_other": "{{count}} rendez-vous ces 30 derniers jours"
@@ -319,6 +321,7 @@
     "title": "Résultats",
     "description": "Ce que votre réceptionniste a traité et rapporté.",
     "chartDaily": "{{metric}}, par jour",
-    "chartWeekly": "{{metric}}, par semaine"
+    "chartWeekly": "{{metric}}, par semaine",
+    "day": "Date"
   }
 }

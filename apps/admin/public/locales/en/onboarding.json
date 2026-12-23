@@ -2,7 +2,8 @@
   "shell": {
     "signOut": "Sign out",
     "terms": "Terms",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "tagline": "Every missed call could be your next job."
   },
   "errors": {
     "tooManyBusinesses": "Too many setup attempts. Please wait a bit and try again."

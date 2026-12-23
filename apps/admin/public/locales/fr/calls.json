@@ -217,5 +217,29 @@
     "failed": "Problème",
     "blocked": "Bloqué",
     "answered": "Répondu"
+  },
+  "card": {
+    "title": {
+      "live": "Appel en cours",
+      "booked": "Nouveau rendez-vous",
+      "message": "Nouvelle opportunité",
+      "transferred": "Transféré à votre équipe",
+      "failed": "Appel interrompu",
+      "blocked": "Appelant bloqué",
+      "answered": "Appel pris"
+    },
+    "contact": "Contact",
+    "summary": "Sa demande",
+    "visit": "Visite",
+    "status": "Statut",
+    "next": {
+      "live": "En ligne",
+      "booked": "Réservé",
+      "message": "Message laissé",
+      "transferred": "Transféré",
+      "failed": "Problème",
+      "blocked": "Bloqué",
+      "answered": "Répondu"
+    }
   }
 }

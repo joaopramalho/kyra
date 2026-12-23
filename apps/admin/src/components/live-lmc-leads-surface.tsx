@@ -155,7 +155,7 @@ function LeadWorkspace({ business }: { business: Business }) {
 function AgentStatus({ data, error, t }: { data: { enabled: boolean; providerMode: string } | undefined; error: boolean; t: (key: string) => string }) {
   return (
     <Badge className="h-9 gap-2 rounded-xl border-border/70 bg-background px-3 font-medium" variant="outline" role="status">
-      <span aria-hidden="true" className={`size-2 rounded-full ${error || !data ? "bg-muted-foreground" : data.enabled ? "bg-success" : "bg-signal"}`} />
+      <span aria-hidden="true" className={`size-2 rounded-full ${error || !data ? "bg-muted-foreground" : data.enabled ? "bg-success" : "bg-amber-500"}`} />
       {error ? t("agentUnavailable") : !data ? t("agentLoading") : t(data.enabled ? "agentActive" : "agentPaused")}
       {data?.providerMode === "fake" ? <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t("demoMode")}</span> : null}
     </Badge>
@@ -337,7 +337,7 @@ function LeadConversation({
             {allowed ? <Button size="sm" variant="outline" disabled={pause.isPending} onClick={() => pause.mutate(!lead.aiPaused)}>{lead.aiPaused ? <Play data-icon="inline-start" /> : <Pause data-icon="inline-start" />}{t(lead.aiPaused ? "resume" : "pause")}</Button> : null}
           </div>
         </CardHeader>
-        {lead.status === "human_handoff" ? <div className="border-b border-amber-500/20 bg-signal/[0.06] px-4 py-2 text-xs leading-5 text-amber-900 dark:text-amber-100"><span className="font-semibold">{t("handoffNotice")}</span>{lead.reason ? <span className="ms-1">{t(`handoffReasons.${lead.reason}`, { defaultValue: t("handoffReasonUnknown") })}</span> : null}</div> : null}
+        {lead.status === "human_handoff" ? <div className="border-b border-amber-500/20 bg-amber-500/[0.06] px-4 py-2 text-xs leading-5 text-amber-900 dark:text-amber-100"><span className="font-semibold">{t("handoffNotice")}</span>{lead.reason ? <span className="ms-1">{t(`handoffReasons.${lead.reason}`, { defaultValue: t("handoffReasonUnknown") })}</span> : null}</div> : null}
         <div className="flex min-h-0 flex-1 flex-col">
           {detail.hasNextPage ? (
             <div className="border-b px-4 py-1 text-center">
@@ -428,7 +428,7 @@ function LeadConversation({
             </CardContent>
           </Card>
         ) : lead.status === "booked" ? (
-          <Card className="rounded-2xl border-amber-500/25 bg-signal/[0.04] py-0">
+          <Card className="rounded-2xl border-amber-500/25 bg-amber-500/[0.04] py-0">
             <CardContent className="flex gap-2.5 px-4 py-4 text-sm text-amber-800 dark:text-amber-200"><AlertCircle className="mt-0.5 size-4 shrink-0" /><p>{t("bookingRecordMissing")}</p></CardContent>
           </Card>
         ) : null}
@@ -453,7 +453,7 @@ function MessageEntry({ item, locale }: { item: Message; locale: string }) {
   const owner = item.direction === "owner";
   return (
     <li className={"flex " + (owner ? "justify-center" : own ? "justify-end" : "justify-start")}>
-      <article className={"max-w-[88%] rounded-2xl border px-3.5 py-3 sm:max-w-[80%] " + (owner ? "w-full border-amber-500/20 bg-signal/[0.06]" : own ? "border-primary/15 bg-primary/[0.055]" : "border-border/70 bg-muted/35")}>
+      <article className={"max-w-[88%] rounded-2xl border px-3.5 py-3 sm:max-w-[80%] " + (owner ? "w-full border-amber-500/20 bg-amber-500/[0.06]" : own ? "border-primary/15 bg-primary/[0.055]" : "border-border/70 bg-muted/35")}>
         <div className="mb-2 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
           <span className="flex items-center gap-1.5 font-medium text-foreground/80">
             {owner ? <ShieldAlert className="size-3.5 text-amber-600" /> : own ? <Bot className="size-3.5 text-primary" /> : <UserRound className="size-3.5" />}
@@ -478,7 +478,7 @@ function EventEntry({ item, locale }: { item: LeadEvent; locale: string }) {
   const warning = item.type === "outbound_reconciliation_required" || item.type === "prompt_injection_detected";
   return (
     <li className="flex justify-center">
-      <div className={"flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs " + (warning ? "border-amber-500/25 bg-signal/[0.06] text-amber-800 dark:text-amber-200" : "border-border/60 bg-background text-muted-foreground")}>
+      <div className={"flex max-w-full items-center gap-2 rounded-full border px-3 py-1.5 text-xs " + (warning ? "border-amber-500/25 bg-amber-500/[0.06] text-amber-800 dark:text-amber-200" : "border-border/60 bg-background text-muted-foreground")}>
         {warning ? <ShieldAlert className="size-3.5 shrink-0" /> : <Clock3 className="size-3.5 shrink-0" />}
         <span>{t("events." + item.type, { defaultValue: t("events.updated") })}</span>
         {status ? <Badge className="rounded-full px-1.5 py-0 text-[10px]" variant="outline">{t("statuses." + status, { defaultValue: status })}</Badge> : null}

@@ -2,7 +2,8 @@
   "shell": {
     "signOut": "Déconnexion",
     "terms": "Conditions",
-    "privacy": "Confidentialité"
+    "privacy": "Confidentialité",
+    "tagline": "Chaque appel manqué pourrait être votre prochain chantier."
   },
   "errors": {
     "tooManyBusinesses": "Trop de tentatives de configuration. Attendez un peu, puis réessayez."

@@ -74,5 +74,15 @@
       }
     },
     "mobileLabel": "Pages principales"
+  },
+  "presence": {
+    "name": "Réceptionniste",
+    "label": "Réceptionniste : {{status}}",
+    "on": "Répond à vos appels",
+    "off": "Ne répond pas",
+    "no_number": "Pas encore de numéro",
+    "limit_reached": "Appels refusés",
+    "live_one": "En appel",
+    "live_other": "{{count}} appels en cours"
   }
 }

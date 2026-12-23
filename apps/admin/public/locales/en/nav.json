@@ -74,5 +74,15 @@
       }
     },
     "mobileLabel": "Main pages"
+  },
+  "presence": {
+    "name": "Receptionist",
+    "label": "Receptionist: {{status}}",
+    "on": "Answering your calls",
+    "off": "Not answering",
+    "no_number": "No number yet",
+    "limit_reached": "Turning calls away",
+    "live_one": "On a call now",
+    "live_other": "On {{count}} calls now"
   }
 }

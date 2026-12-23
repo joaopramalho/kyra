@@ -217,5 +217,29 @@
     "failed": "Problem",
     "blocked": "Blocked",
     "answered": "Answered"
+  },
+  "card": {
+    "title": {
+      "live": "Call in progress",
+      "booked": "New job booked",
+      "message": "New opportunity",
+      "transferred": "Handed to your team",
+      "failed": "Call cut short",
+      "blocked": "Blocked caller",
+      "answered": "Call answered"
+    },
+    "contact": "Contact",
+    "summary": "What they needed",
+    "visit": "Visit",
+    "status": "Status",
+    "next": {
+      "live": "On the line",
+      "booked": "Booked",
+      "message": "Left a message",
+      "transferred": "Transferred",
+      "failed": "Problem",
+      "blocked": "Blocked",
+      "answered": "Answered"
+    }
   }
 }

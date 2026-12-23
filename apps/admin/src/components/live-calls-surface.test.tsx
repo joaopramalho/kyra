@@ -58,7 +58,7 @@ it("shows confirmed live sessions and updates via SSE instead of counting stale 
   await waitFor(() => expect(screen.getAllByText("page.liveNone")).toHaveLength(2));
   expect(screen.getAllByTestId("live-call-indicator")).toHaveLength(2);
   for (const indicator of screen.getAllByTestId("live-call-indicator")) {
-    expect(indicator.querySelector(".bg-success")).toBeNull();
+    expect(indicator.querySelector(".voice-bar-live")).toBeNull();
   }
   expect(screen.getAllByText("Caller 0")).toHaveLength(2);
   expect(sources).toHaveLength(2);
@@ -66,7 +66,7 @@ it("shows confirmed live sessions and updates via SSE instead of counting stale 
   for (const source of sources) source.emit("call.updated");
   await waitFor(() => expect(screen.getAllByText("page.liveCount")).toHaveLength(2));
   for (const indicator of screen.getAllByTestId("live-call-indicator")) {
-    expect(indicator.querySelector(".bg-success")).not.toBeNull();
+    expect(indicator.querySelector(".voice-bar-live")).not.toBeNull();
   }
   act(() => {
     for (const client of clients) client.setQueryData(["active-calls", businessId], { active: 2 }, { updatedAt: Date.now() - 30_000 });
@@ -76,7 +76,7 @@ it("shows confirmed live sessions and updates via SSE instead of counting stale 
   for (const source of sources) source.emit("call.completed");
   await waitFor(() => expect(screen.getAllByText("page.liveUnavailable")).toHaveLength(2));
   for (const indicator of screen.getAllByTestId("live-call-indicator")) {
-    expect(indicator.querySelector(".bg-success")).toBeNull();
+    expect(indicator.querySelector(".voice-bar-live")).toBeNull();
   }
   for (const client of clients) client.clear();
 });
