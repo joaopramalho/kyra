@@ -1,24 +1,38 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { assignStaffToService, deleteService, unassignStaffFromService, updateService } from "@lobbystack/domain";
-import { serviceIntakePolicySchema } from "@lobbystack/shared";
+import { serviceIntakePolicySchema, type ServiceIntakePolicy } from "@lobbystack/shared";
 import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
 
+// Strict, so a request can never name the user, business or service it acts on.
+const updateSchema = z.object({
+  name: z.string().trim().min(1).exactOptional(),
+  slug: z.string().trim().min(1).exactOptional(),
+  durationMinutes: z.number().int().positive().exactOptional(),
+  description: z.string().nullable().exactOptional(),
+  active: z.boolean().exactOptional(),
+  staffId: z.string().uuid().exactOptional(),
+  assigned: z.boolean().exactOptional(),
+  intakePolicy: serviceIntakePolicySchema.nullable().exactOptional(),
+}).strict();
+
 export async function PATCH(request: Request, { params }: { params: Promise<{ serviceId: string }> }) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "services" });
-    const input = await readJson(request) as Record<string, unknown>;
-    const body = { ...input, ...(input.intakePolicy !== undefined && input.intakePolicy !== null ? { intakePolicy: serviceIntakePolicySchema.parse(input.intakePolicy) } : {}) } as { name?: string; slug?: string; durationMinutes?: number; description?: string | null; active?: boolean; staffId?: string; assigned?: boolean; intakePolicy?: import("@lobbystack/shared").ServiceIntakePolicy | null };
+    const parsed = updateSchema.safeParse(await readJson(request));
+    if (!parsed.success) return NextResponse.json({ error: "Valid service details are required." }, { status: 400 });
+    const { staffId, assigned, intakePolicy, ...fields } = parsed.data;
     const { serviceId } = await params;
-    if (body.staffId && body.assigned !== undefined) {
-      if (body.assigned) await assignStaffToService(createDomainContext(), { userId: session.user.id, businessId, serviceId, staffId: body.staffId });
-      else await unassignStaffFromService(createDomainContext(), { userId: session.user.id, businessId, serviceId, staffId: body.staffId });
+    const target = { userId: session.user.id, businessId, serviceId };
+    if (staffId && assigned !== undefined) {
+      if (assigned) await assignStaffToService(createDomainContext(), { ...target, staffId });
+      else await unassignStaffFromService(createDomainContext(), { ...target, staffId });
     } else {
-      const { staffId: _staffId, assigned: _assigned, ...serviceUpdate } = body;
-      await updateService(createDomainContext(), { userId: session.user.id, businessId, serviceId, ...serviceUpdate });
+      await updateService(createDomainContext(), { ...fields, ...(intakePolicy !== undefined ? { intakePolicy: intakePolicy as ServiceIntakePolicy | null } : {}), ...target });
     }
     return NextResponse.json({ ok: true });
   } catch (error) { return asApiResponse(error); }

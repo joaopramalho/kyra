@@ -3,6 +3,11 @@ import { and, asc, eq, gte, lt, sql } from "drizzle-orm";
 import { billingAccounts, billingUsageEvents, billingUsageMonths, businesses, calls, enqueueOutbox, tenantOperationalLimits, type DatabaseTransaction } from "@lobbystack/db";
 import { billingErrorCodes, billingPlanCatalog, billingPlanSlugs, type BillingPlanSlug } from "@lobbystack/shared";
 
+import { withoutFreeTierForLmc } from "./lmcManagedPlan";
+
+/** A phone call ends after 30 minutes, so one call never needs to hold more than this. */
+const MAX_CALL_RESERVATION_SECONDS = 30 * 60;
+
 export type NonAiBillingUsageKind = "voice_seconds" | "alert_sms_segments" | "outbound_call_attempts" | "chat_ai_tokens";
 
 type UsageCounts = Record<NonAiBillingUsageKind, number>;
@@ -137,7 +142,7 @@ async function loadBillingContext(tx: DatabaseTransaction, businessId: string): 
   const business = await tx.select({ deploymentMode: businesses.deploymentMode }).from(businesses).where(eq(businesses.id, businessId)).limit(1).then((rows) => rows[0]);
   const account = await tx.select({ plan: billingAccounts.plan, subscriptionState: billingAccounts.subscriptionState, overageSpendingCapCents: billingAccounts.overageSpendingCapCents, billingInterval: billingAccounts.billingInterval }).from(billingAccounts).where(eq(billingAccounts.businessId, businessId)).limit(1).then((rows) => rows[0]);
   return {
-    plan: effectiveBillingPlan({ deploymentMode: business?.deploymentMode ?? "cloud", accountPlan: account?.plan ?? null, subscriptionState: account?.subscriptionState ?? null }),
+    plan: await withoutFreeTierForLmc(tx, businessId, effectiveBillingPlan({ deploymentMode: business?.deploymentMode ?? "cloud", accountPlan: account?.plan ?? null, subscriptionState: account?.subscriptionState ?? null })),
     capCents: account?.overageSpendingCapCents ?? null,
     billingInterval: account?.billingInterval ?? null,
   };
@@ -262,7 +267,10 @@ export async function reserveUsageInTransaction(tx: DatabaseTransaction, input: 
   if (input.usageKind === "voice_seconds" && hasOperationalVoiceAllowance && operational?.unlimitedVoiceMinutes) {
     quantity = input.quantity;
   } else if (input.usageKind === "voice_seconds" && enforceOperationalVoice && operational?.voiceMinutesLimit !== null && operational?.voiceMinutesLimit !== undefined) {
-    const remaining = Math.max(0, operational.voiceMinutesLimit * 60 - current.usage.voice_seconds);
+    // Count finished calls only. Time held by calls in progress is an upper
+    // bound, and refusing callers over it would turn them away with minutes left.
+    const finishedSeconds = replayEvents(events.filter((event) => event.isFinal), billing.plan).usage.voice_seconds;
+    const remaining = Math.max(0, operational.voiceMinutesLimit * 60 - finishedSeconds);
     quantity = input.quantity === undefined ? remaining : Math.min(Math.max(0, input.quantity), remaining);
   } else if (input.usageKind === "voice_seconds" && hasOperationalVoiceAllowance && operational?.voiceMinutesLimit !== null && operational?.voiceMinutesLimit !== undefined) {
     // Warn-only limits are advisory. Reserve a positive amount so legacy Polar
@@ -276,9 +284,13 @@ export async function reserveUsageInTransaction(tx: DatabaseTransaction, input: 
     const capSeconds = rateCents(billing.plan, input.usageKind) > 0 ? Math.floor(remainingCap / rateCents(billing.plan, input.usageKind)) : 0;
     quantity = billingPlanCatalog[billing.plan].overagesBillable ? (billing.capCents === null ? 0 : remainingIncluded + capSeconds) : remainingIncluded;
   }
+  if (input.usageKind === "voice_seconds" && input.quantity === undefined && quantity !== undefined) quantity = Math.min(quantity, MAX_CALL_RESERVATION_SECONDS);
   quantity = Math.max(0, quantity ?? 0);
   if (quantity <= 0) {
-    const unlimitedVoice = input.usageKind === "voice_seconds" && ((hasOperationalVoiceAllowance && operational?.unlimitedVoiceMinutes === true) || billing.plan === "self_host" || (billingPlanCatalog[billing.plan].overagesBillable && billing.capCents === null));
+    // An allowance set by an operator wins over an uncapped plan.
+    const unlimitedVoice = input.usageKind === "voice_seconds" && (hasOperationalVoiceAllowance
+      ? operational?.unlimitedVoiceMinutes === true
+      : includedQuantity(billing.plan, "voice_seconds") === null || (billingPlanCatalog[billing.plan].overagesBillable && billing.capCents === null));
     if (unlimitedVoice) return { allowed: true, errorCode: null, syncNeeded: false, periodKey, plan: billing.plan };
     const errorCode = input.usageKind === "voice_seconds" ? billingErrorCodes.voiceLimitReached : input.usageKind === "alert_sms_segments" ? billingErrorCodes.alertSmsLimitReached : input.usageKind === "chat_ai_tokens" ? billingErrorCodes.chatAiLimitReached : billingErrorCodes.outboundCallAttemptLimitReached;
     return { allowed: false, errorCode, syncNeeded: false, periodKey, plan: billing.plan };

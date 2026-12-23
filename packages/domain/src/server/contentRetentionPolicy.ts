@@ -9,6 +9,7 @@ import {
   type ContentRetentionCategory,
   type ContentRetentionOverrides,
 } from "@lobbystack/shared";
+import { withoutFreeTierForLmc } from "./lmcManagedPlan";
 
 const days = z.number().int().positive().max(365_000);
 const policySchema = z.object({
@@ -56,9 +57,8 @@ export async function resolveBusinessBillingPlan(
   businessId: string,
 ): Promise<BillingPlanSlug> {
   const [account] = await tx.select({ plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, businessId)).limit(1);
-  if (account?.plan && (billingPlanSlugs as readonly string[]).includes(account.plan)) return account.plan as BillingPlanSlug;
   const [business] = await tx.select({ deploymentMode: businesses.deploymentMode }).from(businesses).where(eq(businesses.id, businessId)).limit(1);
-  return billingPlanForAccount(null, business?.deploymentMode);
+  return await withoutFreeTierForLmc(tx, businessId, billingPlanForAccount(account?.plan, business?.deploymentMode));
 }
 
 export function contentRetentionDays(

@@ -1,10 +1,20 @@
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { attributeBusiness, createBusiness, listUserBusinesses, updateBusiness } from "@lobbystack/domain";
 import { getAppDatabase, asApiResponse, readJson, requireApiSession, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
+
+// Strict, so a request can never name the user or business it acts as.
+const updateSchema = z.object({
+  name: z.string().trim().min(1).exactOptional(),
+  timezone: z.string().trim().min(1).exactOptional(),
+  businessType: z.string().trim().min(1).exactOptional(),
+  defaultLocale: z.string().trim().min(1).exactOptional(),
+  websiteUrl: z.string().nullable().exactOptional(),
+}).strict();
 
 export async function GET(request: Request) {
   try {
@@ -41,8 +51,9 @@ export async function POST(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "business_profile" });
-    const body = await readJson(request) as { name?: string; timezone?: string; businessType?: string; defaultLocale?: string; websiteUrl?: string | null };
-    await updateBusiness(createDomainContext(), { userId: session.user.id, businessId, ...body });
+    const body = updateSchema.safeParse(await readJson(request));
+    if (!body.success) return NextResponse.json({ error: "Valid business details are required." }, { status: 400 });
+    await updateBusiness(createDomainContext(), { ...body.data, userId: session.user.id, businessId });
     return NextResponse.json({ ok: true });
   } catch (error) { return asApiResponse(error); }
 }

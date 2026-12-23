@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubEnv("CONTENT_RETENTION_POLICY_JSON", JSON.stringify(policy));
   inserts = []; updates = []; deletes = []; selectCalls = 0; directlySelected = [];
   const selected = [{ id: "existing", smsConsentStatus: "subscribed" }];
-  const selectChain = { from: () => selectChain, innerJoin: () => selectChain, where: () => selectChain,
+  const selectChain = { from: () => selectChain, innerJoin: () => selectChain, leftJoin: () => selectChain, where: () => selectChain,
     orderBy: () => selectChain, limit: async () => selected, then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve(directlySelected).then(resolve) };
   const tx = {
     select: () => { selectCalls += 1; return selectChain; },

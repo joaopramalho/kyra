@@ -73,7 +73,7 @@ describe("original knowledge row interactions", () => {
     const fetchMock = setup({ snippet: true });
     await userEvent.click(screen.getByRole("button", { name: "actions.moreOptions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "actions.disable" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/knowledge/snippets/snippet?businessId=business", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ id: "snippet", active: false }) })));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/knowledge/snippets/snippet?businessId=business", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ active: false }) })));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
   it("renders the original sanitized website preview and source marker", () => {
@@ -96,7 +96,7 @@ describe("original knowledge row interactions", () => {
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByDisplayValue("Open weekdays")).toBeTruthy();
     await userEvent.click(within(dialog).getByRole("button", { name: "agent:actions.saveChanges" }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/knowledge/snippets/snippet?businessId=business", expect.objectContaining({ method: "PATCH", body: expect.stringContaining('"id":"snippet"') })));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/knowledge/snippets/snippet?businessId=business", expect.objectContaining({ method: "PATCH", body: expect.not.stringContaining('"id"') })));
   });
   it("hides tenant-admin knowledge controls from viewers", () => {
     setup({ role: "viewer" }); expect(screen.queryByRole("button", { name: "sections.knowledge.addKnowledge" })).toBeNull(); expect(screen.queryByRole("button", { name: "actions.moreOptions" })).toBeNull();
