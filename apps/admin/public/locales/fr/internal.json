@@ -4,12 +4,11 @@
     "overview": "Vue d’ensemble",
     "clients": "Clients",
     "billing": "Facturation",
-    "superAdmin": "Superadministration"
+    "superAdmin": "Console opérateur"
   },
   "overview": {
-    "eyebrow": "Opérations internes",
-    "title": "Vue des opérations",
-    "description": "Suivez la préparation des clients, l’état de la plateforme et les tâches à traiter.",
+    "title": "Vue d'ensemble",
+    "description": "L'état de vos clients et du service en ce moment.",
     "createClient": "Créer un client",
     "viewClients": "Voir tous les clients",
     "metrics": {

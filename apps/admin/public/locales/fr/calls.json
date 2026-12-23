@@ -1,17 +1,30 @@
 {
   "page": {
     "title": "Appels",
-    "liveUnavailable": "État des appels indisponible",
-    "description": "Consultez les appels récents et écoutez l'audio enregistré.",
+    "liveUnavailable": "Décompte en direct indisponible",
+    "description": "Tous les appelants et le résultat de chaque appel.",
     "emptyPreview": "Pas encore de transcription.",
     "selectCall": "Sélectionnez un appel pour afficher la transcription.",
     "yesterday": "Hier",
-    "unknownShort": "IN"
+    "unknownShort": "IN",
+    "liveNone": "Aucun appel en cours",
+    "liveCount_one": "{{formatted}} appel en cours",
+    "liveCount_other": "{{formatted}} appels en cours",
+    "loadFailed": "Impossible de charger les appels",
+    "showMore": "Afficher les appels plus anciens",
+    "searchOlder": "Les 100 derniers appels sont affichés. Cherchez un nom ou un numéro pour en trouver d'autres."
   },
   "filters": {
-    "searchPlaceholder": "Rechercher des appels...",
+    "searchPlaceholder": "Nom ou numéro de téléphone",
     "status": "Statut",
-    "allStatuses": "Tous"
+    "allStatuses": "Tous",
+    "result": "Filtrer par résultat",
+    "all": "Tous",
+    "booked": "Réservés",
+    "message": "Messages",
+    "transferred": "Transférés",
+    "failed": "Problèmes",
+    "clear": "Afficher tous les appels"
   },
   "table": {
     "caller": "Appelant",
@@ -29,7 +42,10 @@
     "noDisposition": "Non défini",
     "accessibleLabel": "Tableau des appels récents",
     "scrollHint": "Faites défiler horizontalement pour voir tous les détails des appels.",
-    "empty": "Aucun appel ne correspond aux filtres."
+    "empty": "Appelez votre numéro pour l'essayer. L'appel apparaîtra ici avec son enregistrement et sa transcription.",
+    "noMatches": "Aucun appel ne correspond",
+    "noMatchesHint": "Essayez une partie du nom ou du numéro, ou affichez tous les résultats.",
+    "emptyTitle": "Aucun appel"
   },
   "actions": {
     "viewTranscript": "Voir la transcription",
@@ -114,7 +130,7 @@
     "unspecifiedTime": "une heure non précisée"
   },
   "detail": {
-    "backToList": "Appels",
+    "backToList": "Tous les appels",
     "callLabel": "Appel",
     "unknownCaller": "Appelant inconnu",
     "noNumber": "Aucun numéro",
@@ -131,7 +147,7 @@
       "unknown": "Inconnu"
     },
     "events": {
-      "title": "Événements d'appel",
+      "title": "Déroulement de l'appel",
       "received": "Reçu",
       "connected": "Connecté",
       "transferred": "Transféré",
@@ -148,12 +164,14 @@
     },
     "transcript": {
       "caller": "Appelant",
-      "assistant": "Assistant",
-      "empty": "Aucun segment de transcription n'est encore disponible pour cet appel."
+      "assistant": "Réceptionniste",
+      "empty": "Aucune transcription pour cet appel."
     },
     "recording": {
       "unavailable": "Aucun enregistrement n'est disponible pour cet appel.",
-      "pending": "L'enregistrement est encore en cours de traitement."
+      "pending": "L'enregistrement est en préparation. Revenez dans quelques minutes.",
+      "expired": "Cet enregistrement a été supprimé à la fin de sa durée de conservation.",
+      "loadFailed": "Impossible de charger l'enregistrement"
     },
     "blocking": {
       "badge": "Bloqué",
@@ -161,7 +179,7 @@
     },
     "details": {
       "outcomeTitle": "Résultat",
-      "followUpTitle": "Tâche de suivi",
+      "followUpTitle": "À traiter",
       "callInfoTitle": "Informations sur l'appel",
       "twilioCallSid": "SID de l'appel Twilio",
       "gatewaySession": "Session passerelle",
@@ -172,7 +190,32 @@
       "markDone": "Marquer comme fait",
       "markingDone": "Mise à jour…"
     },
-    "notFound": "Appel introuvable.",
-    "notFoundDescription": "Cet appel n'existe pas ou vous n'y avez pas accès."
+    "notFound": "Cet appel est introuvable",
+    "notFoundDescription": "Il a peut-être été supprimé ou appartient à une autre entreprise.",
+    "startedWithDuration": "{{started}}, {{duration}}",
+    "viewCustomer": "Voir l'historique de ce client",
+    "loadFailed": "Impossible de charger cet appel",
+    "visits": {
+      "title": "Réservé pendant cet appel",
+      "when": "{{time}} avec {{staff}}",
+      "status": {
+        "confirmed": "Confirmé",
+        "booked": "Réservé",
+        "pending": "En attente",
+        "completed": "Terminé",
+        "cancelled": "Annulé",
+        "canceled": "Annulé",
+        "no_show": "Absent"
+      }
+    }
+  },
+  "result": {
+    "live": "En ligne",
+    "booked": "Réservé",
+    "message": "Message laissé",
+    "transferred": "Transféré",
+    "failed": "Problème",
+    "blocked": "Bloqué",
+    "answered": "Répondu"
   }
 }

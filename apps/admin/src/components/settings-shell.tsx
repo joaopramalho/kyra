@@ -2,14 +2,13 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useContext } from "react";
 import { useTranslation } from "react-i18next";
 
 import { NestedPageSurfaceProvider } from "@/components/page-surface";
 import { PageHeader } from "@/components/page-header";
+import { SectionTabs } from "@/components/section-tabs";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
 import { Surface } from "@/components/ui/surface";
-import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { cn } from "@/lib/utils";
 
 type SettingsItem = { id: string; href: string };
@@ -39,16 +38,27 @@ const settingsGroups: SettingsGroup[] = [
   ] },
 ];
 
+/** Client workspaces have only a few settings, shown as tabs under one title. */
+export function BusinessShell({ children }: { children: React.ReactNode }) {
+  const { t } = useTranslation("settings");
+  return (
+    <section className="flex flex-1 flex-col gap-6">
+      <PageHeader description={t("businessArea.description")} title={t("businessArea.title")} />
+      <SectionTabs area="business" label={t("businessArea.title")} />
+      <div className="min-w-0 max-w-4xl"><NestedPageSurfaceProvider>{children}</NestedPageSurfaceProvider></div>
+    </section>
+  );
+}
+
 export function SettingsShell({ children, pilotMode = false }: { children: React.ReactNode; pilotMode?: boolean }) {
+  return pilotMode ? <BusinessShell>{children}</BusinessShell> : <FullSettingsShell>{children}</FullSettingsShell>;
+}
+
+function FullSettingsShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { t } = useTranslation("settings");
-  const { emailSettingsEnabled } = useContext(PilotDashboardContext);
-  const groups = settingsGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => !pilotMode || item.id === "businessProfile" || (item.id === "email" && emailSettingsEnabled) ||
-      (process.env.NEXT_PUBLIC_AFFILIATE_PROGRAM_ENABLED === "true" && item.id === "billing")),
-  })).filter((group) => group.items.length > 0);
+  const groups = settingsGroups;
   const allItems = groups.flatMap((group) => group.items);
   const activeItem = [...allItems].sort((a, b) => b.href.length - a.href.length)
     .find((item) => pathname === item.href || pathname.startsWith(`${item.href}/`)) ?? allItems[0]!;
@@ -56,15 +66,14 @@ export function SettingsShell({ children, pilotMode = false }: { children: React
     <section className="flex flex-1 flex-col gap-6">
       <PageHeader
         description={t(`navigation.descriptions.${activeItem.id}`)}
-        eyebrow={t("header.title")}
         title={t(`sections.${activeItem.id}`)}
       />
       <div className="grid min-w-0 gap-4 lg:grid-cols-[14rem_minmax(0,1fr)] lg:items-start lg:gap-6">
-        <Surface className="hidden rounded-2xl shadow-sm lg:sticky lg:top-24 lg:block">
+        <Surface className="hidden lg:sticky lg:top-24 lg:block">
           <nav aria-label={t("header.title")} className="p-3">
             {groups.map((group) => (
               <div className="mt-5 first:mt-0" key={group.id}>
-                <h2 className="px-3 pb-2 text-[0.68rem] font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+                <h2 className="px-3 pb-2 text-sm text-muted-foreground">
                   {t(`navigation.groups.${group.id}`)}
                 </h2>
                 <div className="space-y-1">

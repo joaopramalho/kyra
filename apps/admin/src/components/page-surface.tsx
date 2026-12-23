@@ -9,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 
 export type PageSurfaceProps = {
-  eyebrow?: string;
   title: string;
   description: string;
   action?: string;
@@ -22,14 +21,13 @@ export function NestedPageSurfaceProvider({ children }: { children: React.ReactN
   return <NestedPageSurfaceContext.Provider value>{children}</NestedPageSurfaceContext.Provider>;
 }
 
-export function PageSurface({ eyebrow, title, description, action, children }: PageSurfaceProps) {
+export function PageSurface({ title, description, action, children }: PageSurfaceProps) {
   const nested = useContext(NestedPageSurfaceContext);
   return (
     <div className="flex flex-col gap-6">
       {!nested ? <PageHeader
         actions={action ? <Button><Plus data-icon="inline-start" />{action}</Button> : undefined}
         description={description}
-        eyebrow={eyebrow}
         title={title}
       /> : null}
       {children}

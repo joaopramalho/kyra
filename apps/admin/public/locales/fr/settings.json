@@ -13,7 +13,7 @@
     "business": "Équipe",
     "phoneNumber": "Numéro de téléphone",
     "appearance": "Préférences",
-    "integrations": "Intégrations",
+    "integrations": "Calendrier",
     "billing": "Forfait",
     "usage": "Utilisation",
     "notifications": "Notifications",
@@ -22,28 +22,48 @@
     "connectedApps": "Applications connectées",
     "kyra": "Lead My Company",
     "backOffice": "Back Office",
-    "email": "Automatisation e-mail",
-    "businessProfile": "Entreprise"
+    "email": "Agent e-mail",
+    "businessProfile": "Entreprise et horaires"
   },
   "businessProfile": {
-    "title": "Profil de l’entreprise",
-    "description": "Gardez à jour l’identité utilisée par Kyra et dans les communications avec les clients.",
+    "title": "Votre entreprise",
+    "description": "Votre réceptionniste s'en sert à chaque appel.",
     "unavailable": "Aucun espace d’entreprise actif n’est disponible.",
-    "saved": "Profil de l’entreprise enregistré.",
-    "save": "Enregistrer le profil",
+    "saved": "Informations enregistrées",
+    "save": "Enregistrer",
     "saving": "Enregistrement…",
-    "readOnly": "Seuls un propriétaire ou un administrateur peuvent modifier ce profil.",
+    "readOnly": "Vous pouvez consulter ces réglages. Demandez à un propriétaire ou à un administrateur de les modifier.",
     "fields": {
       "name": "Nom de l’entreprise",
-      "timezone": "Fuseau horaire IANA",
-      "type": "Catégorie d’entreprise",
+      "timezone": "Fuseau horaire",
+      "type": "Métier",
       "website": "Site Web"
+    },
+    "loadFailed": "Les informations de votre entreprise n'ont pas été chargées",
+    "types": {
+      "hvac": "Chauffage et climatisation",
+      "plumbing": "Plomberie",
+      "electrical": "Électricité",
+      "garage_door": "Portes de garage",
+      "roofing": "Toiture",
+      "service_company": "Autre service à domicile"
+    },
+    "timezones": {
+      "us": "États-Unis",
+      "other": "Autres",
+      "New_York": "Est (New York)",
+      "Chicago": "Centre (Chicago)",
+      "Denver": "Rocheuses (Denver)",
+      "Phoenix": "Arizona (Phoenix)",
+      "Los_Angeles": "Pacifique (Los Angeles)",
+      "Anchorage": "Alaska (Anchorage)",
+      "Honolulu": "Hawaï (Honolulu)"
     }
   },
   "businessHours": {
-    "title": "Heures d’ouverture",
-    "description": "Ces heures déterminent les disponibilités et les réponses que Kyra donne aux clients.",
-    "saved": "Heures d’ouverture enregistrées.",
+    "title": "Heures de rendez-vous",
+    "description": "Votre réceptionniste répond à toute heure, mais ne réserve des visites que pendant ces heures.",
+    "saved": "Heures enregistrées",
     "save": "Enregistrer les heures",
     "saving": "Enregistrement…",
     "open": "Ouvert",
@@ -60,7 +80,12 @@
       "4": "Jeudi",
       "5": "Vendredi",
       "6": "Samedi"
-    }
+    },
+    "allDay": "24 heures",
+    "allDayOpen": "Ouvert toute la journée",
+    "allDayLabel": "Ouvert 24 heures le {{day}}",
+    "invalid": "L'heure de fermeture doit être après l'heure d'ouverture.",
+    "copyMonday": "Appliquer les heures du lundi du mardi au vendredi"
   },
   "widget": {
     "title": "Widget de site web",
@@ -464,7 +489,8 @@
       "connect": "Connecter",
       "connected": "Connecté",
       "settings": "Ouvrir les réglages de l'intégration",
-      "manage": "Gérer"
+      "manage": "Gérer",
+      "fix": "Corriger"
     },
     "providers": {
       "google": "Synchronisez les réservations avec Google Calendar."
@@ -479,7 +505,7 @@
       "calendarSectionTitle": "Réglages du calendrier",
       "calendarSectionDescription": "Choisissez le calendrier à synchroniser et consultez l'état de synchronisation.",
       "addressSharingLabel": "Inclure les adresses de service dans Google Calendar",
-      "addressSharingDescription": "Lorsque cette option est activée, les adresses apparaissent dans le lieu de l'événement du calendrier sélectionné et peuvent être visibles par toute personne ayant accès à ce calendrier. Les futurs rendez-vous existants sont mis à jour. Désactivez-la pour supprimer les adresses ajoutées par Kyra.",
+      "addressSharingDescription": "Lorsque cette option est activée, les adresses apparaissent dans le lieu de l'événement du calendrier sélectionné et peuvent être visibles par toute personne ayant accès à ce calendrier. Les futurs rendez-vous existants sont mis à jour. Désactivez-la pour supprimer les adresses ajoutées par Lead My Company.",
       "addressSharingSaved": "Préférence de partage des adresses enregistrée.",
       "staffLabel": "Membre de l'équipe",
       "selectStaff": "Choisir un membre",
@@ -527,13 +553,13 @@
       "lastSyncState": "État de la dernière synchronisation",
       "lastSyncOk": "Sain",
       "syncHealthy": "Synchronisation saine",
-      "syncNeedsAttention": "Attention requise",
-      "discoveryFailed": "L’accès au calendrier ou sa synchronisation n’a pas pu être vérifié. Réessayez la synchronisation ou reconnectez votre compte Google."
+      "syncNeedsAttention": "À vérifier",
+      "discoveryFailed": "Nous n'arrivons pas à joindre votre calendrier. Les nouvelles visites pourraient ne pas s'y afficher. Relancez la synchronisation ou reconnectez votre compte Google."
     },
     "cards": {
       "google": {
         "title": "Google Calendar",
-        "description": "Synchronisez les réservations avec un Google Calendar."
+        "description": "Les nouvelles visites s'ajoutent à ce calendrier, et vos créneaux occupés ne sont jamais proposés."
       },
       "webhooks": {
         "title": "Webhooks",
@@ -1288,5 +1314,9 @@
       "appearance": "Choisissez la langue et l’apparence du tableau de bord.",
       "notifications": "Choisissez les notifications reçues par votre équipe et leur destination."
     }
+  },
+  "businessArea": {
+    "title": "Entreprise",
+    "description": "Les informations de votre entreprise, vos horaires et vos comptes connectés."
   }
 }

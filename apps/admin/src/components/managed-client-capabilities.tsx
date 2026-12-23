@@ -3,6 +3,7 @@
 import { useState } from "react";
 import type { ManagedTenantCapabilities, ManagedTenantCapability } from "@lobbystack/domain";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { Surface } from "@/components/ui/surface";
 
 const labels: Record<ManagedTenantCapability, string> = {
@@ -29,12 +30,12 @@ export function ManagedClientCapabilities({ tenantId, initial }: { tenantId: str
     finally { setPending(null); }
   }
   return <Surface className="p-5 sm:p-6">
-    <div><h2 className="text-lg font-semibold">Tenant capabilities</h2><p className="mt-1 text-sm text-muted-foreground">Disabled capabilities are blocked by server entry points. Unset overrides preserve the tenant&apos;s existing behavior.</p></div>
+    <div><h2 className="type-section-title">Features</h2><p className="mt-1 text-sm text-muted-foreground">Turning a feature off blocks it for this client right away.</p></div>
     <div className="mt-4 divide-y divide-border rounded-lg border border-border">{(Object.keys(labels) as ManagedTenantCapability[]).map((capability) => {
       const setting = capabilities[capability];
-      return <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between" key={capability}><div><p className="text-sm font-medium">{labels[capability]}</p><p className="text-xs text-muted-foreground">{setting.overridden ? "Explicit tenant override" : "Existing behavior"} · {setting.enabled ? "enabled" : "disabled"}</p></div><div className="flex gap-2"><Button disabled={pending !== null} onClick={() => void update(capability, !setting.enabled)} type="button" variant={setting.enabled ? "secondary" : "outline"}>{setting.enabled ? "Enabled" : "Disabled"}</Button>{setting.overridden && <Button disabled={pending !== null} onClick={() => void update(capability, null)} type="button" variant="ghost">Use default</Button>}</div></div>;
+      return <div className="flex flex-col gap-3 p-3 sm:flex-row sm:items-center sm:justify-between" key={capability}><div><p className="text-sm font-medium">{labels[capability]}</p><p className="text-sm text-muted-foreground">{setting.overridden ? "Set for this client" : "Default"}</p></div><div className="flex items-center gap-3 sm:flex-row-reverse"><Switch aria-label={labels[capability]} checked={setting.enabled} disabled={pending !== null} onCheckedChange={(enabled) => void update(capability, enabled)} />{setting.overridden && <Button disabled={pending !== null} onClick={() => void update(capability, null)} type="button" variant="ghost">Use default</Button>}</div></div>;
     })}</div>
-    <p className="mt-3 text-xs text-muted-foreground">Inbound voice is controlled by the existing voice enablement switch in Activation. SMS still also requires an assigned number with SMS enabled and valid consent.</p>
+    <p className="mt-3 text-xs text-muted-foreground">Answering calls is turned on under Going live. Texting also needs a number with SMS and the customer’s consent.</p>
     {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
   </Surface>;
 }

@@ -13,7 +13,6 @@ import type { IntegrationsViewModel, WorkspaceViewModel } from "@/lib/page-view-
 import { requestJson } from "@/lib/request-json";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -30,7 +29,7 @@ function GoogleCalendarLogo() {
 
 function formatTimestamp(value: string | null | undefined, locale: string): string | null { return value ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value)) : null; }
 
-export function LiveIntegrationsSurface({ showWebhooks = true }: { showWebhooks?: boolean }) {
+export function LiveIntegrationsSurface({ showTitle = true, showWebhooks = true }: { showTitle?: boolean; showWebhooks?: boolean }) {
   const { i18n, t } = useTranslation("settings");
   const telemetry = useTelemetry();
   const searchParams = useSearchParams();
@@ -46,6 +45,7 @@ export function LiveIntegrationsSurface({ showWebhooks = true }: { showWebhooks?
   const connected = google?.status === "connected";
   const syncing = google?.status === "syncing";
   const discoveryFailed = Boolean(integrations.isError || integrations.data?.discoveryError);
+  const needsAttention = Boolean(google && !syncing && (!connected || discoveryFailed || google.lastSyncError));
   const calendarOptions = integrations.data?.calendarOptions ?? [];
 
   useEffect(() => { setSelectedCalendarId(google?.selectedCalendarId ?? ""); }, [google?.id, google?.selectedCalendarId]);
@@ -73,17 +73,23 @@ export function LiveIntegrationsSurface({ showWebhooks = true }: { showWebhooks?
 
   return <>
     <div className="flex flex-col gap-6">
-      <PageHeader title={t("sections.integrations")} />
-      {discoveryFailed || google?.lastSyncError ? <Alert variant="destructive"><AlertTitle>{t("integrations.google.syncNeedsAttention")}</AlertTitle><AlertDescription>{google?.lastSyncError ?? t("integrations.google.discoveryFailed")}</AlertDescription></Alert> : null}
-      <ul className="grid gap-4 md:grid-cols-2 xl:grid-cols-3"><li className={`${surfaceClassName} p-4`}>
-        <div className="mb-8 flex items-center justify-between gap-3"><div className="flex size-10 shrink-0 items-center justify-center"><GoogleCalendarLogo /></div><div className="flex items-center gap-2">
-          {integrations.isLoading ? <Skeleton className="h-9 w-24 rounded-md" /> : <Button disabled={!canManage} onClick={() => google ? setDialogOpen(true) : void connect()} size="sm" type="button" variant="outline" className={connected ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800/60 dark:bg-emerald-950/30 dark:text-emerald-300" : undefined}>{connected ? t("integrations.actions.connected") : syncing ? t("integrations.status.syncing") : google ? t("integrations.google.reconnect") : t("integrations.actions.connect")}</Button>}
-        </div></div>
-        <div className="flex flex-col gap-1"><h2 className="type-section-title text-lg">{t("integrations.cards.google.title")}</h2><p className="type-body-muted line-clamp-2">{t("integrations.cards.google.description")}</p></div>
-      </li>{showWebhooks ? <li className={`${surfaceClassName} p-4`}>
-        <div className="mb-8 flex items-center justify-between gap-3"><div className="flex size-10 shrink-0 items-center justify-center"><Webhook aria-hidden="true" className="size-7" /></div><Button disabled={!canManage} nativeButton={false} render={<Link href="/integrations/webhooks" />} size="sm" variant="outline">{t("integrations.actions.manage")}</Button></div>
-        <div className="flex flex-col gap-1"><h2 className="type-section-title text-lg">{t("integrations.cards.webhooks.title")}</h2><p className="type-body-muted line-clamp-2">{t("integrations.cards.webhooks.description")}</p></div>
-      </li> : null}</ul>
+      {showTitle ? <PageHeader title={t("sections.integrations")} /> : null}
+      <ul className={`${surfaceClassName} divide-y divide-border`}>
+        <li className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+          <div className="flex size-10 shrink-0 items-center justify-center"><GoogleCalendarLogo /></div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1"><h2 className="type-item-title">{t("integrations.cards.google.title")}</h2>
+              {google ? <Badge variant={needsAttention ? "destructive" : "secondary"}>{t(needsAttention ? "integrations.google.syncNeedsAttention" : syncing ? "integrations.status.syncing" : "integrations.status.connected")}</Badge> : null}</div>
+            <p className={needsAttention ? "mt-0.5 max-w-prose text-sm leading-6 text-destructive" : "mt-0.5 max-w-prose text-sm leading-6 text-muted-foreground"} role={needsAttention ? "alert" : undefined}>{t(needsAttention ? "integrations.google.discoveryFailed" : "integrations.cards.google.description")}</p>
+          </div>
+          {integrations.isLoading ? <Skeleton className="h-9 w-24 rounded-xl" /> : <Button className="self-start sm:self-center" disabled={!canManage} onClick={() => google ? setDialogOpen(true) : void connect()} type="button" variant={google && !needsAttention ? "outline" : "default"}>{t(!google ? "integrations.actions.connect" : needsAttention ? "integrations.actions.fix" : "integrations.actions.manage")}</Button>}
+        </li>
+        {showWebhooks ? <li className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
+          <div className="flex size-10 shrink-0 items-center justify-center"><Webhook aria-hidden="true" className="size-7" /></div>
+          <div className="min-w-0 flex-1"><h2 className="type-item-title">{t("integrations.cards.webhooks.title")}</h2><p className="mt-0.5 max-w-prose text-sm leading-6 text-muted-foreground">{t("integrations.cards.webhooks.description")}</p></div>
+          <Button className="self-start sm:self-center" disabled={!canManage} nativeButton={false} render={<Link href="/integrations/webhooks" />} variant="outline">{t("integrations.actions.manage")}</Button>
+        </li> : null}
+      </ul>
     </div>
     <Dialog onOpenChange={setDialogOpen} open={dialogOpen}><DialogContent className="max-h-[90vh] w-full overflow-hidden p-0 sm:max-w-xl">
       <DialogHeader className="gap-0 border-b p-6 pb-5"><div className="flex items-start gap-4"><div className="flex size-11 shrink-0 items-center justify-center"><GoogleCalendarLogo /></div><div className="flex flex-col gap-1"><DialogTitle>{t("integrations.google.sheetTitle")}</DialogTitle><DialogDescription>{t("integrations.google.sheetDescription")}</DialogDescription></div></div></DialogHeader>

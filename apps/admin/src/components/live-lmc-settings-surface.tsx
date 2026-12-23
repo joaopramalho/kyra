@@ -8,6 +8,7 @@ import type { LmcBusinessSettings } from "@lobbystack/contracts";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { Surface } from "@/components/ui/surface";
 import { selectActiveBusiness } from "@/lib/active-business";
@@ -157,20 +158,20 @@ function SettingsForm({
   };
   const field = (name: string, input: ReactNode) => (
     <div className="flex flex-col gap-2">
-      <label htmlFor={`email-${name}`}>{t(`emailSettings.${name}`)}</label>
+      <label className="text-sm font-medium" htmlFor={`email-${name}`}>{t(`emailSettings.${name}`)}</label>
       {input}
     </div>
   );
   const followups = config.followups;
   return (
     <div className="flex flex-col gap-6">
-      <h1 className="text-xl font-semibold">{t("emailSettings.title")}</h1>
+      <div>
+        <h2 className="type-section-title">{t("emailSettings.title")}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">{t("emailSettings.description")}</p>
+      </div>
       {initial.providerMode === "fake" && (
-        <p role="status" className="rounded-xl border bg-muted p-4">
-          {t("emailSettings.fake")}
-        </p>
+        <p role="status" className="rounded-xl border bg-muted px-4 py-3 text-sm">{t("emailSettings.fake")}</p>
       )}
-      <p className="text-muted-foreground">{t("emailSettings.description")}</p>
       <form
         className="ph-no-capture"
         onSubmit={(event) => {
@@ -186,6 +187,7 @@ function SettingsForm({
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <label className="flex items-center gap-2 sm:col-span-2">
                 <input
+                  className="size-4 accent-primary"
                   type="checkbox"
                   checked={enabled}
                   onChange={(event) => {
@@ -256,11 +258,11 @@ function SettingsForm({
           </Card>
           <Card>
             <CardContent className="flex flex-col gap-4">
-              <h2 className="font-semibold">{t("emailSettings.services")}</h2>
+              <h2 className="type-item-title">{t("emailSettings.services")}</h2>
               <p className="text-sm text-muted-foreground">
                 {t("emailSettings.catalogHelp")}
               </p>
-              <Link className="underline" href="/agent/services">
+              <Link className="self-start text-sm font-medium text-primary hover:underline" href="/agent/services">
                 {t("emailSettings.manageServices")}
               </Link>
               {initial.catalog.length === 0 && (
@@ -277,7 +279,8 @@ function SettingsForm({
                   >
                     <label className="flex items-center gap-2">
                       <input
-                        type="checkbox"
+                        className="size-4 accent-primary"
+                  type="checkbox"
                         checked={Boolean(selected)}
                         onChange={(event) =>
                           update(
@@ -353,9 +356,9 @@ function SettingsForm({
               )}
               {field(
                 "tone",
-                <select
+                <NativeSelect
                   id="email-tone"
-                  className="rounded-xl border bg-background p-2"
+                  className="w-full sm:w-56"
                   value={config.tone}
                   onChange={(event) =>
                     update(
@@ -365,12 +368,42 @@ function SettingsForm({
                   }
                 >
                   {["professional", "friendly", "concise"].map((value) => (
-                    <option value={value} key={value}>
+                    <NativeSelectOption value={value} key={value}>
                       {t(`emailSettings.tones.${value}`)}
-                    </option>
+                    </NativeSelectOption>
                   ))}
-                </select>,
+                </NativeSelect>,
               )}
+              <h2 className="type-item-title">{t("emailSettings.tools")}</h2>
+              {(
+                [
+                  "availability",
+                  "book",
+                  "reschedule",
+                  "cancel",
+                  "handoff",
+                ] as const
+              ).map((tool) => (
+                <label key={tool} className="flex items-center gap-2">
+                  <input
+                    className="size-4 accent-primary"
+                  type="checkbox"
+                    checked={config.tools.includes(tool)}
+                    onChange={(event) =>
+                      update(
+                        "tools",
+                        event.target.checked
+                          ? [...config.tools, tool]
+                          : config.tools.filter((item) => item !== tool),
+                      )
+                    }
+                  />
+                  {t(`emailSettings.toolNames.${tool}`)}
+                </label>
+              ))}
+              <details>
+                <summary className="cursor-pointer text-sm font-medium">{t("emailSettings.advanced")}</summary>
+                <div className="pt-4">
               {field(
                 "confidence",
                 <Input
@@ -386,41 +419,15 @@ function SettingsForm({
                   }
                 />,
               )}
-              <h2 className="font-semibold">{t("emailSettings.tools")}</h2>
-              {(
-                [
-                  "availability",
-                  "book",
-                  "reschedule",
-                  "cancel",
-                  "handoff",
-                ] as const
-              ).map((tool) => (
-                <label key={tool} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={config.tools.includes(tool)}
-                    onChange={(event) =>
-                      update(
-                        "tools",
-                        event.target.checked
-                          ? [...config.tools, tool]
-                          : config.tools.filter((item) => item !== tool),
-                      )
-                    }
-                  />
-                  {t(`emailSettings.toolNames.${tool}`)}
-                </label>
-              ))}
-              <Link className="underline" href="/agent">
-                {t("emailSettings.hoursHelp")}
-              </Link>
+                </div>
+              </details>
             </CardContent>
           </Card>
           <Card>
             <CardContent className="grid gap-4 sm:grid-cols-2">
               <label className="flex items-center gap-2 sm:col-span-2">
                 <input
+                  className="size-4 accent-primary"
                   type="checkbox"
                   checked={followups.enabled}
                   onChange={(event) =>
@@ -502,7 +509,7 @@ function SettingsForm({
       {admin && configured && (
         <Card>
           <CardContent className="flex flex-col gap-4">
-            <h2 className="font-semibold">{t("emailSettings.capture")}</h2>
+            <h2 className="type-item-title">{t("emailSettings.capture")}</h2>
             <p>{t("emailSettings.tokenHelp")}</p>
             {captureToken && (
               <div className="ph-no-capture">
@@ -530,7 +537,8 @@ function SettingsForm({
             )}
             <label className="flex items-start gap-2">
               <input
-                type="checkbox"
+                className="size-4 accent-primary"
+                  type="checkbox"
                 checked={confirmRotate}
                 onChange={(event) => setConfirmRotate(event.target.checked)}
               />

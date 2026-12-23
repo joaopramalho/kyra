@@ -13,9 +13,10 @@ export function routeNamespaces(pathname: string, options: { affiliatePortal?: b
   if (path === "/internal/commercial") return ["common", "nav", "settings", "agent", "internal", "affiliate"];
   if (section === "embed") return ["common", "widget"];
   if (["demo", "claim-demo"].includes(section)) return ["common", "auth", "demos", "widget"];
+  if (section === "setup-required") return ["common", "onboarding"];
   if (section === "onboarding") return ["common", "onboarding", "auth", "settings", "nav"];
   const route: Record<string, string[]> = {
-    "": ["dashboard"], analytics: ["dashboard"], internal: ["internal"], calls: ["calls"], leads: ["lmc"], contacts: ["contacts"],
+    "": ["dashboard", "calls"], analytics: ["dashboard"], internal: ["internal"], calls: ["calls"], leads: ["lmc"], contacts: ["contacts", "calls"],
     messages: ["messages", "inbox"], appointments: [], integrations: [],
     agent: ["knowledge"], affiliate: ["affiliate"], demos: ["demos"],
     settings: ["widget"], "setup-guide": [],

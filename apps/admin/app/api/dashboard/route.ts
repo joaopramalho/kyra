@@ -1,19 +1,22 @@
-import { and, count, desc, eq, gte, ne } from "drizzle-orm";
+import { and, count, desc, eq, gte, ne, notInArray } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import {
   dashboardAggregatesQuery,
   type DashboardAggregates,
   appointments,
+  billingUsageMonths,
   businesses,
   calls,
   contacts,
   conversations,
+  conversationSessions,
+  phoneNumbers,
   services,
   staff,
   tenantCapabilityOverrides,
 } from "@lobbystack/db";
-import { listOpenVoiceFollowUps } from "@lobbystack/domain";
+import { listOpenVoiceFollowUps, resolveCallOutcome } from "@lobbystack/domain";
 import { isLmcEmailLeadsEnabled, isPilotMode } from "@lobbystack/shared";
 import { asApiResponse, withOperatorTransaction } from "@/lib/api-helpers";
 
@@ -61,14 +64,18 @@ export async function GET(request: Request) {
         businessId, currentStart, previousStart, chartStart, includeCalls: voice, includeMessages: !pilotMode && email,
       }));
       const [aggregates] = aggregateResult.rows as unknown as [DashboardAggregates];
-      const recentCalls = voice ? await tx.select({ id: calls.id, startedAt: calls.startedAt, status: calls.status, providerDurationSeconds: calls.providerDurationSeconds, endedAt: calls.endedAt, contactName: contacts.name, contactPhone: contacts.phone }).from(calls).leftJoin(contacts, eq(calls.contactId, contacts.id)).where(eq(calls.businessId, businessId)).orderBy(desc(calls.startedAt)).limit(5) : [];
-      const upcoming = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, timezone: appointments.timezone, status: appointments.status, sourceChannel: appointments.sourceChannel, contactName: contacts.name, serviceName: services.name, staffName: staff.name }).from(appointments).leftJoin(contacts, eq(appointments.contactId, contacts.id)).leftJoin(services, eq(appointments.serviceId, services.id)).leftJoin(staff, eq(appointments.staffId, staff.id)).where(and(eq(appointments.businessId, businessId), gte(appointments.startsAt, now))).orderBy(appointments.startsAt).limit(5);
+      const recentCalls = voice ? await tx.select({ id: calls.id, startedAt: calls.startedAt, status: calls.status, providerDurationSeconds: calls.providerDurationSeconds, endedAt: calls.endedAt, disposition: calls.disposition, reason: conversations.summary, currentIntent: conversations.currentIntent, persistedOutcome: conversationSessions.summary, contactName: contacts.name, contactPhone: contacts.phone }).from(calls).leftJoin(contacts, eq(calls.contactId, contacts.id)).leftJoin(conversations, eq(calls.conversationId, conversations.id)).leftJoin(conversationSessions, and(eq(conversationSessions.callId, calls.id), eq(conversationSessions.businessId, calls.businessId))).where(eq(calls.businessId, businessId)).orderBy(desc(calls.startedAt)).limit(5) : [];
+      const upcoming = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, timezone: appointments.timezone, status: appointments.status, sourceChannel: appointments.sourceChannel, contactName: contacts.name, serviceName: services.name, staffName: staff.name }).from(appointments).leftJoin(contacts, eq(appointments.contactId, contacts.id)).leftJoin(services, eq(appointments.serviceId, services.id)).leftJoin(staff, eq(appointments.staffId, staff.id)).where(and(eq(appointments.businessId, businessId), gte(appointments.startsAt, now), notInArray(appointments.status, ["cancelled", "canceled"]))).orderBy(appointments.startsAt).limit(5);
       const liveCallCount = voice ? await tx.select({ count: count() }).from(calls).where(and(eq(calls.businessId, businessId), eq(calls.status, "started"))) : [];
       const handoffConversations = await tx.select({ id: conversations.id, contactName: contacts.name, summary: conversations.summary, currentIntent: conversations.currentIntent, updatedAt: conversations.updatedAt })
         .from(conversations).leftJoin(contacts, eq(conversations.contactId, contacts.id))
         .where(and(eq(conversations.businessId, businessId), eq(conversations.automationState, "human_handoff"),
           email ? undefined : ne(conversations.channel, "email"), sms ? undefined : ne(conversations.channel, "sms")))
         .orderBy(desc(conversations.updatedAt)).limit(6);
+      const [number] = voice ? await tx.select({ e164: phoneNumbers.e164, status: phoneNumbers.status, voiceEnabled: phoneNumbers.voiceEnabled })
+        .from(phoneNumbers).where(eq(phoneNumbers.businessId, businessId)).orderBy(desc(phoneNumbers.voiceEnabled), phoneNumbers.createdAt).limit(1) : [];
+      const [usage] = voice ? await tx.select({ blocked: billingUsageMonths.voiceBlocked }).from(billingUsageMonths)
+        .where(and(eq(billingUsageMonths.businessId, businessId), eq(billingUsageMonths.periodKey, now.toISOString().slice(0, 7)))).limit(1) : [];
       const voiceFollowUps = voice ? await listOpenVoiceFollowUps(tx, businessId) : [];
 
       const monthlyTotals = new Map((aggregates?.monthlyCalls ?? []).map((bucket) => [bucket.month, bucket.total]));
@@ -88,6 +95,10 @@ export async function GET(request: Request) {
       return {
         businessId,
         capabilities: { voice, email, sms },
+        phone: voice ? {
+          number: number?.e164 ?? null,
+          state: !number ? "no_number" : number.status !== "active" || !number.voiceEnabled ? "off" : usage?.blocked ? "limit_reached" : "on",
+        } : null,
         periodStart: currentStart.toISOString(),
         voiceDays: voice ? aggregates?.voiceDays ?? [] : [],
         failures: voice ? aggregates?.failures ?? [] : [],
@@ -106,12 +117,15 @@ export async function GET(request: Request) {
           durationSeconds: durationSeconds(call),
           contactName: call.contactName,
           contactPhone: call.contactPhone,
+          disposition: call.disposition,
+          outcome: resolveCallOutcome({ persisted: call.persistedOutcome, currentIntent: call.currentIntent, summary: call.reason, disposition: call.disposition }),
         })),
         actionRequired: [...voiceFollowUps.map((item) => ({
           id: item.id,
           kind: item.metadata?.requestKind === "appointment_request" ? "appointment_request" : "voice_message",
           title: item.title,
           body: item.body,
+          urgent: item.metadata?.urgency === "urgent",
           createdAt: item.createdAt.toISOString(),
           callId: item.relatedCallId,
         })), ...handoffConversations.map((conversation) => ({
@@ -119,9 +133,10 @@ export async function GET(request: Request) {
           kind: "human_handoff",
           title: conversation.contactName ?? "Human follow-up requested",
           body: conversation.summary ?? conversation.currentIntent ?? "A customer conversation needs an operator response.",
+          urgent: false,
           createdAt: conversation.updatedAt.toISOString(),
           conversationId: conversation.id,
-        }))].sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()).slice(0, 6),
+        }))].sort((left, right) => Number(right.urgent) - Number(left.urgent) || new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime()).slice(0, 20),
         upcoming: upcoming.map((appointment) => ({
           ...appointment,
           startsAt: appointment.startsAt.toISOString(),

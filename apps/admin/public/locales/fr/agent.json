@@ -1,25 +1,24 @@
 {
   "page": {
-    "eyebrow": "Espace agent",
-    "title": "Agent",
-    "description": "Configurez le comportement de votre réceptionniste IA, ses connaissances et sa gestion des appels et messages."
+    "title": "Réceptionniste",
+    "description": "Ce qu'elle dit, ce qu'elle sait et quand elle vous passe l'appel."
   },
   "sections": {
     "basicSettings": {
-      "title": "Paramètres IA",
+      "title": "Appels et réservations",
       "description": "Message d'accueil et paramètres de transfert de votre réceptionniste."
     },
     "knowledge": {
-      "title": "Connaissances",
+      "title": "Réponses",
       "description": "Informations et directives que votre réceptionniste utilise pour répondre aux questions.",
       "listTitle": "Base de connaissances",
-      "addKnowledge": "Ajouter",
+      "addKnowledge": "Ajouter une réponse",
       "addKnowledgeOptions": {
-        "upload": "Téléverser",
-        "website": "Site web",
-        "text": "Texte"
+        "upload": "Téléverser un fichier",
+        "website": "Importer de votre site",
+        "text": "L'écrire"
       },
-      "editKnowledge": "Modifier les connaissances",
+      "editKnowledge": "Modifier la réponse",
       "uploadDocument": "Téléverser un document",
       "websiteImport": {
         "badge": "Site web",
@@ -39,12 +38,12 @@
           "urlRequired": "Entrez l'URL du site web à importer."
         }
       },
-      "addKnowledgeDescription": "Ajoutez des heures d'ouverture, des tarifs, des politiques ou toute autre information que votre réceptionniste devrait connaître.",
+      "addKnowledgeDescription": "Votre réceptionniste s'en sert quand un appelant pose la question.",
       "editKnowledgeDescription": "Mettez a jour les informations que votre receptionniste doit utiliser pour repondre aux questions des clients.",
       "uploadDocumentDescription": "Téléversez un fichier que votre réceptionniste pourra utiliser.",
       "documentBadge": "Document",
       "textBadge": "Texte",
-      "emptyState": "Aucune connaissance ajoutée pour le moment.",
+      "emptyState": "Aucune réponse",
       "previewPending": "Ce document est en cours de traitement.",
       "previewError": "Ce document n'a pas pu être traité.",
       "status": {
@@ -76,20 +75,23 @@
         },
         "title": {
           "label": "Titre",
-          "placeholder": "Heures d'ouverture",
-          "hint": "Un titre court et descriptif pour cette information."
+          "placeholder": "Frais de déplacement",
+          "hint": "La question ou le sujet."
         },
         "content": {
-          "label": "Contenu",
-          "placeholder": "Nous sommes ouverts du lundi au vendredi de 9h à 17h.",
-          "hint": "L'information réelle que le réceptionniste doit utiliser."
+          "label": "Réponse",
+          "placeholder": "Le déplacement coûte 89 $. Il est gratuit si vous faites la réparation.",
+          "hint": "Ce que votre réceptionniste doit dire à l'appelant."
         },
         "tags": {
           "label": "Mots-clés (optionnel)",
           "placeholder": "Horaires, adresse",
           "hint": "Mots-clés séparés par des virgules pour catégoriser cette information."
         }
-      }
+      },
+      "search": "Rechercher une réponse",
+      "loadFailed": "Vos réponses n'ont pas été chargées",
+      "emptyHint": "Ajoutez ce que les appelants demandent le plus : prix, garanties, modes de paiement."
     },
     "services": {
       "title": "Services",
@@ -98,14 +100,14 @@
       "addKnowledge": "Ajouter un service",
       "editKnowledge": "Modifier le service",
       "uploadDocument": "Téléverser un document",
-      "addKnowledgeDescription": "Ajoutez vos services, ce qu'ils incluent, à qui ils s'adressent et tout ce que votre réceptionniste devrait mentionner.",
-      "editKnowledgeDescription": "Mettez a jour les details du service que votre receptionniste doit expliquer et utiliser pendant la reservation.",
+      "addKnowledgeDescription": "Les appelants pourront le réserver dès l'enregistrement.",
+      "editKnowledgeDescription": "Modifiez la façon dont votre réceptionniste décrit et réserve ce service.",
       "uploadDocumentDescription": "Téléversez un fichier que votre réceptionniste pourra utiliser.",
       "documentBadge": "Document",
       "textBadge": "Texte",
-      "emptyState": "Aucun service ajouté pour le moment.",
-      "unavailable": "Le catalogue de services est indisponible.",
-      "durationValue": "Rendez-vous de {{count}} min",
+      "emptyState": "Aucun service",
+      "unavailable": "Vos services n'ont pas été chargés",
+      "durationValue": "Visite de {{count}} minutes",
       "previewPending": "Ce document est en cours de traitement.",
       "previewError": "Ce document n'a pas pu être traité.",
       "status": {
@@ -130,44 +132,47 @@
           "chooseFile": "Choisir un fichier"
         },
         "title": {
-          "label": "Titre",
-          "placeholder": "Consultation initiale",
-          "hint": "Un titre court et descriptif pour ce service."
+          "label": "Nom",
+          "placeholder": "Réparation de climatiseur",
+          "hint": "Utilisez les mots de vos clients."
         },
         "content": {
-          "label": "Contenu",
-          "placeholder": "Une consultation de 30 minutes pour comprendre les besoins de l'appelant et recommander la bonne suite.",
-          "hint": "Décrivez le service pour que le réceptionniste puisse l'expliquer clairement."
+          "label": "Description",
+          "placeholder": "Nous trouvons le problème, expliquons la réparation et donnons un prix avant de commencer.",
+          "hint": "Ce que votre réceptionniste peut en dire aux appelants."
         },
         "duration": {
-          "label": "Durée",
-          "placeholder": "30",
-          "hint": "Durée du rendez-vous en minutes pour vérifier les disponibilités."
+          "label": "Minutes par visite",
+          "placeholder": "60",
+          "hint": "Le temps à bloquer dans votre calendrier."
         },
         "active": {
-          "label": "Réservable",
-          "hint": "Seuls les services réservables sont proposés pendant les appels."
+          "label": "Proposer ce service",
+          "hint": "Désactivez-le pour ne plus prendre de réservations."
         },
         "tags": {
           "label": "Mots-clés (optionnel)",
           "placeholder": "Consultation, nouveaux clients",
           "hint": "Mots-clés séparés par des virgules pour catégoriser ces services."
         }
-      }
+      },
+      "search": "Rechercher un service",
+      "emptyHint": "Ajoutez les travaux que vous faites pour que votre réceptionniste puisse les réserver.",
+      "notBookable": "Non proposé"
     },
     "rules": {
       "title": "Règles",
       "description": "Instructions qui guident la manière dont votre réceptionniste doit gérer les appels et les messages.",
       "listTitle": "Règles",
       "addKnowledge": "Ajouter une règle",
-      "editKnowledge": "Modifier la regle",
+      "editKnowledge": "Modifier la règle",
       "uploadDocument": "Téléverser un document",
-      "addKnowledgeDescription": "Ce que votre réceptionniste doit faire, comme transférer des appels, poser des questions et envoyer des textos.",
-      "editKnowledgeDescription": "Mettez a jour l instruction que votre receptionniste doit suivre pendant les appels et les suivis.",
+      "addKnowledgeDescription": "Dites à votre réceptionniste quoi faire dans une situation précise.",
+      "editKnowledgeDescription": "Modifiez ce que votre réceptionniste fait dans cette situation.",
       "uploadDocumentDescription": "Téléversez un fichier que votre réceptionniste pourra utiliser.",
       "documentBadge": "Document",
       "textBadge": "Texte",
-      "emptyState": "Aucune règle ajoutée pour le moment.",
+      "emptyState": "Aucune règle",
       "previewPending": "Ce document est en cours de traitement.",
       "previewError": "Ce document n'a pas pu être traité.",
       "status": {
@@ -192,21 +197,24 @@
           "chooseFile": "Choisir un fichier"
         },
         "title": {
-          "label": "Titre",
-          "placeholder": "Transfert des appels",
-          "hint": "Un titre court et descriptif pour cette règle."
+          "label": "Nom",
+          "placeholder": "Panne de chauffage",
+          "hint": "Un nom court pour la retrouver plus tard."
         },
         "content": {
-          "label": "Contenu",
-          "placeholder": "Transférez les appels urgents de facturation à l'accueil et envoyez un texto au gestionnaire après les heures d'ouverture.",
-          "hint": "Décrivez ce que le réceptionniste doit faire."
+          "label": "Quoi faire",
+          "placeholder": "Si quelqu'un n'a plus de chauffage en hiver, traiter l'appel comme urgent et proposer un transfert.",
+          "hint": "Écrivez-la comme vous l'expliqueriez à un nouvel employé."
         },
         "tags": {
           "label": "Mots-clés (optionnel)",
           "placeholder": "Transferts, escalade",
           "hint": "Mots-clés séparés par des virgules pour catégoriser ces règles."
         }
-      }
+      },
+      "search": "Rechercher une règle",
+      "loadFailed": "Vos règles n'ont pas été chargées",
+      "emptyHint": "Les règles indiquent à votre réceptionniste quoi faire. Par exemple : « Si quelqu'un n'a plus de chauffage, traiter l'appel comme urgent. »"
     }
   },
   "table": {
@@ -214,9 +222,9 @@
     "title": "Titre",
     "preview": "Apercu",
     "status": "Statut",
-    "disabled": "Desactive",
+    "disabled": "Désactivé",
     "added": "Ajoute",
-    "empty": "Aucun element correspondant.",
+    "empty": "Aucun résultat",
     "documentPreviewHint": "Cliquez pour previsualiser ce document.",
     "documentPreviewUnavailable": "La previsualisation des documents est disponible sur la page Connaissances."
   },
@@ -231,7 +239,7 @@
   },
   "fields": {
     "defaults": {
-      "title": "Valeurs par défaut"
+      "title": "Pendant l'appel"
     },
     "instructions": {
       "title": "Instructions"
@@ -252,64 +260,64 @@
     },
     "greeting": {
       "label": "Message d'accueil",
-      "placeholder": "Bonjour, merci d'avoir appelé…",
-      "hint": "La phrase d'ouverture utilisée par votre réceptionniste lorsqu'il répond à un appel ou démarre une conversation."
+      "placeholder": "Merci d'appeler Bluebird Chauffage. Comment puis-je vous aider ?",
+      "hint": "La première chose que les appelants entendent. Nous ajoutons un court avis indiquant qu'il s'agit d'une IA et que l'appel est enregistré."
     },
     "defaultLocale": {
-      "label": "Langue client par défaut",
+      "label": "Langue principale",
       "placeholder": "Choisir une langue par défaut",
-      "hint": "Choisissez la langue de repli que votre réceptionniste doit utiliser quand la préférence du client est inconnue."
+      "hint": "Utilisée tant que la langue de l'appelant n'est pas connue."
     },
     "transferNumber": {
-      "label": "Numéro de transfert par défaut",
+      "label": "Transférer les appels vers",
       "placeholder": "+1 555-123-4567",
-      "hint": "Le numéro que votre réceptionniste doit utiliser lorsqu'il transfère un appel à une personne.",
+      "hint": "La personne qui décroche quand un appelant a besoin de parler à quelqu'un. Choisissez un téléphone auquel on répond, même en dehors des heures d'ouverture.",
       "errors": {
-        "invalid": "Entrez un numéro de transfert complet et valide avant d'enregistrer."
+        "invalid": "Entrez le numéro complet, avec l'indicatif régional."
       }
     }
   },
   "booking": {
     "title": "Rendez-vous",
     "mode": {
-      "label": "Prise de rendez-vous",
+      "label": "Quand un appelant veut un rendez-vous",
       "options": {
-        "instant": "Réserve les rendez-vous",
-        "request": "Prend les demandes",
-        "off": "Ne réserve pas"
+        "instant": "Le réserver",
+        "request": "Noter la demande",
+        "off": "Prendre un message"
       },
       "descriptions": {
-        "instant": "L'agent vérifie vos disponibilités et réserve le rendez-vous.",
-        "request": "L'agent note le service et l'heure souhaitée. Vous confirmez depuis la boîte de réception.",
-        "off": "L'agent prend un message au lieu de réserver."
+        "instant": "Votre réceptionniste vérifie vos disponibilités et réserve la visite.",
+        "request": "Votre réceptionniste note le service et l'heure souhaitée. Vous confirmez.",
+        "off": "Votre réceptionniste prend un message au lieu de réserver."
       }
     }
   },
   "appointmentChanges": {
     "title": "Modifications de rendez-vous",
     "allowCancel": {
-      "label": "Autoriser les annulations IA",
-      "hint": "Permettre a la receptionniste d'annuler un rendez-vous a venir verifie."
+      "label": "Les appelants peuvent annuler une visite",
+      "hint": "Votre réceptionniste vérifie d'abord qui appelle."
     },
     "allowReschedule": {
-      "label": "Autoriser les deplacements IA",
-      "hint": "Permettre a la receptionniste de deplacer un rendez-vous verifie apres verification des disponibilites."
+      "label": "Les appelants peuvent déplacer une visite",
+      "hint": "Uniquement vers un créneau disponible."
     },
     "requireOtp": {
-      "label": "Exiger un code unique",
-      "hint": "Envoyer un code avant toute annulation ou modification."
+      "label": "Demander un code avant toute modification",
+      "hint": "L'appelant doit confirmer un code à usage unique avant d'annuler ou de déplacer une visite."
     }
   },
   "actions": {
     "save": "Enregistrer",
     "saveChanges": "Enregistrer les modifications",
     "saving": "Enregistrement…",
-    "saved": "Modifications enregistrées",
+    "saved": "Enregistré",
     "moreOptions": "Plus d options",
     "delete": "Supprimer",
     "confirmDelete": "Confirmer ?",
-    "deleteTitle": "Supprimer l'entrée ?",
-    "deleteDescription": "Cela supprimera définitivement cette entrée de l'espace agent.",
+    "deleteTitle": "Supprimer cet élément ?",
+    "deleteDescription": "Votre réceptionniste cessera de l'utiliser. Cette action est irréversible.",
     "deleteCancel": "Annuler",
     "cancelImport": "Annuler l'import",
     "cancelImportTitle": "Annuler l'import du site web ?",
@@ -323,15 +331,66 @@
     "deactivateEntry": "Désactiver l'entrée",
     "upload": "Téléverser",
     "uploading": "Téléversement…",
-    "saveFailed": "Nous n’avons pas pu enregistrer vos paramètres. Veuillez réessayer."
+    "saveFailed": "L'enregistrement a échoué. Réessayez."
   },
   "loading": {
     "workspace": "Chargement de l’espace de travail…",
     "rules": "Chargement des règles…",
     "knowledge": "Chargement des connaissances…"
   },
-  "readOnly": "L’accès lecteur est en lecture seule.",
+  "readOnly": "Vous pouvez consulter ces réglages. Demandez à un propriétaire ou à un administrateur de les modifier.",
   "empty": {
     "description": "Créez d'abord une entreprise, puis revenez ici pour configurer votre réceptionniste IA."
+  },
+  "loadFailed": "Les réglages de votre réceptionniste n'ont pas été chargés",
+  "number": {
+    "title": "Le numéro de votre réceptionniste",
+    "loadFailed": "Le numéro de votre réceptionniste n'a pas été chargé",
+    "none": "Aucun numéro n'est encore connecté. Lead My Company en configurera un avec vous.",
+    "on": "Actif et répond aux appels",
+    "off": "Ne répond pas aux appels",
+    "copy": "Copier le numéro",
+    "copied": "Numéro copié",
+    "copyFailed": "Impossible de copier le numéro",
+    "forwardTitle": "Gardez le numéro que vos clients connaissent",
+    "forwardBody": "Demandez à votre opérateur de renvoyer vers le {{number}} les appels manqués ou reçus quand votre ligne est occupée. On parle souvent de renvoi d'appel conditionnel.",
+    "forwardTest": "Faites ensuite un essai : appelez votre entreprise depuis un autre téléphone et laissez sonner."
+  },
+  "intake": {
+    "title": "Quoi demander avant de réserver",
+    "description": "Utilisé pour tous les services, sauf si vous définissez d'autres questions pour un service.",
+    "editorTitle": "Questions et zone desservie",
+    "save": "Enregistrer les questions",
+    "serviceType": "Où se fait le travail",
+    "serviceTypes": {
+      "onsite": "Chez le client",
+      "in_office": "Dans vos locaux",
+      "remote": "Par téléphone ou en ligne",
+      "unspecified": "Non défini"
+    },
+    "requirements": {
+      "required": "Toujours demander",
+      "optional": "Noter si mentionné",
+      "disabled": "Ne pas demander"
+    },
+    "fields": {
+      "customerName": "Nom du client",
+      "serviceAddress": "Adresse d'intervention",
+      "postalCode": "Code postal",
+      "issueDescription": "Le problème",
+      "equipmentDetails": "Détails de l'équipement"
+    },
+    "area": {
+      "allowedCities": {
+        "label": "Villes desservies",
+        "hint": "Séparez par des virgules. Laissez vide pour accepter toutes les villes.",
+        "placeholder": "Miami, Fort Lauderdale"
+      },
+      "allowedPostalCodes": {
+        "label": "Codes postaux desservis",
+        "hint": "Séparez par des virgules. Laissez vide pour accepter tous les codes postaux.",
+        "placeholder": "33101, 33301"
+      }
+    }
   }
 }

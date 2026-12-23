@@ -28,6 +28,15 @@ function setup({ snippet = false, active = true, role = "business_owner", status
   return Object.assign(fetchMock, { client });
 }
 describe("original knowledge row interactions", () => {
+  it("never shows a failed load as an empty list", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.startsWith("/api/businesses")
+      ? Response.json({ businesses: [{ businessId: "business", active: true, role: "business_owner" }] })
+      : Response.json({ error: "unavailable" }, { status: 503 })));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(client);
+    render(<QueryClientProvider client={client}><LiveKnowledgeSurface /></QueryClientProvider>);
+    expect(await screen.findByText("sections.knowledge.loadFailed")).toBeTruthy();
+    expect(screen.queryByText("sections.knowledge.emptyState")).toBeNull();
+  });
   it("renders a queued website import before its pages exist", () => {
     setup({ sourceType: "website", status: "processing", textContent: "", websiteImport: { id: "job", status: "queued", websiteUrl: "https://www.example.invalid/help/", importedCount: 0, indexedCount: 0 } });
     expect(screen.getByText("example.invalid/help")).toBeTruthy();
@@ -107,7 +116,7 @@ describe("original knowledge row interactions", () => {
     await userEvent.click(screen.getByRole("button", { name: "actions.moreOptions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: active ? "actions.disable" : "actions.enable" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/knowledge/document?businessId=business", expect.objectContaining({ method: "PATCH", body: JSON.stringify({ active: !active }) })));
-    expect(screen.queryByRole("textbox", { name: "" })).toBeTruthy();
+    expect(screen.queryByDisplayValue("Readable extracted content")).toBeNull();
     expect(fetchMock.mock.calls.some(([url, init]) => url.includes("/document?") && !init?.method)).toBe(false);
   });
   it("keeps document content readable during reindexing", async () => {

@@ -4,12 +4,11 @@
     "overview": "Overview",
     "clients": "Clients",
     "billing": "Billing",
-    "superAdmin": "Super Admin"
+    "superAdmin": "Operator console"
   },
   "overview": {
-    "eyebrow": "Internal operations",
-    "title": "Operations overview",
-    "description": "A live view of customer readiness, platform health, and work that needs attention.",
+    "title": "Overview",
+    "description": "How your clients and the service are doing right now.",
     "createClient": "Create client",
     "viewClients": "View all clients",
     "metrics": {

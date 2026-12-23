@@ -7,8 +7,8 @@ import { useTranslation } from "react-i18next";
 
 import { resolveLocale } from "@/lib/locale";
 import { localizeMarketingHref } from "@/lib/marketing-site-url";
+import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
-import { versionedAssetUrl } from "@/lib/versioned-assets";
 
 type OnboardingShellProps = {
   eyebrow?: string;
@@ -46,7 +46,7 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
       <main className="flex flex-1 flex-col items-center px-6 py-12">
         <div className={cn("my-auto flex w-full flex-col items-center", widths[width])}>
           <div aria-label={brand.name} className="flex w-full items-center justify-center gap-2.5">
-            <img alt="" aria-hidden="true" className="size-6 select-none dark:invert" draggable={false} src={versionedAssetUrl(brand.logoPath)} />
+            <BrandMark />
             <span className="font-heading text-xl font-semibold leading-none text-foreground">{brand.name}</span>
           </div>
           <div className="mt-10 flex w-full flex-col items-center gap-4 text-center">
@@ -80,7 +80,6 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
         ) : null}
         {legalFooter ?? <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/terms")} rel="noreferrer" target="_blank">{t("shell.terms")}</a>
-          <span aria-hidden="true">·</span>
           <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/privacy")} rel="noreferrer" target="_blank">{t("shell.privacy")}</a>
         </div>}
       </footer>

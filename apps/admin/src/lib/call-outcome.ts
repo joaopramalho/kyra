@@ -100,3 +100,23 @@ export function formatCallOutcomeSummary(
   }
 }
 
+
+export type CallResult = "live" | "booked" | "message" | "transferred" | "failed" | "blocked" | "answered";
+
+/** The one-word result shown beside a call. A booking outranks how the call ended. */
+export function classifyCall(call: { status: string; disposition: string | null; endedAt?: string | null; outcome?: CallOutcome | undefined }): CallResult {
+  const disposition = call.disposition?.trim().toLowerCase() ?? "";
+  if (call.outcome?.kind === "booked" || disposition === "booked") return "booked";
+  if (["contact_blocked", "abuse", "spam"].some((part) => disposition.includes(part))) return "blocked";
+  if (!disposition && !call.endedAt && ["started", "open", "in_progress"].includes(call.status)) return "live";
+  if (call.outcome?.kind === "message_taking" || disposition === "message_taking" || disposition.includes("voicemail")) return "message";
+  if (disposition === "transferred" || disposition.includes("transfer_completed")) return "transferred";
+  if (call.status === "failed" || ["failed", "busy", "no_answer", "missed", "canceled", "cancelled", "transfer_"].some((part) => disposition.includes(part))) return "failed";
+  return "answered";
+}
+
+/** A sentence for the result, or null when there is nothing worth saying. */
+export function describeCall(call: { outcome?: CallOutcome | undefined; disposition: string | null }, locale: string, t: TFunction<"calls">): string | null {
+  const text = call.outcome ? formatCallOutcomeSummary(call.outcome, locale, t) : call.disposition ? formatCallDispositionSummary(call.disposition, t) : t("outcome.none");
+  return text === t("outcome.none") ? null : text;
+}

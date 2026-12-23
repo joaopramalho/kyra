@@ -16,7 +16,7 @@ async function setup(locale: "en" | "fr", populated: boolean) {
   await i18n.init({ lng: locale, defaultNS: "common", resources: { en: { common: en }, fr: { common: fr } } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }); clients.push(client);
   client.setQueryData(["businesses"], { businesses: [{ businessId: "business", name: "Clinic", active: true }] });
-  client.setQueryData(["appointments", "business"], { appointments: populated ? [{ id: "appointment", startsAt: "2026-09-06T12:00:00Z", timezone: "UTC", status: "confirmed", calendarSyncState: "synced", contactName: null, serviceName: "Consultation", staffName: "Alex" }] : [] });
+  client.setQueryData(["appointments", "business"], { appointments: populated ? [{ id: "appointment", startsAt: "2026-09-06T12:00:00Z", endsAt: "2026-09-06T13:00:00Z", timezone: "UTC", status: "confirmed", calendarSyncState: "failed", contactName: null, serviceName: "Consultation", staffName: "Alex" }] : [] });
   render(<I18nextProvider i18n={i18n}><QueryClientProvider client={client}><LiveAppointmentsSurface /></QueryClientProvider></I18nextProvider>);
 }
 describe("new appointments locale baseline", () => {
@@ -25,14 +25,15 @@ describe("new appointments locale baseline", () => {
     const copy = locale === "fr" ? fr : en;
     expect(screen.getByRole("heading", { name: copy.appointments.title })).toBeTruthy();
     expect(screen.getByText(copy.appointments.empty)).toBeTruthy();
-    expect(screen.getByRole("button", { name: copy.appointments.refresh })).toBeTruthy();
+    expect(screen.getByRole("button", { name: copy.appointments.upcoming }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: copy.appointments.past })).toBeTruthy();
   });
   it("uses the chosen French locale for dates and enum display labels", async () => {
     await setup("fr", true);
-    expect(screen.getByText(/dim\./)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Dimanche/ })).toBeTruthy();
     expect(screen.getByText("Confirmé")).toBeTruthy();
-    expect(screen.getByText("Synchronisé")).toBeTruthy();
-    expect(screen.getByText("Contact inconnu")).toBeTruthy();
-    expect(screen.getByText("Clinic · 1 rendez-vous à venir")).toBeTruthy();
+    expect(screen.getByText(fr.appointments.calendarProblem)).toBeTruthy();
+    expect(screen.getByText(fr.appointments.unknownContact)).toBeTruthy();
+    expect(screen.getByText(fr.appointments.summary_one.replace("{{count}}", "1"))).toBeTruthy();
   });
 });

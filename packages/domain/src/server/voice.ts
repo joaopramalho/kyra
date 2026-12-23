@@ -12,7 +12,7 @@ import { applyNonAiUsageInTransaction, finalizeWebVoiceUsageInTransaction, norma
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { visibleFollowUpBody, visibleFollowUpTitle } from "./followUpRetention";
-import { recordCallOutcomeInTransaction, resolveCallOutcome } from "./callOutcome";
+import { recordCallOutcomeInTransaction, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 import { buildCallEvents } from "./callEvents";
 import { recordingListState, recordingState, type RecordingState } from "./recordingState";
 import { recordProductEvent } from "./productEvents";
@@ -505,6 +505,7 @@ export async function getCallDetail(
   call: Record<string, unknown>;
   contact: Record<string, unknown> | null;
   outcome: string | null;
+  result: CallOutcome;
   timeline: Array<{ type: string; at: Date | null; status: string }>;
   transcript: Array<Record<string, unknown>>;
   recording: { state: RecordingState; objectId?: string; contentType?: string; retentionUntil?: Date };
@@ -522,6 +523,8 @@ export async function getCallDetail(
       status: calls.status,
       disposition: calls.disposition,
       reason: conversations.summary,
+      currentIntent: conversations.currentIntent,
+      persistedOutcome: conversationSessions.summary,
       transferState: calls.transferState,
       startedAt: calls.startedAt,
       endedAt: calls.endedAt,
@@ -539,13 +542,14 @@ export async function getCallDetail(
     }).from(calls)
       .leftJoin(contacts, eq(calls.contactId, contacts.id))
       .leftJoin(conversations, eq(calls.conversationId, conversations.id))
+      .leftJoin(conversationSessions, and(eq(conversationSessions.callId, calls.id), eq(conversationSessions.businessId, calls.businessId)))
       .leftJoin(storageObjects, eq(calls.recordingObjectId, storageObjects.id))
       .where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId)))
       .limit(1))[0];
     if (!row) return null;
 
     const transcript = await tx.select({ id: transcripts.id, sequence: transcripts.sequence, speaker: transcripts.speaker, text: transcripts.text, confidence: transcripts.confidence, final: transcripts.final, createdAt: transcripts.createdAt }).from(transcripts).where(and(eq(transcripts.callId, input.callId), eq(transcripts.businessId, input.businessId))).orderBy(asc(transcripts.sequence));
-    const appointmentRows = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, timezone: appointments.timezone, status: appointments.status, serviceName: services.name, staffName: staff.name }).from(appointments).innerJoin(services, eq(appointments.serviceId, services.id)).innerJoin(staff, eq(appointments.staffId, staff.id)).where(and(
+    const appointmentRows = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, timezone: appointments.timezone, status: appointments.status, originCallId: appointments.originCallId, serviceName: services.name, staffName: staff.name }).from(appointments).innerJoin(services, eq(appointments.serviceId, services.id)).innerJoin(staff, eq(appointments.staffId, staff.id)).where(and(
         eq(appointments.businessId, input.businessId),
         row.contactId ? or(eq(appointments.contactId, row.contactId), eq(appointments.originCallId, input.callId)) : eq(appointments.originCallId, input.callId),
       )).orderBy(asc(appointments.startsAt));
@@ -572,6 +576,7 @@ export async function getCallDetail(
       },
       contact: row.contactId ? { id: row.contactId, name: row.contactName, phone: row.contactPhone, email: row.contactEmail, blockedAt: row.contactBlockedAt } : null,
       outcome: row.reason === row.disposition ? null : row.reason,
+      result: resolveCallOutcome({ persisted: row.persistedOutcome, currentIntent: row.currentIntent, summary: row.reason, disposition: row.disposition }),
       timeline,
       transcript,
       recording: {

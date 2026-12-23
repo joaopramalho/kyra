@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { cleanup, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LiveCallDetailSurface } from "./live-call-detail-surface";
@@ -94,7 +93,7 @@ describe("session replay masking", () => {
     const segment = await screen.findByText("My water heater is leaking");
     expect(segment.className).toContain("ph-mask");
 
-    await userEvent.click(screen.getByRole("tab", { name: "detail.tabs.recording" }));
-    await waitFor(() => expect(document.querySelector(".ph-no-capture")).toBeTruthy());
+    const player = await screen.findByRole("button", { name: "actions.play" });
+    expect(player.closest(".ph-no-capture")).toBeTruthy();
   });
 });

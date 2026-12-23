@@ -1,64 +1,156 @@
 "use client";
 
-import { subscribeRealtimeQuery } from "@/lib/realtime-query";
-
-import { useEffect, useState } from "react";
-import { useTranslation } from "react-i18next";
-import { RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
+import { MapPin } from "lucide-react";
+import { toast } from "sonner";
 
+import { EmptyState, LoadError } from "@/components/load-error";
+import { PageHeader } from "@/components/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Surface } from "@/components/ui/surface";
 import { selectActiveBusiness } from "@/lib/active-business";
+import { dayKey, formatDayHeading } from "@/lib/duration";
+import { formatPhoneNumberDisplay } from "@/lib/phone";
+import { PhoneLink } from "@/components/phone-link";
 import { requestJson } from "@/lib/request-json";
-import { Button } from "./ui/button";
-import { Badge } from "./ui/badge";
-import { PageSurface } from "./page-surface";
-import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
+import { cn } from "@/lib/utils";
 
-type Business = { businessId: string; name: string; slug: string; role: string; active: boolean };
-type Appointment = { id: string; startsAt: string; endsAt: string; timezone: string; status: string; sourceChannel: string; calendarSyncState: string; intakeCompletionStatus?: string; serviceLocation: { line1?: string; unit?: string; city?: string; region?: string; postalCode?: string; country?: string; instructions?: string } | null; intakeAnswers: Record<string, string> | null; contactName: string | null; contactPhone: string | null; serviceName: string; staffName: string };
+type Business = { businessId: string; name: string; role: string; active: boolean };
+type Address = { line1?: string; unit?: string; city?: string; region?: string; postalCode?: string; country?: string; instructions?: string };
+type Appointment = {
+  id: string; contactId?: string | null; startsAt: string; endsAt: string; timezone: string; status: string;
+  calendarSyncState: string; intakeCompletionStatus?: string; serviceLocation?: Address | null; intakeAnswers?: Record<string, string> | null;
+  contactName: string | null; contactPhone?: string | null; serviceName: string; staffName: string;
+};
 
-async function getJson<T>(url: string): Promise<T> {
-  const response = await fetch(url, { credentials: "include" });
-  if (!response.ok) throw new Error("Unable to load appointments.");
-  return await response.json() as T;
-}
-
-function formatDate(appointment: Appointment, locale: string): string {
-  return new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: appointment.timezone }).format(new Date(appointment.startsAt));
-}
+const addressFields = ["line1", "unit", "city", "region", "postalCode", "country", "instructions"] as const;
+const isCancelled = (status: string) => status === "cancelled" || status === "canceled";
 
 export function LiveAppointmentsSurface() {
   const { t, i18n } = useTranslation("common");
   const queryClient = useQueryClient();
-  const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => getJson<{ businesses: Business[] }>("/api/businesses") });
+  const [range, setRange] = useState<"upcoming" | "past">("upcoming");
+  const [editing, setEditing] = useState<Appointment | null>(null);
+  const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const business = selectActiveBusiness(businesses.data?.businesses);
-  const appointments = useQuery({ queryKey: ["appointments", business?.businessId], queryFn: () => getJson<{ appointments: Appointment[] }>(`/api/appointments?businessId=${encodeURIComponent(business!.businessId)}`), enabled: Boolean(business) });
-
-  useEffect(() => {
-    if (!business?.businessId) return;
-    return subscribeRealtimeQuery(queryClient, business?.businessId, ["appointments", business?.businessId], ["appointment.updated"]);
-  }, [business?.businessId, queryClient]);
-
+  const businessId = business?.businessId;
+  const refetchInterval = useLiveRefresh(businessId, "appointments", "appointment.updated");
+  const appointments = useQuery({
+    queryKey: range === "past" ? ["appointments", businessId, "past"] : ["appointments", businessId],
+    queryFn: () => requestJson<{ appointments: Appointment[] }>(`/api/appointments?businessId=${encodeURIComponent(businessId!)}${range === "past" ? "&range=past" : ""}`),
+    enabled: Boolean(business),
+    refetchInterval,
+  });
   const rows = appointments.data?.appointments ?? [];
-  const canCorrectLocation = Boolean(business && ["business_owner", "business_admin", "scheduler"].includes(business.role));
-  return <PageSurface description={t("appointments.pageDescription")} title={t("appointments.title")}><div className="flex w-full flex-col gap-6">
-    <div className="flex items-center justify-between gap-4"><p className="type-section-description">{business ? t("appointments.summary", { name: business.name, count: rows.length }) : t("appointments.chooseWorkspace")}</p><Button disabled={!business || appointments.isFetching} onClick={() => void appointments.refetch()} variant="outline"><RefreshCw className={appointments.isFetching ? "animate-spin" : ""} />{t("appointments.refresh")}</Button></div>
-    {businesses.isError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm" role="alert"><p className="text-destructive">{t("appointments.unavailable")}</p><Button className="mt-3" onClick={() => void businesses.refetch()} size="sm" variant="outline">{t("appointments.retry")}</Button></div> : !business && !businesses.isLoading ? <div className="rounded-xl border p-8 text-center text-sm text-muted-foreground">{t("appointments.chooseWorkspace")}</div> : appointments.isError ? <div className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-sm" role="alert"><p className="text-destructive">{t("appointments.unavailable")}</p><Button className="mt-3" onClick={() => void appointments.refetch()} size="sm" variant="outline">{t("appointments.retry")}</Button></div> : <><p className="text-xs text-muted-foreground md:hidden">{t("appointments.scrollForDetails")}</p><div aria-label={t("appointments.tableLabel")} className="overflow-x-auto rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" role="region"><TableCard><Table className="min-w-[72rem] w-full table-fixed"><colgroup><col className="w-[16%]" /><col className="w-[17%]" /><col className="w-[13%]" /><col className="w-[11%]" /><col className="w-[22%]" /><col className="w-[9%]" /><col className="w-[12%]" /></colgroup><TableHeader><TableRow><TableHead>{t("appointments.time")}</TableHead><TableHead>{t("appointments.customer")}</TableHead><TableHead>{t("appointments.service")}</TableHead><TableHead>{t("appointments.staff")}</TableHead><TableHead>{t("appointments.locationIntake")}</TableHead><TableHead>{t("appointments.status")}</TableHead><TableHead>{t("appointments.calendar")}</TableHead></TableRow></TableHeader><TableBody>{businesses.isLoading || appointments.isLoading ? <TableRow><TableCell className="h-24 text-center text-muted-foreground" colSpan={7}>{t("appointments.loading")}</TableCell></TableRow> : rows.length ? rows.map((appointment) => { const address = appointment.serviceLocation; const addressText = address ? [address.line1, address.unit, address.city, address.region, address.postalCode, address.country].filter(Boolean).join(", ") : t("appointments.noAddress"); const answers = Object.entries(appointment.intakeAnswers ?? {}).filter(([key]) => key !== "customerName" && key !== "callbackPhone"); const intakeText = [address?.instructions ? `Instructions: ${address.instructions}` : "", ...answers.map(([key, value]) => `${key.replaceAll(/([A-Z])/g, " $1")}: ${value}`)].filter(Boolean).join(" · "); const intakeStatus = appointment.intakeCompletionStatus ?? "not_required"; return <TableRow className="h-12" key={appointment.id}><TableCell className="font-medium whitespace-normal">{formatDate(appointment, i18n.language)}</TableCell><TableCell className="ph-mask whitespace-normal [overflow-wrap:anywhere] text-muted-foreground"><span className="line-clamp-2" title={appointment.contactName ?? t("appointments.unknownContact")}>{appointment.contactName ?? t("appointments.unknownContact")}</span><div className="line-clamp-1 text-xs [overflow-wrap:anywhere]" title={appointment.contactPhone ?? ""}>{appointment.contactPhone}</div></TableCell><TableCell className="whitespace-normal [overflow-wrap:anywhere] text-muted-foreground"><span className="line-clamp-2" title={appointment.serviceName}>{appointment.serviceName}</span></TableCell><TableCell className="whitespace-normal [overflow-wrap:anywhere] text-muted-foreground"><span className="line-clamp-2" title={appointment.staffName}>{appointment.staffName}</span></TableCell><TableCell className="whitespace-normal [overflow-wrap:anywhere] text-muted-foreground"><div className="line-clamp-2" title={addressText}>{addressText}</div>{intakeText ? <div className="line-clamp-2 text-xs [overflow-wrap:anywhere]" title={intakeText}>{intakeText}</div> : null}<Badge className="mt-1" variant={intakeStatus === "complete" ? "secondary" : "outline"}>{t(`appointments.intakeStates.${intakeStatus}`, { defaultValue: intakeStatus.replaceAll("_", " ") })}</Badge></TableCell><TableCell><Badge variant="secondary">{t(`appointments.statuses.${appointment.status}`, { defaultValue: appointment.status })}</Badge></TableCell><TableCell className="capitalize text-muted-foreground">{t(`appointments.calendarStates.${appointment.calendarSyncState}`, { defaultValue: appointment.calendarSyncState.replaceAll("_", " ") })}</TableCell></TableRow>; }) : <TableRow><TableCell className="h-24 text-center text-muted-foreground" colSpan={7}>{t("appointments.empty")}</TableCell></TableRow>}</TableBody></Table></TableCard></div></>}
-    {canCorrectLocation && rows.some((row) => row.serviceLocation || row.intakeCompletionStatus === "pending_follow_up") ? <section className="rounded-xl border p-5"><h2 className="font-semibold">{t("appointments.correctLocations")}</h2><div className="mt-4 flex flex-col gap-3">{rows.filter((row) => row.serviceLocation || row.intakeCompletionStatus === "pending_follow_up").map((row) => <AppointmentLocationEditor key={row.id} appointment={row} businessId={business!.businessId} onSaved={() => void queryClient.invalidateQueries({ queryKey: ["appointments", business!.businessId] })} />)}</div></section> : null}
-  </div></PageSurface>;
+  const canEdit = Boolean(business && ["business_owner", "business_admin", "scheduler"].includes(business.role));
+  const days = new Map<string, Appointment[]>();
+  for (const row of rows) {
+    const key = dayKey(row.startsAt, row.timezone);
+    days.set(key, [...(days.get(key) ?? []), row]);
+  }
+  const booked = rows.filter((row) => !isCancelled(row.status)).length;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        actions={
+          <div aria-label={t("appointments.range")} className="flex gap-1" role="group">
+            {(["upcoming", "past"] as const).map((value) => (
+              <button aria-pressed={range === value} className="h-9 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background" key={value} onClick={() => setRange(value)} type="button">{t(`appointments.${value}`)}</button>
+            ))}
+          </div>
+        }
+        description={appointments.data && range === "upcoming" && booked > 0 ? t("appointments.summary", { count: booked }) : t("appointments.pageDescription")}
+        title={t("appointments.title")}
+      />
+      {businesses.isError || (appointments.isError && !appointments.data)
+        ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : appointments.refetch())} retrying={businesses.isFetching || appointments.isFetching} title={t("appointments.unavailable")} />
+        : businesses.isLoading || appointments.isLoading ? <div className="flex flex-col gap-3"><Skeleton className="h-6 w-32" /><Skeleton className="h-64 rounded-xl" /></div>
+        : !rows.length ? <EmptyState title={t(range === "past" ? "appointments.emptyPast" : "appointments.empty")}>{t(range === "past" ? "appointments.emptyPastHint" : "appointments.emptyHint")}</EmptyState>
+        : [...days].map(([key, visits]) => (
+          <section className="flex flex-col gap-2" key={key}>
+            <h2 className="type-item-title">{formatDayHeading(visits[0]!.startsAt, i18n.language, visits[0]!.timezone)}</h2>
+            <Surface className="divide-y overflow-hidden">
+              {visits.map((visit) => <Visit key={visit.id} onEdit={canEdit && range === "upcoming" && !isCancelled(visit.status) && (visit.serviceLocation || visit.intakeCompletionStatus === "pending_follow_up") ? () => setEditing(visit) : undefined} visit={visit} />)}
+            </Surface>
+          </section>
+        ))}
+      <Dialog onOpenChange={(open) => { if (!open) setEditing(null); }} open={editing !== null}>
+        {editing && businessId ? <AddressDialog appointment={editing} businessId={businessId} onSaved={() => { setEditing(null); toast.success(t("appointments.locationSaved")); void queryClient.invalidateQueries({ queryKey: ["appointments", businessId] }); }} /> : null}
+      </Dialog>
+    </div>
+  );
 }
 
-function AppointmentLocationEditor({ appointment, businessId, onSaved }: { appointment: Appointment; businessId: string; onSaved: () => void }) {
+function Visit({ visit, onEdit }: { visit: Appointment; onEdit?: (() => void) | undefined }) {
   const { t, i18n } = useTranslation("common");
+  const time = new Intl.DateTimeFormat(i18n.language, { hour: "numeric", minute: "2-digit", timeZone: visit.timezone });
+  const address = visit.serviceLocation;
+  const addressText = address ? [[address.line1, address.unit].filter(Boolean).join(" "), address.city, [address.region, address.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ") : "";
+  const answers = Object.entries(visit.intakeAnswers ?? {}).filter(([key]) => key !== "customerName" && key !== "callbackPhone");
+  const cancelled = isCancelled(visit.status);
+  const name = visit.contactName ?? t("appointments.unknownContact");
+  return (
+    <article className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:gap-6 sm:px-5">
+      <p className={cn("shrink-0 text-[15px] font-semibold tabular-nums sm:w-36", cancelled && "text-muted-foreground line-through")}>{time.formatRange(new Date(visit.startsAt), new Date(visit.endsAt ?? visit.startsAt))}</p>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <h3 className="ph-mask min-w-0 text-[15px] font-medium break-words">{visit.contactId ? <Link className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${visit.contactId}`}>{name}</Link> : name}</h3>
+          <Badge className={cancelled ? undefined : "bg-success-soft text-success"} variant={cancelled ? "destructive" : "secondary"}>{t(`appointments.statuses.${visit.status}`, { defaultValue: visit.status })}</Badge>
+        </div>
+        <p className="mt-0.5 text-[15px] break-words">{t("appointments.serviceWithStaff", { service: visit.serviceName, staff: visit.staffName })}</p>
+        <p className="ph-mask mt-1.5 flex items-start gap-1.5 text-sm break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{addressText || t("appointments.noAddress")}</p>
+        {address?.instructions ? <p className="ph-mask mt-1 text-sm break-words text-muted-foreground">{t("appointments.instructionsLine", { text: address.instructions })}</p> : null}
+        {answers.map(([key, value]) => <p className="ph-mask mt-1 text-sm break-words text-muted-foreground" key={key}>{t("appointments.answerLine", { question: key.replaceAll(/([A-Z])/g, " $1").replaceAll("_", " ").toLowerCase().replace(/^\s*\w/, (letter) => letter.toUpperCase()), answer: value })}</p>)}
+        {visit.calendarSyncState === "error" || visit.calendarSyncState === "failed" ? <p className="mt-2 text-sm text-destructive">{t("appointments.calendarProblem")}</p> : null}
+        {visit.intakeCompletionStatus === "pending_follow_up" && !cancelled ? <p className="mt-2 w-fit rounded-xl bg-signal-soft px-3 py-1.5 text-sm">{t("appointments.detailsMissing")}</p> : null}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-start gap-2">
+        {visit.contactPhone ? <PhoneLink className="ph-mask max-sm:h-11" phone={visit.contactPhone} size="sm" variant="outline">{formatPhoneNumberDisplay(visit.contactPhone, i18n.language)}</PhoneLink> : null}
+        {onEdit ? <Button className="max-sm:h-11" onClick={onEdit} size="sm" variant="ghost">{t("appointments.editAddress")}</Button> : null}
+      </div>
+    </article>
+  );
+}
+
+function AddressDialog({ appointment, businessId, onSaved }: { appointment: Appointment; businessId: string; onSaved: () => void }) {
+  const { t } = useTranslation("common");
   const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState("");
-  const address = appointment.serviceLocation;
-  return <details className="rounded-md border px-4 py-3"><summary className="cursor-pointer text-sm">{appointment.serviceName} · {formatDate(appointment, i18n.language)} · {appointment.contactName ?? t("appointments.unknownContact")}</summary><form className="mt-3 grid gap-3 sm:grid-cols-2" onSubmit={async (event) => {
-    event.preventDefault(); setSaving(true); setMessage("");
-    const form = new FormData(event.currentTarget);
-    const serviceLocation = Object.fromEntries(["line1", "unit", "city", "region", "postalCode", "country", "instructions"].map((key) => [key, String(form.get(key) ?? "").trim()]).filter(([key, value]) => key === "line1" || key === "city" || key === "country" || Boolean(value)));
-    try { await requestJson(`/api/appointments/${encodeURIComponent(appointment.id)}?businessId=${encodeURIComponent(businessId)}`, { method: "PATCH", body: JSON.stringify({ serviceLocation }) }); onSaved(); setMessage(t("appointments.locationSaved")); }
-    catch { setMessage(t("appointments.locationSaveFailed")); }
-    finally { setSaving(false); }
-  }}><label className="flex flex-col gap-1 text-sm">{t("appointments.address")}<input className="h-9 rounded-md border bg-background px-3" name="line1" required defaultValue={address?.line1 ?? ""} /></label><label className="flex flex-col gap-1 text-sm">{t("appointments.unit")}<input className="h-9 rounded-md border bg-background px-3" name="unit" defaultValue={address?.unit ?? ""} /></label><label className="flex flex-col gap-1 text-sm">{t("appointments.city")}<input className="h-9 rounded-md border bg-background px-3" name="city" required defaultValue={address?.city ?? ""} /></label><label className="flex flex-col gap-1 text-sm">{t("appointments.region")}<input className="h-9 rounded-md border bg-background px-3" name="region" defaultValue={address?.region ?? ""} /></label><label className="flex flex-col gap-1 text-sm">{t("appointments.postalCode")}<input className="h-9 rounded-md border bg-background px-3" name="postalCode" defaultValue={address?.postalCode ?? ""} /></label><label className="flex flex-col gap-1 text-sm">{t("appointments.country")}<input className="h-9 rounded-md border bg-background px-3" name="country" required maxLength={2} defaultValue={address?.country ?? "US"} /></label><label className="flex flex-col gap-1 text-sm sm:col-span-2">{t("appointments.instructions")}<input className="h-9 rounded-md border bg-background px-3" name="instructions" defaultValue={address?.instructions ?? ""} /></label><div className="sm:col-span-2"><Button disabled={saving} type="submit">{saving ? t("appointments.saving") : t("appointments.saveLocation")}</Button>{message ? <span className="ml-3 text-sm text-muted-foreground" role="status">{message}</span> : null}</div></form></details>;
+  const [failed, setFailed] = useState(false);
+  const required = new Set<string>(["line1", "city", "country"]);
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{t("appointments.editAddress")}</DialogTitle>
+        <DialogDescription>{t("appointments.editAddressHint", { name: appointment.contactName ?? t("appointments.unknownContact") })}</DialogDescription>
+      </DialogHeader>
+      <form className="grid grid-cols-2 gap-4" onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true); setFailed(false);
+        const form = new FormData(event.currentTarget);
+        const serviceLocation = Object.fromEntries(addressFields.map((key) => [key, String(form.get(key) ?? "").trim()] as const).filter(([key, value]) => required.has(key) || Boolean(value)));
+        try {
+          await requestJson(`/api/appointments/${encodeURIComponent(appointment.id)}?businessId=${encodeURIComponent(businessId)}`, { method: "PATCH", body: JSON.stringify({ serviceLocation }) });
+          onSaved();
+        } catch { setFailed(true); } finally { setSaving(false); }
+      }}>
+        {addressFields.map((key) => (
+          <label className={cn("flex flex-col gap-1.5 text-sm font-medium", (key === "line1" || key === "instructions") && "col-span-2")} key={key}>
+            {t(key === "line1" ? "appointments.address" : `appointments.${key}`)}
+            <Input className="ph-mask font-normal" defaultValue={appointment.serviceLocation?.[key] ?? (key === "country" ? "US" : "")} maxLength={key === "country" ? 2 : undefined} name={key} required={required.has(key)} />
+          </label>
+        ))}
+        {failed ? <p className="col-span-2 text-sm text-destructive" role="alert">{t("appointments.locationSaveFailed")}</p> : null}
+        <Button className="col-span-2 justify-self-end" loading={saving} loadingLabel={t("appointments.saving")} type="submit">{t("appointments.saveLocation")}</Button>
+      </form>
+    </DialogContent>
+  );
 }
