@@ -5,7 +5,6 @@ import {
   dashboardAggregatesQuery,
   type DashboardAggregates,
   appointments,
-  billingUsageMonths,
   businesses,
   calls,
   contacts,
@@ -16,9 +15,9 @@ import {
   staff,
   tenantCapabilityOverrides,
 } from "@lobbystack/db";
-import { listOpenVoiceFollowUps, resolveCallOutcome } from "@lobbystack/domain";
+import { hasOpenVoiceLimitRequest, isVoiceLimitReachedInTransaction, listOpenVoiceFollowUps, resolveCallOutcome } from "@lobbystack/domain";
 import { isLmcEmailLeadsEnabled, isPilotMode } from "@lobbystack/shared";
-import { asApiResponse, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, getDispatcherDatabase, withOperatorTransaction } from "@/lib/api-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -74,8 +73,8 @@ export async function GET(request: Request) {
         .orderBy(desc(conversations.updatedAt)).limit(6);
       const [number] = voice ? await tx.select({ e164: phoneNumbers.e164, status: phoneNumbers.status, voiceEnabled: phoneNumbers.voiceEnabled })
         .from(phoneNumbers).where(eq(phoneNumbers.businessId, businessId)).orderBy(desc(phoneNumbers.voiceEnabled), phoneNumbers.createdAt).limit(1) : [];
-      const [usage] = voice ? await tx.select({ blocked: billingUsageMonths.voiceBlocked }).from(billingUsageMonths)
-        .where(and(eq(billingUsageMonths.businessId, businessId), eq(billingUsageMonths.periodKey, now.toISOString().slice(0, 7)))).limit(1) : [];
+      const limitReached = voice && await isVoiceLimitReachedInTransaction(tx, { businessId, now });
+      const limitRequested = limitReached && await hasOpenVoiceLimitRequest({ dispatcher: getDispatcherDatabase().db }, { businessId }).catch(() => false);
       const voiceFollowUps = voice ? await listOpenVoiceFollowUps(tx, businessId) : [];
 
       const monthlyTotals = new Map((aggregates?.monthlyCalls ?? []).map((bucket) => [bucket.month, bucket.total]));
@@ -97,7 +96,8 @@ export async function GET(request: Request) {
         capabilities: { voice, email, sms },
         phone: voice ? {
           number: number?.e164 ?? null,
-          state: !number ? "no_number" : number.status !== "active" || !number.voiceEnabled ? "off" : usage?.blocked ? "limit_reached" : "on",
+          state: !number ? "no_number" : number.status !== "active" || !number.voiceEnabled ? "off" : limitReached ? "limit_reached" : "on",
+          limitRequested,
         } : null,
         periodStart: currentStart.toISOString(),
         voiceDays: voice ? aggregates?.voiceDays ?? [] : [],

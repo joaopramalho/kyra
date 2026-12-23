@@ -217,7 +217,11 @@
       },
       "limit_reached": {
         "title": "Calls are being turned away",
-        "help": "You've used this month's call minutes, so new callers aren't answered. Contact Lead My Company to raise your limit."
+        "help": "You've reached this month's call limit, so new callers aren't answered.",
+        "ask": "Ask for a higher limit",
+        "asking": "Sending request",
+        "asked": "Request sent. Lead My Company will contact you about raising your limit.",
+        "askFailed": "Your request wasn't sent. Try again."
       },
       "live_one": "{{count}} caller on the line now",
       "live_other": "{{count}} callers on the line now",
@@ -322,6 +326,10 @@
     "description": "What your receptionist handled and what it brought in.",
     "chartDaily": "{{metric}}, by day",
     "chartWeekly": "{{metric}}, by week",
-    "day": "Date"
+    "day": "Date",
+    "headline_one": "{{booked}} of {{count}} call booked a job",
+    "headline_other": "{{booked}} of {{count}} calls booked a job",
+    "none": "No calls in the last {{days}} days",
+    "mirror": "Above the line is this period. Below it is the period before."
   }
 }

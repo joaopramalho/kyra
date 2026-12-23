@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
+import { isVoiceLimitReachedInTransaction, VOICE_LIMIT_REQUEST } from "./voiceLimit";
 
 type Context = { db: Database; now?: () => Date };
 type OperationalScannerContext = { worker: Context; dispatcher: Context; now?: () => Date };
@@ -129,6 +130,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
       return {
         limit,
+        voiceLimitReached: await isVoiceLimitReachedInTransaction(tx, { businessId, now }),
         callCount: Number(callsMonth[0]?.count ?? 0),
         voiceMinutes: Number(callsMonth[0]?.minutes ?? 0),
         failedCallCount: Number(failedCalls[0]?.count ?? 0),
@@ -160,6 +162,8 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       await report("usage_limit_approaching", `${metric.name}:${period}`, "warning", `${metric.name.replaceAll("_", " ")} usage is ${amount} (${pct.toFixed(0)}%).`, hasAllowance && pct >= (observed.limit?.warningThresholdPercent ?? 80) && pct < 100);
       await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
     }
+    // A raised limit or a new month answers the client's request.
+    if (!observed.voiceLimitReached) await resolveOperationalIncident(context.dispatcher, { businessId, ...VOICE_LIMIT_REQUEST });
     for (const calendar of observed.calendars) {
       const disconnected = calendarRequiresReauthorization(calendar, now);
       await report("calendar_disconnected", calendar.id, disconnected ? "error" : "warning", "A connected calendar needs attention or reauthorization.", disconnected);

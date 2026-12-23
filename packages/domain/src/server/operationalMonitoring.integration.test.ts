@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, listManagedWorkerHealth, writeWorkerHeartbeat } from "./operationalMonitoring";
+import { hasOpenVoiceLimitRequest, requestVoiceLimitIncrease } from "./voiceLimit";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
 if (testUrl) {
@@ -65,6 +66,41 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.fingerprint, stripeFingerprint));
       await worker.pool.end();
       await dispatcher.pool.end();
+    }
+  });
+
+  it("keeps one open limit request per client and closes it once the limit is raised", async () => {
+    const worker = createDatabaseClient("lobbystack_worker");
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const admin = fixtureClient!.db;
+    const operatorId = randomUUID(); const id = randomUUID(); const other = randomUUID();
+    const context = { dispatcher: dispatcher.db };
+    const scan = () => scanOperationalAlertTriggers({ worker: { db: worker.db }, dispatcher: { db: dispatcher.db } }, { businessIds: [id] });
+    try {
+      await admin.insert(users).values({ id: operatorId, email: `${operatorId}@example.invalid`, normalizedEmail: `${operatorId}@example.invalid` });
+      for (const businessId of [id, other]) {
+        await admin.insert(businesses).values({ id: businessId, slug: businessId, name: "Limit request fixture", timezone: "UTC", businessType: "test", status: "active" });
+        await admin.insert(tenantOperationalLimits).values({ businessId, limitBehavior: "block_new_calls", unlimitedVoiceMinutes: true, voiceCallCountLimit: 1, updatedByUserId: operatorId });
+        await admin.insert(calls).values({ businessId, providerCallId: randomUUID(), transport: "telephone", status: "completed", startedAt: new Date(), endedAt: new Date() });
+      }
+      await requestVoiceLimitIncrease(context, { businessId: id });
+      await requestVoiceLimitIncrease(context, { businessId: id });
+      const requests = await admin.select().from(operationalIncidents).where(eq(operationalIncidents.businessId, id));
+      expect(requests).toMatchObject([{ category: "call_limit_increase_requested", occurrenceCount: 2, status: "open" }]);
+      expect(await hasOpenVoiceLimitRequest(context, { businessId: other })).toBe(false);
+
+      await scan();
+      expect(await hasOpenVoiceLimitRequest(context, { businessId: id })).toBe(true);
+      await admin.update(tenantOperationalLimits).set({ voiceCallCountLimit: 100 }).where(eq(tenantOperationalLimits.businessId, id));
+      await scan();
+      expect(await hasOpenVoiceLimitRequest(context, { businessId: id })).toBe(false);
+    } finally {
+      for (const businessId of [id, other]) {
+        await admin.delete(operationalIncidents).where(eq(operationalIncidents.businessId, businessId));
+        await admin.delete(businesses).where(eq(businesses.id, businessId));
+      }
+      await admin.delete(users).where(eq(users.id, operatorId));
+      await Promise.all([worker.pool.end(), dispatcher.pool.end()]);
     }
   });
 

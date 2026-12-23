@@ -66,6 +66,7 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/appointments/[appointmentId]", match: /^\/api\/appointments\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, methods: ["PATCH", "OPTIONS"] },
   { pattern: "/api/lmc/voice/number", match: /^\/api\/lmc\/voice\/number$/, methods: apiRead },
   { pattern: "/api/rules", match: /^\/api\/rules$/, methods: [...apiRead, "POST", "PATCH", "DELETE"] },
+  { pattern: "/api/calls/limit-request", match: /^\/api\/calls\/limit-request$/, methods: post },
   { pattern: "/api/calls", match: /^\/api\/calls$/, methods: apiRead },
   { pattern: "/api/calls/active", match: /^\/api\/calls\/active$/, methods: apiRead },
   { pattern: "/api/calls/[callId]", match: /^\/api\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, methods: [...apiRead, "PATCH"] },

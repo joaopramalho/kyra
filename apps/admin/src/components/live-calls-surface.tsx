@@ -72,11 +72,11 @@ export function LiveCallsSurface() {
       <PageHeader actions={<LiveCount businessId={businessId} />} description={t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <SearchField label={t("filters.searchPlaceholder")} onChange={(value) => { setTerm(value); setLimit(PAGE); }} value={term} />
-        <div aria-label={t("filters.result")} className="-mx-4 flex gap-1 overflow-x-auto px-4 py-0.5 [scrollbar-width:none] md:mx-0 md:px-0" role="group">
+        <div aria-label={t("filters.result")} className="flex flex-wrap gap-1 max-md:rounded-2xl max-md:bg-muted max-md:p-1" role="group">
           {filters.map(({ key }) => (
             <button
               aria-pressed={filter === key}
-              className="h-9 shrink-0 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
+              className="h-9 rounded-full px-3.5 text-sm max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px] font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
               key={key} onClick={() => setFilter(key)} type="button"
             >{t(`filters.${key}`)}</button>
           ))}

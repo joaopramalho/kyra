@@ -131,7 +131,7 @@ function HomeView({ pilotMode }: { pilotMode: boolean }) {
       {showVoice && data.phone
         ? <StatusPanel
             {...(canTestCall ? { actions: <Button className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => startTestCall()} variant="outline"><PhoneCall />{t("home.live.test")}</Button> } : {})}
-            booked={voice.booked} calls={voice.calls} days={HOME_DAYS} failed={voice.failed}
+            businessId={data.businessId} booked={voice.booked} calls={voice.calls} days={HOME_DAYS} failed={voice.failed}
             lastCallAt={data.recentCalls[0]?.startedAt ?? null} liveCalls={data.liveCalls ?? 0} phone={data.phone}
           />
         : <PageHeader description={showVoice ? undefined : t("home.visitsLast30", { count: data.kpis.appointments.total })} title={t("home.title")} />}

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
-import { appointments, businesses, calls, contacts, inboxItems, services, staff } from "@lobbystack/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { appointments, businesses, calls, contacts, inboxItems, operationalIncidents, services, staff, tenantOperationalLimits } from "@lobbystack/db";
 import { renewVoicePresenceGateway } from "@lobbystack/jobs";
 import { PILOT_ADMIN_ROUTES } from "@lobbystack/shared";
 import type { HttpAuditContext } from "./isolation-http";
@@ -109,6 +109,26 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
   probed.push("GET /api/calls/active");
   await head(activePath);
   await options(activePath);
+
+  // Asking for a higher limit changes nothing but the operator's list, and only for the caller's own business.
+  const limitPath = "/api/calls/limit-request";
+  const limitRequests = async (businessId: string) => (await db.admin.db.select({ id: operationalIncidents.id }).from(operationalIncidents)
+    .where(and(eq(operationalIncidents.businessId, businessId), eq(operationalIncidents.category, "call_limit_increase_requested")))).length;
+  const early = await request(limitPath, cookieA, a.tenantId, "POST");
+  check(early.status === 409 && await limitRequests(a.tenantId) === 0, `PILOT_VOICE_LIMIT_REQUEST_EARLY:${early.status}`);
+  await early.arrayBuffer();
+  const limits = { limitBehavior: "block_new_calls", unlimitedVoiceMinutes: true, voiceCallCountLimit: 1, updatedByUserId: a.ownerId };
+  await db.admin.db.insert(tenantOperationalLimits).values([{ businessId: a.tenantId, ...limits }, { businessId: b.tenantId, ...limits }]);
+  const asked = await request(limitPath, cookieA, a.tenantId, "POST");
+  check(asked.status === 200 && await limitRequests(a.tenantId) === 1, `PILOT_VOICE_LIMIT_REQUEST:${asked.status}`);
+  await asked.arrayBuffer();
+  const crossAsked = await request(limitPath, cookieA, b.tenantId, "POST");
+  check(crossAsked.status >= 400 && crossAsked.status < 500 && await limitRequests(b.tenantId) === 0, `PILOT_VOICE_LIMIT_REQUEST_CROSS_TENANT:${crossAsked.status}`);
+  await crossAsked.arrayBuffer();
+  await db.admin.db.delete(operationalIncidents).where(eq(operationalIncidents.businessId, a.tenantId));
+  await db.admin.db.delete(tenantOperationalLimits).where(inArray(tenantOperationalLimits.businessId, [a.tenantId, b.tenantId]));
+  probed.push(`POST ${limitPath}`);
+  await options(limitPath);
 
   const detailPattern = "/api/calls/[callId]";
   const detailPath = `${callsPath}/${callAId}`;

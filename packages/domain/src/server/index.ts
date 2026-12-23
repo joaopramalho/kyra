@@ -42,6 +42,7 @@ export * from "./lmc/pilot-page-access";
 export * from "./voice";
 export * from "./voiceRecovery";
 export * from "./usage";
+export * from "./voiceLimit";
 export * from "./unitEconomics";
 export { recordCallSchedulingProgress, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 

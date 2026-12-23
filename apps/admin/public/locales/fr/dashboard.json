@@ -217,7 +217,11 @@
       },
       "limit_reached": {
         "title": "Les appels sont refusés",
-        "help": "Vous avez utilisé vos minutes du mois, les nouveaux appels ne sont plus pris. Contactez Lead My Company pour augmenter votre limite."
+        "help": "Vous avez atteint la limite d'appels de ce mois. Les nouveaux appels ne reçoivent pas de réponse.",
+        "ask": "Demander une limite plus élevée",
+        "asking": "Envoi de la demande",
+        "asked": "Demande envoyée. Lead My Company vous contactera pour augmenter votre limite.",
+        "askFailed": "Votre demande n'a pas été envoyée. Réessayez."
       },
       "live_one": "{{count}} appelant en ligne",
       "live_other": "{{count}} appelants en ligne",
@@ -322,6 +326,10 @@
     "description": "Ce que votre réceptionniste a traité et rapporté.",
     "chartDaily": "{{metric}}, par jour",
     "chartWeekly": "{{metric}}, par semaine",
-    "day": "Date"
+    "day": "Date",
+    "headline_one": "{{booked}} appel sur {{count}} a donné un rendez-vous",
+    "headline_other": "{{booked}} appels sur {{count}} ont donné un rendez-vous",
+    "none": "Aucun appel au cours des {{days}} derniers jours",
+    "mirror": "Au-dessus de la ligne, cette période. En dessous, la période précédente."
   }
 }
