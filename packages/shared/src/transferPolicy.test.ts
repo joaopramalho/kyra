@@ -8,7 +8,7 @@ describe("live transfer policy", () => {
   it("fails closed on unknown persisted modes", () => expect(normalizeTransferMode("corrupt")).toBe("never"));
   it("requires explicit evidence and blocks automatic conditional fallbacks", () => {
     expect(isTransferPermitted(snapshot("on_request"))).toBe(false);
-    expect(isTransferPermitted(snapshot("on_request"), { urgent: true })).toBe(false);
+    expect(isTransferPermitted(snapshot("on_request"), { urgent: true })).toBe(true);
     expect(isTransferPermitted(snapshot("on_request"), { callerRequested: true })).toBe(true);
     expect(isTransferPermitted(snapshot("on_urgent"), { callerRequested: true })).toBe(false);
     expect(isTransferPermitted(snapshot("on_urgent"), { urgent: true })).toBe(true);

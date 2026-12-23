@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
-import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, withDispatcherTransaction } from "@lobbystack/db";
+import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, scrubPublishedOutboxContent, withDispatcherTransaction } from "@lobbystack/db";
 import { createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
-import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, listStalledTelephoneCalls, loadCallRouting, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
@@ -19,7 +19,7 @@ import { Worker } from "bullmq";
 import { handleJob, type WorkerDependencies } from "./handlers";
 import { createAssistantResponder, createOpenAiSipCallbackDialer, createTwilioMediaClient } from "./assistantAdapters";
 import { startHealthServer } from "./health";
-import { createLiveCallHandler } from "./liveCalls";
+import { createLiveCallHandler, liveCallDrainMs } from "./liveCalls";
 import { createVerifiedLiveAttachHandler } from "./verifiedLiveAttach";
 import { OutboxDispatcher } from "./outboxDispatcher";
 import { getWorkerStartupMode } from "./maintenance";
@@ -284,11 +284,12 @@ async function main(): Promise<void> {
       if (!job) return;
       const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
       const finalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
-      void recordOperationalIncident({ db: dispatcherDatabase.db }, {
+      // A job that will retry isn't a problem yet; one email per real failure.
+      if (finalAttempt) void recordOperationalIncident({ db: dispatcherDatabase.db }, {
         ...(job.data.businessId ? { businessId: job.data.businessId } : {}),
         service: `bullmq:${queueName}`, provider: "background_queue",
-        severity: finalAttempt ? "error" : "warning", category: `job_failed:${type}`,
-        description: finalAttempt ? `Background job ${type} failed after its configured attempts.` : `Background job ${type} failed and will retry.`,
+        severity: "error", category: `job_failed:${type}`,
+        description: `Background job ${type} failed after its configured attempts.`,
         ...(job.id ? { correlationId: String(job.id) } : {}),
       }).catch((error) => console.error("could not record background job incident", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
       const provider = type.startsWith("calendar.") ? "google_calendar" : type.startsWith("billing.") ? "polar" : type.startsWith("email.") ? "email" : type === "call.syncPrice" || type.startsWith("sms.") ? "twilio" : type.startsWith("assistant.") ? "openai" : null;
@@ -349,6 +350,7 @@ async function main(): Promise<void> {
   };
   const alertTenantBatchSize = configuredThreshold("OPS_ALERT_SCAN_TENANT_BATCH", 100, 10, 1000);
   let alertTenantOffset = 0;
+  let lastOutboxScrubAt = 0;
   let alertCycleRunning = false;
   const runOperationalAlertCycle = async () => {
     if (alertCycleRunning) return;
@@ -372,6 +374,17 @@ async function main(): Promise<void> {
       ? businessRows
       : Array.from({ length: alertTenantBatchSize }, (_, index) => businessRows[(alertTenantOffset + index) % businessRows.length]!);
     alertTenantOffset = businessRows.length ? (alertTenantOffset + businessesToScan.length) % businessRows.length : 0;
+    for (const business of businessesToScan) {
+      const closed = await closeAbandonedLiveCalls({ db: database.db }, { businessId: business.id }).catch((error) => {
+        console.error("abandoned call cleanup failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)));
+        return [];
+      });
+      for (const callId of closed) console.warn(JSON.stringify({ event: "live.call.abandoned_closed", businessId: business.id, callId }));
+    }
+    if (Date.now() - lastOutboxScrubAt >= 60 * 60_000) {
+      lastOutboxScrubAt = Date.now();
+      await scrubPublishedOutboxContent(dispatcherDatabase.db).catch((error) => console.error("outbox content cleanup failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+    }
     let reconciledCallCount = 0;
     if (twilio?.getCallState) for (const business of businessesToScan) {
       if (reconciledCallCount >= 5) break;
@@ -429,7 +442,7 @@ async function main(): Promise<void> {
     dispatcher.stop();
     // Stop accepting work immediately. Keep provider and database connections
     // available while already claimed jobs and calls finish.
-    const draining = Promise.allSettled([dispatchLoop, emailLoop, liveCalls.closeAll(), ...workers.map((worker) => worker.close()),
+    const draining = Promise.allSettled([dispatchLoop, emailLoop, liveCalls.closeAll(liveCallDrainMs()), ...workers.map((worker) => worker.close()),
       new Promise<void>((resolve) => health.close(() => resolve()))]);
     await heartbeatInFlight;
     await stopWorkerHeartbeat({ db: dispatcherDatabase.db }, workerInstanceId).catch((error) => console.error("worker shutdown heartbeat failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));

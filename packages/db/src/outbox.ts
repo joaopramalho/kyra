@@ -133,3 +133,22 @@ export async function markOutboxFailed(
     return deadLettered;
   });
 }
+
+const MESSAGE_CONTENT_TOPICS = ["email.send", "sms.send", "appointment.sendChangeOtp"];
+const SCRUBBED_PAYLOAD = { scrubbed: true };
+
+/**
+ * Sent emails and texts can hold sign-in codes, reset links and customer
+ * details. The row stays, because its key prevents duplicates.
+ */
+export async function scrubPublishedOutboxContent(db: Database, options: { olderThanMs?: number; limit?: number } = {}): Promise<number> {
+  const cutoff = new Date(Date.now() - (options.olderThanMs ?? 24 * 60 * 60_000));
+  return await withDispatcherTransaction(db, async (tx) => {
+    const due = await tx.select({ id: outboxMessages.id }).from(outboxMessages)
+      .where(and(inArray(outboxMessages.topic, MESSAGE_CONTENT_TOPICS), lte(outboxMessages.publishedAt, cutoff), sql`${outboxMessages.payload} <> ${JSON.stringify(SCRUBBED_PAYLOAD)}::jsonb`))
+      .limit(options.limit ?? 1_000).for("update", { skipLocked: true });
+    if (!due.length) return 0;
+    await tx.update(outboxMessages).set({ payload: SCRUBBED_PAYLOAD }).where(inArray(outboxMessages.id, due.map((row) => row.id)));
+    return due.length;
+  });
+}

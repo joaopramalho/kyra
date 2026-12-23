@@ -49,11 +49,11 @@ it("allows concrete pilot actions while refusing other methods on allowed routes
 
 it("allows the voice surfaces and only the reviewed call API methods in the pilot", () => {
   const tenant = "11111111-1111-4111-8111-111111111111";
-  for (const [path, method] of [["/agent", "GET"], ["/agent/basic-settings", "GET"], ["/agent/rules", "GET"], ["/api/lmc/voice/number", "GET"], ["/calls", "GET"], [`/calls/${tenant}`, "GET"], ["/api/agent", "PATCH"], ["/api/rules", "GET"], ["/api/rules", "POST"], ["/api/rules", "PATCH"], ["/api/rules", "DELETE"], ["/api/calls", "GET"], ["/api/calls/active", "GET"], [`/api/calls/${tenant}`, "GET"], [`/api/calls/${tenant}/recording`, "GET"], ["/api/webhooks/openai/live", "POST"], [`/api/internal/superadmin/clients/${tenant}/voice`, "PATCH"]] as const) {
+  for (const [path, method] of [["/agent", "GET"], ["/agent/basic-settings", "GET"], ["/agent/rules", "GET"], ["/api/lmc/voice/number", "GET"], ["/calls", "GET"], [`/calls/${tenant}`, "GET"], ["/api/agent", "PATCH"], ["/api/rules", "GET"], ["/api/rules", "POST"], ["/api/rules", "PATCH"], ["/api/rules", "DELETE"], ["/api/calls", "GET"], ["/api/calls/active", "GET"], [`/api/calls/${tenant}`, "GET"], [`/api/calls/${tenant}`, "PATCH"], [`/api/calls/${tenant}/recording`, "GET"], ["/api/webhooks/openai/live", "POST"], [`/api/internal/superadmin/clients/${tenant}/voice`, "PATCH"]] as const) {
     expect(proxy(request(path, method)).status, `${method} ${path}`).toBe(200);
   }
   expect(proxy(request("/api/calls", "POST")).status).toBe(405);
-  expect(proxy(request(`/api/calls/${tenant}`, "PATCH")).status).toBe(405);
+  expect(proxy(request(`/api/calls/${tenant}`, "DELETE")).status).toBe(405);
   expect(proxy(request("/api/billing", "GET")).status).toBe(404);
   expect(proxy(request("/integrations/webhooks", "GET")).status).toBe(404);
 });

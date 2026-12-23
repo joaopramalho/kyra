@@ -21,12 +21,10 @@ export default async function InternalLayout({ children }: { children: React.Rea
     if (error instanceof SuperAdminAccessError && error.status === 401) {
       redirect(`/en/login?returnTo=${encodeURIComponent(pathname)}`);
     }
-    try {
-      await requireSuperAdminEnrollmentSession(new Headers(requestHeaders));
-      redirect("/internal/mfa/setup");
-    } catch {
-      notFound();
-    }
+    // redirect() works by throwing, so it has to run outside the catch.
+    const canEnroll = await requireSuperAdminEnrollmentSession(new Headers(requestHeaders)).then(() => true, () => false);
+    if (canEnroll) redirect("/internal/mfa/setup");
+    notFound();
   }
 
   const { locale } = localeFromRequestHeaders(requestHeaders);

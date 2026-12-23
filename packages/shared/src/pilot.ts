@@ -68,7 +68,7 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/rules", match: /^\/api\/rules$/, methods: [...apiRead, "POST", "PATCH", "DELETE"] },
   { pattern: "/api/calls", match: /^\/api\/calls$/, methods: apiRead },
   { pattern: "/api/calls/active", match: /^\/api\/calls\/active$/, methods: apiRead },
-  { pattern: "/api/calls/[callId]", match: /^\/api\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, methods: apiRead },
+  { pattern: "/api/calls/[callId]", match: /^\/api\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, methods: [...apiRead, "PATCH"] },
   { pattern: "/api/calls/[callId]/recording", match: /^\/api\/calls\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/recording$/i, methods: apiRead },
   { pattern: "/api/webhooks/openai/live", match: /^\/api\/webhooks\/openai\/live$/, methods: post },
   { pattern: "/api/lmc/settings/capture-token", match: /^\/api\/lmc\/settings\/capture-token$/, methods: post },

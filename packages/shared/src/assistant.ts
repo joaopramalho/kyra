@@ -50,8 +50,57 @@ export const EMERGENCY_REPLY: Record<AssistantLanguage, string> = {
 
 export type EmergencyKind = "gas" | "fire" | "electrical" | "sewage" | "carbon_monoxide";
 
+// Spoken on calls. Unlike the text version it makes no promise about a
+// technician, because nobody has answered yet when it plays.
+const VOICE_SAFETY_NOTICE: Record<Exclude<EmergencyKind, "sewage">, Record<AssistantLanguage, string>> = {
+  gas: {
+    en: "For your safety: if you smell gas, leave the building now, don't touch any switches, and call 911 and your gas company from outside.",
+    es: "Por su seguridad: si huele a gas, salga del edificio ahora, no toque ningún interruptor, y llame al 911 y a su compañía de gas desde afuera.",
+  },
+  carbon_monoxide: {
+    en: "For your safety: if a carbon monoxide alarm is going off or anyone feels sick, get everyone outside now and call 911.",
+    es: "Por su seguridad: si suena una alarma de monóxido de carbono o alguien se siente mal, salgan todos ahora y llamen al 911.",
+  },
+  fire: {
+    en: "For your safety: if there's smoke or fire, get everyone outside now and call 911.",
+    es: "Por su seguridad: si hay humo o fuego, salgan todos ahora y llamen al 911.",
+  },
+  electrical: {
+    en: "For your safety: stay away from the sparks or wet wiring, and don't touch it. If you see smoke or fire, or someone is hurt, get outside and call 911.",
+    es: "Por su seguridad: aléjese de las chispas o los cables mojados y no los toque. Si ve humo o fuego, o alguien está herido, salga y llame al 911.",
+  },
+};
+
+/** Fixed wording to speak first when a caller describes a danger. Sewage is urgent but not a 911 matter. */
+export function voiceSafetyNotice(kind: EmergencyKind, language: AssistantLanguage): string | undefined {
+  return kind === "sewage" ? undefined : VOICE_SAFETY_NOTICE[kind][language];
+}
+
+const CALL_NOTICE: Record<AssistantLanguage | "pt", string> = {
+  en: "I'm an AI assistant, and this call is recorded.",
+  es: "Soy una asistente de inteligencia artificial y esta llamada se graba.",
+  pt: "Sou uma assistente de inteligência artificial e esta ligação é gravada.",
+};
+
+/**
+ * Every call is recorded and answered by AI, so the platform adds the notice to
+ * the greeting itself. A business can't remove it by editing its greeting.
+ */
+export function withCallNotice(greeting: string): string {
+  const text = greeting.trim();
+  if (!text) return text;
+  const folded = foldText(text);
+  const language = /\b(olá|obrigad[oa]|ligar|ligação|bem-vind[oa])(?![\p{L}])/u.test(folded) ? "pt" : guessLanguage(text);
+  const notice = CALL_NOTICE[language];
+  if (text.includes(notice)) return text;
+  // Keep a closing question last, so the caller knows it's their turn.
+  const sentences = text.split(/(?<=[.!?])\s+/);
+  const question = sentences.at(-1)!.endsWith("?") ? sentences.pop()! : undefined;
+  return [...sentences, notice, question].filter(Boolean).join(" ");
+}
+
 const EMERGENCY_PATTERNS: Array<{ kind: EmergencyKind; pattern: RegExp }> = [
-  { kind: "gas", pattern: /\b(smell(s|ing)? (of |like )?gas|gas (leak|smell)|leaking gas|olor a gas|huele a gas|fuga de gas)\b/ },
+  { kind: "gas", pattern: /\b(smell(s|ing)? (of |like |some |the |a )?(strong )?(natural )?gas|gas (leak|smell)|leaking gas|olor a gas|huele a gas|fuga de gas)\b/ },
   { kind: "carbon_monoxide", pattern: /\b(carbon monoxide|co (alarm|detector)|mon[oó]xido)\b/ },
   { kind: "fire", pattern: /\b(fire|smoke|smoking outlet|burning smell|humo|fuego|incendio|olor a quemado)\b/ },
   { kind: "electrical", pattern: /\b(sparks?|sparking|arcing|chispas?|water (near|in|on|by) (the )?(outlet|panel|breaker|electrical|wires?)|agua (en|cerca de) (el |la )?(enchufe|panel|cables?))\b/ },

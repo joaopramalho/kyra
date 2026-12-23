@@ -37,6 +37,8 @@ function createController(options: {
   toolNames?: string[];
   channel?: "voice" | "web_voice";
   onHumanTransfer?: () => Promise<"submitted" | "unavailable">;
+  onAgentUnavailable?: () => Promise<boolean>;
+  onEmergency?: (event: { kind: string; callerText: string }) => void;
   generateResult?: {
     text: string;
     steps: Array<{ toolCalls: Array<{ toolName: string }>; toolResults?: Array<{ toolName: string; output: unknown }> }>;
@@ -504,18 +506,6 @@ describe("LiveCallController startup and media", () => {
     log.mockRestore();
   });
 
-  it("hangs up with an error reason when the delegated receptionist fails", async () => {
-    const state = createController({ onGenerate: () => { throw Object.assign(new Error("private provider detail"), { code: "agent_unavailable" }); } });
-    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
-    await state.start;
-    state.socket.emit("session.input_transcript.delta", { delta: "Can you check my appointment?", start_ms: 800, end_ms: 1_200 });
-    state.socket.emit("session.delegation.created", { delegation: { id: "failed_request" }, offset_ms: 1_300 });
-    await vi.waitFor(() => expect(state.onHangup).toHaveBeenCalledWith("connection_lost"));
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('"event":"live.call.error_termination"'));
-    expect(log).toHaveBeenCalledWith(expect.stringContaining('"source":"error"'));
-    log.mockRestore();
-  });
-
   it("uses session.close only as explicit recovery when the SIP hangup endpoint fails", async () => {
     const state = await setup({ channel: "voice", onHangup: async () => { throw Object.assign(new Error("provider failed"), { code: "hangup_rejected" }); } });
     vi.useFakeTimers();
@@ -591,6 +581,16 @@ describe("caller-authorized transfer on independent Live sidebands", () => {
     "Poderia me transferir para uma recepcionista?",
     "Quero conversar com alguém da equipe.",
     "Por favor, me passa pra um atendente.",
+    "I need to talk to a technician.",
+    "Can I talk to Mike?",
+    "Get me the owner.",
+    "Let me speak to the owner.",
+    "Representative!",
+    "Operator",
+    "Quiero hablar con una persona.",
+    "This is an emergency, I need someone now.",
+    "I want to talk to somebody.",
+    "Can you put me through to dispatch?",
     "Oi, você pode transferir a chamada para um funcionário?",
   ])("routes %s to the backend without model delegation", async (delta) => {
     const onHumanTransfer = vi.fn(async () => "submitted" as const);
@@ -608,6 +608,8 @@ describe("caller-authorized transfer on independent Live sidebands", () => {
     "I don't need to speak to a human.",
     "Can you tell me your human resources policy?",
     "Do you offer airport transfers?",
+    "Can I talk to you about my furnace?",
+    "I need a technician to look at my AC.",
     'She told me "Can I talk to a human?"',
     "'Can I talk to a human?'",
     "Caller: Can I talk to a human?",
@@ -750,6 +752,188 @@ describe("bounded silence and output monitoring", () => {
     resume(result);
     await vi.advanceTimersByTimeAsync(110);
     expect(state.socket.sent).toHaveLength(1);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+});
+
+describe("keeping real callers on the line", () => {
+  const sent = (state: Awaited<ReturnType<typeof setup>>, prefix: string) => state.socket.sent.filter((event) => (event as { event_id?: string }).event_id?.startsWith(prefix)) as Array<{ content: string }>;
+  const say = (state: Awaited<ReturnType<typeof setup>>, id: string, delta: string, startMs: number, endMs = startMs + 900) => {
+    state.socket.emit("session.input_transcript.delta", { delta, start_ms: startMs, end_ms: endMs });
+    state.socket.emit("session.delegation.created", { delegation: { id }, offset_ms: endMs + 100 });
+  };
+
+  it.each([
+    ["Is this for heating or air conditioning?", "Air conditioning."],
+    ["I have Tuesday at 2 PM or Wednesday at 10 AM. Which works better?", "Tuesday at 2 PM."],
+    ["Is that a garage door repair or a new installation?", "Garage door repair."],
+    ["Are you the homeowner or a tenant?", "The homeowner."],
+    ["So that's Tuesday at 2 PM?", "Tuesday at 2 PM."],
+  ])("hears the answer to %s", async (question, answer) => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.socket.emit("session.output_audio.delta", { start_ms: 5_000, end_ms: 8_000 });
+    state.socket.emit("session.output_transcript.delta", { delta: question, start_ms: 5_000, end_ms: 8_000 });
+    say(state, "answer", answer, 8_700);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state.generate).toHaveBeenCalledOnce();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    expect(state.turns).toContainEqual(expect.objectContaining({ speaker: "caller", text: answer }));
+  });
+
+  it("keeps an answer that starts while the question is still playing", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.socket.emit("session.output_transcript.delta", { delta: "Is this for heating or air conditioning?", start_ms: 5_000, end_ms: 8_000 });
+    say(state, "barge", "Air conditioning.", 7_600);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state.generate).toHaveBeenCalledOnce();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it.each(["Hello?", "Okay.", "Are you still there?"])("finishes the lookup when the caller says %s", async (filler) => {
+    const state = await setup();
+    vi.useFakeTimers();
+    let resume!: (value: { text: string; steps: [] }) => void;
+    state.generate.mockReturnValueOnce(new Promise((resolve) => { resume = resolve; }));
+    say(state, "lookup", "Do you have anything Tuesday morning?", 9_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    say(state, "filler", filler, 13_000, 13_300);
+    await vi.advanceTimersByTimeAsync(1_000);
+    resume({ text: "Tuesday at 9 is open.", steps: [] });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(state.generate).toHaveBeenCalledOnce();
+    expect(sent(state, "answer_")).toEqual([expect.objectContaining({ content: "Tuesday at 9 is open." })]);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("drops the old lookup when filler turns into a new request", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.generate.mockReturnValueOnce(new Promise(() => undefined));
+    say(state, "lookup", "Do you have anything Tuesday?", 9_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    state.socket.emit("session.input_transcript.delta", { delta: "Okay", start_ms: 13_000, end_ms: 13_200 });
+    say(state, "changed", " make it Friday instead.", 13_300);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state.generate).toHaveBeenCalledTimes(2);
+    expect(sent(state, "answer_")).toEqual([expect.objectContaining({ delegation_id: "changed" })]);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("retries one failed AI request without the caller noticing", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.generate.mockRejectedValueOnce(Object.assign(new Error("private provider detail"), { code: "rate_limit_exceeded" }));
+    say(state, "retry", "Can someone come today?", 9_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sent(state, "answer_")).toEqual([expect.objectContaining({ content: "We're open until 5." })]);
+    expect(state.onHangup).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("stays on the line and saves a callback once when the AI keeps failing", async () => {
+    const onAgentUnavailable = vi.fn(async () => true);
+    const state = await setup({ onAgentUnavailable });
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.generate.mockRejectedValue(new Error("down"));
+    for (const index of [1, 2, 3]) {
+      say(state, `failed_${index}`, `Request number ${index} please`, index * 10_000);
+      await vi.advanceTimersByTimeAsync(3_000);
+    }
+    const answers = sent(state, "answer_").map((event) => event.content);
+    expect(answers[0]).toContain("Offer to take a message");
+    expect(answers[1]).toContain("asked the team to call them back");
+    expect(answers[2]).toContain("asked the team to call them back");
+    expect(onAgentUnavailable).toHaveBeenCalledOnce();
+    expect(state.onHangup).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("promises no callback when one couldn't be saved", async () => {
+    const state = await setup({ onAgentUnavailable: async () => false });
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.generate.mockRejectedValue(new Error("down"));
+    say(state, "one", "Can you help me?", 10_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    say(state, "two", "Can you try again?", 20_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(sent(state, "answer_two")[0]!.content).toContain("Don't promise a callback");
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("speaks while a slow lookup runs and gives up on one that hangs", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const timeout = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new Error("timeout")), ms);
+      return controller.signal;
+    });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const state = createController();
+    await state.start;
+    state.generate.mockReturnValue(new Promise(() => undefined));
+    say(state, "hung", "Can someone come today?", 9_000);
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(sent(state, "progress_")).toHaveLength(1);
+    expect(sent(state, "answer_")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(sent(state, "answer_")).toHaveLength(1);
+    expect(state.onHangup).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    timeout.mockRestore();
+  });
+
+  it("does not repeat a booking when the AI fails after the tool ran", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.generate.mockImplementation((async (options: { onStepFinish: (step: unknown) => void }) => {
+      options.onStepFinish({ toolCalls: [{ toolName: "bookAppointment" }], toolResults: [] });
+      throw new Error("down");
+    }) as never);
+    say(state, "booking", "Yes, book it.", 9_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(state.generate).toHaveBeenCalledOnce();
+    expect(sent(state, "answer_")[0]!.content).toContain("isn't certain it went through");
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it.each([
+    ["Is it just the upstairs unit, or anything else?", false],
+    ["Do you need just the repair?", false],
+    ["Is there anything else I can help you with?", true],
+    ["Anything else?", true],
+    ["Your visit is booked for Tuesday.", true],
+  ])("after %s, \"That's it\" ends the call: %s", async (question, ends) => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.socket.emit("session.output_transcript.delta", { delta: question, start_ms: 5_000, end_ms: 8_000 });
+    state.socket.emit("session.input_transcript.delta", { delta: "That's it.", start_ms: 8_700, end_ms: 9_300 });
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(state.onHangup).toHaveBeenCalledTimes(ends ? 1 : 0);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+});
+
+describe("emergencies", () => {
+  it("speaks the fixed safety wording once, before the AI answers", async () => {
+    const onEmergency = vi.fn();
+    const state = await setup({ onEmergency });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "I smell gas in my kitchen.", start_ms: 900, end_ms: 1_800 });
+    expect(state.socket.sent.at(-1)).toMatchObject({ type: "session.commentary.append", content: expect.stringContaining("call 911") });
+    expect(onEmergency).toHaveBeenCalledExactlyOnceWith({ kind: "gas", callerText: "I smell gas in my kitchen." });
+    let waited = false;
+    void state.controller.waitForSafetyNotice().then(() => { waited = true; });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(waited).toBe(false);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(waited).toBe(true);
+    state.socket.emit("session.input_transcript.delta", { delta: "The gas smell is strong.", start_ms: 12_000, end_ms: 13_000 });
+    expect(onEmergency).toHaveBeenCalledOnce();
     state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });

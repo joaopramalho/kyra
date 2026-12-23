@@ -196,7 +196,8 @@ export async function markCalendarConnectionSync(
       ...(!input.error ? { lastSyncedAt: new Date() } : {}),
       updatedAt: new Date(),
     }).where(and(eq(calendarConnections.id, input.connectionId), eq(calendarConnections.businessId, input.businessId), ne(calendarConnections.status, "disconnected"))).returning({ id: calendarConnections.id });
-    if (connection.length && input.error) await queueOperatorAlertInTransaction(tx, { businessId: input.businessId, eventKind: "calendarSync", eventKey: `calendarSync:connection:${input.connectionId}`, subject: "Calendar connection needs attention", body: "Lead My Company could not sync the connected calendar. Open integrations to reconnect it." });
+    // Remind the owner once a day while it stays broken, not once ever.
+    if (connection.length && input.error) await queueOperatorAlertInTransaction(tx, { businessId: input.businessId, eventKind: "calendarSync", eventKey: `calendarSync:connection:${input.connectionId}:${new Date().toISOString().slice(0, 10)}`, subject: "Calendar connection needs attention", body: "Lead My Company could not sync the connected calendar. Open integrations to reconnect it." });
   });
 }
 

@@ -12,6 +12,7 @@ import type { DomainContext } from "./context";
 import { appendMessage, getOrCreateConversation } from "./conversations";
 import { queueOperatorAlert } from "./notifications";
 import { recordProductEvent } from "./productEvents";
+import { staffMessageAlert } from "./staffAlerts";
 import { createVoiceFollowUpTask } from "./voice";
 import type { ServiceIntake } from "./service-intake";
 import { findAppointmentChangeMatches } from "./appointmentChangeLookup";
@@ -213,7 +214,8 @@ export async function takeMessageForStaff(
   context: DomainContext,
   input: { businessId: string; message: string; channel: ReceptionistChannel; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; requestKind?: "appointment_request"; callId?: string; conversationId?: string },
 ) {
-  const alert = { eventKind: "voiceMessage" as const, subject: "New voice message", body: "A caller left a voice message. Open the inbox to review it." };
+  // Emergencies use their own alert, which reaches the owner's phone by default.
+  const alert = { eventKind: input.urgency === "urgent" ? "emergency" as const : "voiceMessage" as const, ...staffMessageAlert(input) };
   // A website chat's conversation is the visitor's own thread: a staff note
   // there would show up to them, and to the agent, as if they had written it.
   const inVisitorThread = input.channel === "web_chat" && input.conversationId !== undefined;
@@ -241,4 +243,19 @@ export async function takeMessageForStaff(
   });
   if (inVisitorThread) await queueOperatorAlert(context, { businessId: input.businessId, eventKey: `${alert.eventKind}:${task.inboxItemId}`, ...alert });
   return { ok: true as const, inboxItemId: task.inboxItemId };
+}
+
+const UNANSWERED_REASONS = {
+  usage_limit: "The monthly call limit was reached, so the call wasn't answered.",
+  technical_problem: "A technical problem stopped the call from being answered.",
+} as const;
+
+/** Leaves a record and an alert for a call that LMC turned away or couldn't answer. */
+export async function recordUnansweredCall(context: DomainContext, input: { businessId: string; reason: keyof typeof UNANSWERED_REASONS; from?: string }): Promise<void> {
+  await takeMessageForStaff(context, {
+    businessId: input.businessId,
+    channel: "voice",
+    message: `Missed call. ${UNANSWERED_REASONS[input.reason]} Please call them back.`,
+    ...(input.from ? { callbackPhone: input.from } : {}),
+  });
 }

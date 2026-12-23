@@ -10,11 +10,13 @@ import {
   markLiveCallMediaStarted,
   persistCallRecording,
   saveLiveCallTurn,
+  takeMessageForStaff,
   type BinaryStorageProvider,
   type DomainContext,
   type LiveCallEnd,
 } from "@lobbystack/domain";
 import { renewVoicePresenceGateway, updateVoicePresence } from "@lobbystack/jobs";
+import { withCallNotice } from "@lobbystack/shared";
 import OpenAI from "openai";
 
 import { recordLiveCallLatency, recordLiveDelegation } from "./liveCallTelemetry";
@@ -46,8 +48,8 @@ const SILENCE_TIMEOUT_MS = 75_000;
 const MAX_PHONE_CALL_MS = 30 * 60_000;
 const PRESENCE_INTERVAL_MS = 10_000;
 // OpenAI finalizes the stored recording shortly after the session closes.
-const RECORDING_ATTEMPTS = 12;
-const RECORDING_RETRY_MS = 5_000;
+// Try quickly for a minute, then keep trying for about two hours.
+const RECORDING_RETRY_DELAYS_MS = [...Array.from({ length: 12 }, () => 5_000), 60_000, 300_000, 900_000, 1_800_000, 3_600_000];
 
 // OpenAI bills 15 seconds when it creates a WebRTC session and credits it
 // against talk time once the session runs, so a browser call never costs less.
@@ -84,6 +86,18 @@ export function actualLiveCallEnd(summary: Pick<LiveCallSummary, "closeReason" |
   if (channel === "voice" && !summary.providerCallDisconnected) return "connection_lost";
   if (summary.closeReason === "close_requested" && summary.providerHangupOutcome === "accepted") return requestedEnd ?? "caller_finished";
   return endFromCloseReason(summary.closeReason);
+}
+
+const SHUTDOWN_RESERVE_MS = 15_000;
+
+/**
+ * How long a stopping worker may wait for calls to end. Railway kills the old
+ * container after RAILWAY_DEPLOYMENT_DRAINING_SECONDS, so finish before that,
+ * leaving time to save call records. Unset means Railway gives almost no time.
+ */
+export function liveCallDrainMs(environment: Record<string, string | undefined> = process.env): number {
+  const seconds = Number(environment.RAILWAY_DEPLOYMENT_DRAINING_SECONDS);
+  return Number.isFinite(seconds) ? Math.max(0, Math.min(MAX_PHONE_CALL_MS, seconds * 1_000 - SHUTDOWN_RESERVE_MS)) : 0;
 }
 
 export function isLivePrototypeEnabled(): boolean {
@@ -163,6 +177,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
   // The dashboard's live-call count trusts a call only while its owner renews
   // this id, so a crashed worker's calls stop counting.
   const presenceOwner = `worker:${randomUUID()}`;
+  let draining = false;
   let storage: BinaryStorageProvider | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -186,8 +201,9 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
   // plan's retention like every other call recording.
   async function saveRecording(request: AttachRequest, durationMs: number): Promise<void> {
     if (!client || !storage) return;
-    for (let attempt = 1; attempt <= RECORDING_ATTEMPTS; attempt += 1) {
-      await new Promise((resolve) => setTimeout(resolve, RECORDING_RETRY_MS));
+    let lastError: unknown;
+    for (const delay of RECORDING_RETRY_DELAYS_MS) {
+      await new Promise((resolve) => { setTimeout(resolve, delay).unref(); });
       try {
         const response = await client.live.sessions.downloadRecording(request.sessionId);
         const body = new Uint8Array(await response.arrayBuffer());
@@ -195,14 +211,18 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
         return;
       } catch (error) {
         const status = typeof error === "object" && error !== null && "status" in error ? (error as { status?: number }).status : undefined;
-        // 404/409 mean it isn't ready yet; anything else won't get better.
-        if (status !== 404 && status !== 409) return logError(request.sessionId, "recording unavailable")(error);
+        // 404/409 mean it isn't ready yet. Rate limits, outages and storage
+        // errors pass too; any other refusal from OpenAI won't.
+        if (status !== undefined && status < 500 && ![404, 408, 409, 429].includes(status)) return logError(request.sessionId, "recording unavailable")(error);
+        lastError = error;
       }
     }
+    logError(request.sessionId, "recording unavailable")(lastError);
     console.warn(JSON.stringify({ event: "live.recording.unavailable", sessionId: request.sessionId, reason: "not_ready" }));
   }
 
   async function attach(request: AttachRequest, signal?: AbortSignal): Promise<void> {
+    if (draining) throw new LiveCallStartupError("sideband_connection_failed", "worker_shutting_down");
     if (!client || !model) throw new Error("OPENAI_API_KEY and a text model are required for live calls.");
     if (signal?.aborted) throw new LiveCallStartupError("sideband_connection_failed", "attach_request_cancelled");
     const pending = starting.get(request.sessionId);
@@ -251,7 +271,25 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
         if (reason === "abuse" && phone) await blockLiveCaller(input.domain, call);
         controller?.requestEndCall(reason);
       },
-      ...(transfer ? { transfer: transfer.request } : {}),
+      ...(transfer ? {
+        transfer: async (evidence) => {
+          // A transfer takes the call away, so let the safety wording finish.
+          await controller?.waitForSafetyNotice();
+          return await transfer.request(evidence);
+        },
+      } : {}),
+    };
+
+    // Saved without the AI, for when it can't take the message itself.
+    const saveFollowUp = async (message: string) => {
+      await takeMessageForStaff(input.domain, {
+        ...call,
+        message,
+        channel: request.channel,
+        urgency: "urgent",
+        ...(callerPhone ? { callbackPhone: callerPhone } : {}),
+        ...(request.conversationId ? { conversationId: request.conversationId } : {}),
+      });
     };
 
     const agent = createReceptionistAgent({
@@ -298,7 +336,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
       callId: request.callId,
       channel: request.channel,
       agent,
-      greeting: request.greetingOverride ?? snapshot.greeting,
+      greeting: withCallNotice(request.greetingOverride ?? snapshot.greeting),
       silenceTimeoutMs: SILENCE_TIMEOUT_MS,
       maxDurationMs: phone ? MAX_PHONE_CALL_MS : request.maxDurationMs ?? MAX_PHONE_CALL_MS,
       ...(phone ? { onHumanTransfer: () => transfer?.request({ callerRequested: true }) ?? Promise.resolve("unavailable" as const) } : {}),
@@ -314,6 +352,20 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
         end = reason;
         callLifetime.abort();
         console.info(JSON.stringify({ event: "live.end_intent", businessId: request.businessId, callId: request.callId, sessionId: request.sessionId, reason, source }));
+      },
+      onEmergency: ({ kind, callerText }) => {
+        void saveFollowUp(`Possible emergency (${kind.replace("_", " ")}). The caller said: "${callerText.slice(0, 300)}"`).catch(logError(request.sessionId, "emergency alert failed"));
+      },
+      onAgentUnavailable: async () => {
+        // Without a number nobody could call back, so don't let the AI promise it.
+        if (!callerPhone) return false;
+        try {
+          await saveFollowUp("The AI receptionist had a technical problem and couldn't help this caller. Please call them back.");
+          return true;
+        } catch (error) {
+          logError(request.sessionId, "callback request failed")(error);
+          return false;
+        }
       },
       onHangup: async (reason) => {
         console.info(JSON.stringify({ event: "live.provider_hangup.requested", businessId: request.businessId, callId: request.callId, sessionId: request.sessionId, reason, transport: phone ? "sip" : "session" }));
@@ -409,7 +461,11 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
     handle,
     setStorage: (provider: BinaryStorageProvider) => { storage = provider; },
     activeCalls: () => active.size,
-    closeAll: async () => {
+    /** Lets calls in progress finish for up to `drainMs`, then hangs up the rest. */
+    closeAll: async (drainMs = 0) => {
+      draining = true;
+      const deadline = Date.now() + drainMs;
+      while ((active.size > 0 || starting.size > 0) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, Math.min(1_000, Math.max(1, deadline - Date.now()))));
       if (presenceTimer) clearInterval(presenceTimer);
       // close() finishes synchronously, so every call is in `finishing` afterwards.
       const hangups = [...active.values()].map(({ controller }) => controller.close());

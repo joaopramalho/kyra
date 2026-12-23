@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
-import { appointments, businesses, calls, contacts, services, staff } from "@lobbystack/db";
+import { eq, inArray } from "drizzle-orm";
+import { appointments, businesses, calls, contacts, inboxItems, services, staff } from "@lobbystack/db";
 import { renewVoicePresenceGateway } from "@lobbystack/jobs";
 import { PILOT_ADMIN_ROUTES } from "@lobbystack/shared";
 import type { HttpAuditContext } from "./isolation-http";
@@ -121,6 +121,20 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
   probed.push(`GET ${detailPattern}`);
   await head(detailPattern, detailPath);
   await options(detailPattern, detailPath);
+
+  const [itemA, itemB] = await db.admin.db.insert(inboxItems).values([
+    { businessId: a.tenantId, relatedCallId: callAId, kind: "voice_message", status: "open", title: "Audit A", body: "Audit" },
+    { businessId: b.tenantId, relatedCallId: callBId, kind: "voice_message", status: "open", title: "Audit B", body: "Audit" },
+  ]).returning({ id: inboxItems.id });
+  const itemStatus = async (id: string) => (await db.admin.db.select({ status: inboxItems.status }).from(inboxItems).where(eq(inboxItems.id, id)))[0]?.status;
+  const done = await request(`/api/calls/${callAId}`, cookieA, a.tenantId, "PATCH", {}, { action: "complete_follow_up" });
+  check(done.status === 200 && await itemStatus(itemA!.id) === "done", `PILOT_VOICE_FOLLOW_UP_DONE:${done.status}`);
+  await done.arrayBuffer();
+  const crossDone = await request(`/api/calls/${callBId}`, cookieA, a.tenantId, "PATCH", {}, { action: "complete_follow_up", businessId: b.tenantId });
+  check(await itemStatus(itemB!.id) === "open", `PILOT_VOICE_FOLLOW_UP_CROSS_TENANT:${crossDone.status}`);
+  await crossDone.arrayBuffer();
+  await db.admin.db.delete(inboxItems).where(inArray(inboxItems.id, [itemA!.id, itemB!.id]));
+  probed.push("PATCH /api/calls/[callId]");
 
   const recordingPattern = "/api/calls/[callId]/recording";
   const recordingPath = `${detailPath}/recording`;

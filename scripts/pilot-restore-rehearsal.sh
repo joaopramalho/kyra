@@ -50,9 +50,9 @@ JOURNAL_BEFORE="$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d lobbystac
 [[ "$JOURNAL_BEFORE" =~ ^[1-9][0-9]*$ ]] || { echo "Migration journal is empty." >&2; exit 1; }
 CONFIRM_REPLACEMENT_RESTORE_DRILL=1 bash "$ROOT_DIR/scripts/replacement-restore-drill.sh"
 "${COMPOSE[@]}" run --rm migrator node_modules/.bin/tsx dist/cli.js verify-rls
-EXPECTED_TABLES="$("${COMPOSE[@]}" run --rm --no-deps migrator node --input-type=module -e 'import * as schema from "./dist/schema/index.js"; import {getTableName,is} from "drizzle-orm"; import {PgTable} from "drizzle-orm/pg-core"; const names=[...new Set(Object.values(schema).filter(value=>is(value,PgTable)).map(getTableName))].sort(); if(names.length!==88)throw new Error("EXPECTED_APPLICATION_TABLES_NOT_88"); console.log(names.join(","));')"
+EXPECTED_TABLES="$("${COMPOSE[@]}" run --rm --no-deps migrator node --input-type=module -e 'import * as schema from "./dist/schema/index.js"; import {getTableName,is} from "drizzle-orm"; import {PgTable} from "drizzle-orm/pg-core"; const names=[...new Set(Object.values(schema).filter(value=>is(value,PgTable)).map(getTableName))].sort(); if(names.length===0)throw new Error("EXPECTED_APPLICATION_TABLES_EMPTY"); console.log(names.join(","));')"
 ACTUAL_TABLES="$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d lobbystack -Atc "select c.relname from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relkind in ('r','p') and c.relname not in ('__drizzle_migrations','__lobbystack_migrations')" | LC_ALL=C sort | paste -sd, -)"
-[[ "$ACTUAL_TABLES" == "$EXPECTED_TABLES" ]] || { echo "Restored application table names differ from the canonical 88-table schema." >&2; exit 1; }
+[[ "$ACTUAL_TABLES" == "$EXPECTED_TABLES" ]] || { echo "Restored application table names differ from the canonical schema." >&2; exit 1; }
 JOURNAL_AFTER="$("${COMPOSE[@]}" exec -T postgres psql -U postgres -d lobbystack -Atc 'select count(*) from public.__lobbystack_migrations')"
 [[ "$JOURNAL_AFTER" == "$JOURNAL_BEFORE" ]] || { echo "Migration journal was not preserved." >&2; exit 1; }
 cp -R "$WORK_DIR/drill/backup" "$WORK_DIR/tampered"
@@ -62,5 +62,5 @@ if CONFIRM_REPLACEMENT_RESTORE=1 bash "$ROOT_DIR/scripts/replacement-restore.sh"
 fi
 grep -q '^postgres.dump: FAILED$' "$WORK_DIR/tamper.log"
 "${COMPOSE[@]}" run --rm migrator node_modules/.bin/tsx dist/cli.js verify-rls
-printf '{"restorePostgres":true,"restoreStorage":true,"restoredApplicationTables":88,"canonicalTableNameEquality":true,"migrationJournalPreserved":true,"rlsVerifiedBeforeAndAfter":true,"tamperedBackupRejected":true,"realProviderCalls":false,"applicationConsumersStarted":false,"hostedStaging":false}\n' > "$WORK_DIR/result.json"
+printf '{"restorePostgres":true,"restoreStorage":true,"restoredApplicationTables":%s,"canonicalTableNameEquality":true,"migrationJournalPreserved":true,"rlsVerifiedBeforeAndAfter":true,"tamperedBackupRejected":true,"realProviderCalls":false,"applicationConsumersStarted":false,"hostedStaging":false}\n' "$(tr ',' '\n' <<< "$ACTUAL_TABLES" | wc -l | tr -d ' ')" > "$WORK_DIR/result.json"
 echo "Pilot restore rehearsal passed. Restricted evidence retained at: $WORK_DIR/result.json"

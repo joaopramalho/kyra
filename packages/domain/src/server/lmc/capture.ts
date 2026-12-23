@@ -29,8 +29,9 @@ async function rate(tx: DatabaseTransaction, tenantId: string, scopeKey: string,
 export class LmcLeadCapture {
   constructor(private readonly input: { database: Database; now: () => Date }) {}
 
-  async capture(token: string, body: unknown): Promise<{ id: string }> {
-    return this.captureLead(token,body);
+  /** `clientIp` is a trusted address only; leave it out when it can't be verified. */
+  async capture(token: string, body: unknown, clientIp?: string): Promise<{ id: string }> {
+    return this.captureLead(token,body,undefined,clientIp);
   }
 
   /** Server-only provenance; the public form schema never accepts these fields. */
@@ -38,7 +39,7 @@ export class LmcLeadCapture {
     return this.captureLead(token,body,source);
   }
 
-  private async captureLead(token:string,body:unknown,source?:LmcEmailCaptureSource):Promise<{id:string}> {
+  private async captureLead(token:string,body:unknown,source?:LmcEmailCaptureSource,clientIp?:string):Promise<{id:string}> {
     let serialized: string;
     try { serialized = JSON.stringify(body); } catch { throw new LmcCaptureError(400,"INVALID_CAPTURE"); }
     if (typeof serialized !== "string") throw new LmcCaptureError(400,"INVALID_CAPTURE");
@@ -76,7 +77,10 @@ export class LmcLeadCapture {
         if (!existing?.leadId || existing.metadata.fingerprint !== fingerprint) throw new LmcCaptureError(409,"CAPTURE_IDEMPOTENCY_CONFLICT");
         return { id:existing.leadId };
       }
-      await rate(tx,tenantId,"capture:tenant",now,100);
+      // Email leads have their own budget, so a script on the form can't block them,
+      // and one visitor can't use up the form's.
+      if(clientIp)await rate(tx,tenantId,`capture:ip:${hash(clientIp)}`,now,10);
+      await rate(tx,tenantId,source?"capture:tenant:email":"capture:tenant",now,100);
       await rate(tx,tenantId,`capture:sender:${hash(email)}`,now,5);
       const [suppression] = await tx.select({ reason:lmcSuppressions.reason }).from(lmcSuppressions).where(and(eq(lmcSuppressions.tenantId,tenantId),eq(lmcSuppressions.email,email))).limit(1);
       // Serialize contact creation across separate form request IDs for the same sender.
@@ -106,7 +110,7 @@ function response(status: number, body: Record<string,unknown>, headers: Record<
 }
 
 /** Framework-independent production handler; reads a bounded stream before JSON parsing. */
-export async function handleLmcCapture(request: Request, token: string, capture: LmcLeadCapture): Promise<Response> {
+export async function handleLmcCapture(request: Request, token: string, capture: LmcLeadCapture, clientIp?: string): Promise<Response> {
   if (request.method !== "POST") return response(405,{error:"METHOD_NOT_ALLOWED"},{Allow:"POST"});
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers.get("Content-Type") ?? "")) return response(415,{error:"JSON_REQUIRED"});
   const length = request.headers.get("Content-Length");
@@ -126,7 +130,7 @@ export async function handleLmcCapture(request: Request, token: string, capture:
     let body: unknown;
     try { body=JSON.parse(new TextDecoder("utf-8",{fatal:true}).decode(Buffer.concat(chunks))); }
     catch { return response(400,{error:"INVALID_CAPTURE"}); }
-    return response(202,await capture.capture(token,body));
+    return response(202,await capture.capture(token,body,clientIp));
   } catch (error) {
     if (error instanceof LmcCaptureError) return response(error.status,{error:error.code},error.status===429 ? {"Retry-After":"3600"} : {});
     // Neither SQL errors nor submitted PII are exposed to a public client.

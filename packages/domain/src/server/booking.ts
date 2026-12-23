@@ -12,6 +12,7 @@ import type { DomainContext } from "./context";
 import { recordCallOutcomeInTransaction } from "./callOutcome";
 import { consumeAppointmentChangeVerificationInTransaction } from "./appointmentChanges";
 import { recordProductEvent } from "./productEvents";
+import { queueAppointmentAlertInTransaction } from "./staffAlerts";
 import { rescheduleAppointmentReminderInTransaction } from "./notifications";
 import { emitWebhookEventInTransaction } from "./publicApi/webhooks";
 import { requireTenantCapability } from "./tenant-capabilities";
@@ -322,6 +323,7 @@ export async function bookAppointment(
     if (input.apiAudit) await tx.insert(auditLogs).values({ businessId: input.businessId, actorUserId: input.apiAudit.actorUserId, eventType: "api.appointment.booked", entityType: "appointment", entityId: appointment.id, payload: input.apiAudit.payload });
     if (contactCreated) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
     await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "appointment.booked", resourceId: appointment.id });
+    if (!input.userId && !input.apiAudit) await queueAppointmentAlertInTransaction(tx, { businessId: input.businessId, appointmentId: appointment.id, change: "booked" });
     return { appointmentId: appointment.id, contactId, staffId: selectedStaff.id };
   });
 }
@@ -391,6 +393,7 @@ export async function cancelAppointmentInTransaction(
     payload: { type: "appointment.updated", entityId: appointment.id, revision: appointment.revision },
   });
   await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "appointment.cancelled", resourceId: appointment.id });
+  if (input.change.source === "caller") await queueAppointmentAlertInTransaction(tx, { businessId: input.businessId, appointmentId: appointment.id, change: "canceled" });
   return "cancelled";
 }
 
@@ -441,6 +444,7 @@ export async function rescheduleAppointmentInTransaction(
   await enqueueOutbox(tx, { topic: "calendar.syncAppointment", businessId: input.businessId, aggregateType: "appointment", aggregateId: row.id, dedupeKey: `appointment:${row.id}:calendar:reschedule:${updated.revision}`, payload: { appointmentId: row.id, action: "reschedule" } });
   await enqueueOutbox(tx, { topic: "realtime.publish", businessId: input.businessId, aggregateType: "appointment", aggregateId: row.id, dedupeKey: `appointment:${row.id}:updated:${updated.revision}`, payload: { type: "appointment.updated", entityId: row.id, revision: updated.revision } });
   await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "appointment.rescheduled", resourceId: row.id });
+  if (input.change.source === "caller") await queueAppointmentAlertInTransaction(tx, { businessId: input.businessId, appointmentId: row.id, change: "rescheduled" });
   return { appointmentId: row.id, serviceId: row.serviceId, startsAt, endsAt };
 }
 
@@ -520,6 +524,7 @@ export async function bookEmailAppointmentInTransaction(
   await enqueueOutbox(tx,{topic:"realtime.publish",businessId:input.businessId,aggregateType:"appointment",aggregateId:appointment.id,dedupeKey:`appointment:${appointment.id}:updated:${appointment.revision}`,payload:{type:"appointment.updated",entityId:appointment.id,revision:appointment.revision}});
   await tx.insert(auditLogs).values({businessId:input.businessId,eventType:"email.appointment.booked",entityType:"appointment",entityId:appointment.id,payload:{source:"email",contactId:contact.id},createdAt:input.now});
   await emitWebhookEventInTransaction(tx,{businessId:input.businessId,type:"appointment.booked",resourceId:appointment.id});
+  await queueAppointmentAlertInTransaction(tx,{businessId:input.businessId,appointmentId:appointment.id,change:"booked"});
   return {appointmentId:appointment.id,startsAt:slot.startsAt,endsAt:slot.endsAt};
 }
 
@@ -544,5 +549,6 @@ export async function rescheduleEmailAppointmentInTransaction(
   await enqueueOutbox(tx,{topic:"realtime.publish",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:updated:${updated.revision}`,payload:{type:"appointment.updated",entityId:current.id,revision:updated.revision}});
   await tx.insert(auditLogs).values({businessId:input.businessId,eventType:"email.appointment.rescheduled",entityType:"appointment",entityId:current.id,payload:{source:"email",contactId:contact.id,startsAt:slot.startsAt},createdAt:input.now});
   await emitWebhookEventInTransaction(tx,{businessId:input.businessId,type:"appointment.rescheduled",resourceId:current.id});
+  await queueAppointmentAlertInTransaction(tx,{businessId:input.businessId,appointmentId:current.id,change:"rescheduled"});
   return{startsAt:slot.startsAt,endsAt:slot.endsAt};
 }

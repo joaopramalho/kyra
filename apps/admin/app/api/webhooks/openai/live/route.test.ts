@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ unwrap: vi.fn(), reject: vi.fn(), accept: vi.fn(), hangup: vi.fn(), execute: vi.fn(), snapshot: vi.fn(), startLivePhoneCall: vi.fn(), finishLiveCall: vi.fn(), attach: vi.fn() }));
+const mocks = vi.hoisted(() => ({ unwrap: vi.fn(), reject: vi.fn(), accept: vi.fn(), hangup: vi.fn(), execute: vi.fn(), snapshot: vi.fn(), startLivePhoneCall: vi.fn(), finishLiveCall: vi.fn(), attach: vi.fn(), unanswered: vi.fn(async () => undefined) }));
 
 vi.mock("@lobbystack/agent-core/live/session", () => ({ buildPhoneSessionConfig: vi.fn() }));
-vi.mock("@lobbystack/domain", () => ({ finishLiveCall: mocks.finishLiveCall, getCachedBusinessSnapshot: mocks.snapshot, startLivePhoneCall: mocks.startLivePhoneCall }));
+vi.mock("@lobbystack/domain", () => ({ finishLiveCall: mocks.finishLiveCall, getCachedBusinessSnapshot: mocks.snapshot, recordUnansweredCall: mocks.unanswered, startLivePhoneCall: mocks.startLivePhoneCall }));
 vi.mock("@/lib/api-helpers", () => ({ getAppDatabase: () => ({ db: { execute: mocks.execute } }) }));
 vi.mock("@/lib/domain-context", () => ({ createWorkerDomainContext: () => ({}) }));
 vi.mock("@/lib/live-prototype", () => ({
@@ -46,6 +46,24 @@ describe("POST /api/webhooks/openai/live", () => {
     expect(logged).not.toContain("+15815550100");
     expect(logged).not.toContain("4165550134");
     expect(logged).not.toContain("Sam Lee");
+  });
+
+  it.each([
+    ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "voice_limit_reached" }))],
+    ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "operational_call_limit_reached" }))],
+    ["technical_problem", 503, () => mocks.startLivePhoneCall.mockRejectedValue(new Error("database down"))],
+    ["technical_problem", 503, () => mocks.snapshot.mockResolvedValue(null)],
+  ])("tells the owner about a call it couldn't answer: %s", async (reason, status, arrange) => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    mocks.execute.mockResolvedValue({ rows: [{ business_id: "business_1" }] });
+    mocks.snapshot.mockResolvedValue({ displayName: "Northside" });
+    arrange();
+    mocks.unwrap.mockResolvedValue({ type: "live.transport.incoming", data: { session_id: "live_refused", sip_headers: [{ name: "Diversion", value: "<sip:+15815550100@example.com>" }, { name: "From", value: "<sip:+14165550134@example.com>" }] } });
+    const response = await POST(new Request("https://admin.lobbystack.test/api/webhooks/openai/live", { method: "POST", body: "{}" }));
+    expect(response.status).toBe(200);
+    expect(mocks.reject).toHaveBeenCalledWith("live_refused", { status_code: status });
+    expect(mocks.unanswered).toHaveBeenCalledExactlyOnceWith(expect.anything(), { businessId: "business_1", reason, from: "+14165550134" });
   });
 
   it("uses the tenant voice feature gate in pilot mode and leaves disabled calls untouched", async () => {

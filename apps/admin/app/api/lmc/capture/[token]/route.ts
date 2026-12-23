@@ -1,6 +1,7 @@
 import { handleLmcCapture } from "@lobbystack/domain";
 import { isLmcEmailLeadsEnabled } from "@lobbystack/shared";
 import { getLmcServices } from "@/lib/lmc-runtime";
+import { trustedClientIp } from "@/lib/trusted-client-ip";
 const cors = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
@@ -21,6 +22,7 @@ export async function POST(
     request,
     token,
     getLmcServices().capture,
+    trustedClientIp(request),
   );
   for (const [key, value] of Object.entries(cors))
     response.headers.set(key, value);

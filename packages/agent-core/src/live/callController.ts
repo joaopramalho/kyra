@@ -2,13 +2,16 @@ import type OpenAI from "openai";
 import type { DelegationCreatedEvent } from "openai/resources/live/live";
 import { SidebandWS } from "openai/resources/live/sideband/ws";
 
+import { detectEmergency, guessLanguage, voiceSafetyNotice, type EmergencyKind } from "@lobbystack/shared";
+
 import type { ReceptionistAgent } from "../agent";
 import type { CallTransferOutcome } from "../tools";
+import { isClosingInContext, isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
 import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
 
 type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean };
-type CallerInput = Turn & { consumed: boolean; consumedAtOffsetMs?: number; transferHandled?: boolean; delegationId?: string };
+type CallerInput = Turn & { consumed: boolean; consumedAtOffsetMs?: number; transferHandled?: boolean; delegationId?: string; filler?: boolean };
 type TranscriptWaiter = {
   offsetMs: number;
   delegationId: string;
@@ -76,6 +79,10 @@ export type LiveCallControllerOptions = {
   onDelegation?: (timing: DelegationTiming) => void;
   onHumanTransfer?: () => Promise<CallTransferOutcome>;
   providerMayHaveTransfer?: () => boolean;
+  /** The caller described a danger. The safety wording has already been sent to be spoken. */
+  onEmergency?: (event: { kind: EmergencyKind; callerText: string }) => void;
+  /** The text agent keeps failing. Resolves true once a callback request is saved for the team. */
+  onAgentUnavailable?: () => Promise<boolean>;
   onClose?: (summary: LiveCallSummary) => void;
 };
 
@@ -111,6 +118,18 @@ const NON_SPEECH_TRANSCRIPT = /^\s*(?:\[|\()(?:noise|silence|inaudible|unintelli
 const ENDING_WITH_FAREWELL = new Set<LiveCallEndReason>(["caller_finished", "silence_timeout"]);
 const HANGUP_CONFIRMATION_TIMEOUT_MS = 5_000;
 const HANGUP_RECOVERY_TIMEOUT_MS = 2_000;
+// The text agent may run several tools, so tell the caller we're still working
+// before giving up on it.
+const AGENT_PROGRESS_MS = 8_000;
+const AGENT_TIMEOUT_MS = 25_000;
+const AGENT_RETRY_DELAY_MS = 300;
+const AGENT_FAILURES_BEFORE_CALLBACK = 2;
+// Leaves time to hear the safety wording before a transfer moves the call away.
+const SAFETY_NOTICE_MS = 9_000;
+const PROGRESS_NOTICE = { en: "Still checking that for you, one more moment.", es: "Sigo revisando eso, un momento más por favor." };
+const UNCONFIRMED_ACTION_ANSWER = "Say the system didn't confirm that last step, so it isn't certain it went through. Don't say it succeeded or failed. Offer to have the team call back to confirm it.";
+const CALLBACK_SAVED_ANSWER = "Apologize that you're having technical trouble, and say you've asked the team to call them back.";
+const CALLBACK_UNSAVED_ANSWER = "Apologize that you're having technical trouble and can't complete that right now. Ask them to please call back a little later. Don't promise a callback.";
 const FALLBACK_ANSWER = "Sorry, I couldn't check that just now. Offer to take a message so the team can follow up.";
 
 // A successful tool result is the authority for a committed appointment change,
@@ -130,6 +149,27 @@ function committedAppointmentChange(steps: readonly { toolResults?: readonly { t
     ? { operation: "reschedule_appointment", confirmation: "Your appointment has been successfully rescheduled. Is there anything else I can help you with?" }
     : { operation: "cancel_appointment", confirmation: "Your appointment has been successfully canceled. Is there anything else I can help you with?" };
 }
+type AgentResult = Awaited<ReturnType<ReceptionistAgent["generate"]>>;
+
+/** Tools that change something, so an interrupted run may have taken effect. */
+const ACTION_TOOLS = new Set(["bookAppointment", "requestAppointment", "takeMessage", "rescheduleAppointment", "cancelAppointment", "transferCall"]);
+
+class AgentStoppedAfterTools extends Error {
+  constructor(readonly steps: AgentResult["steps"], cause: unknown) {
+    super("agent_stopped_after_tools", { cause });
+  }
+}
+
+/** The SDK normally honours the signal; this guarantees the wait ends if a provider doesn't. */
+function rejectOnAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) abort();
+    signal.addEventListener("abort", abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
 type SidebandAudioEvents = {
   on(type: string, listener: (event: { start_ms?: number; end_ms?: number }) => void): unknown;
   off(type: string, listener: (event: { start_ms?: number; end_ms?: number }) => void): unknown;
@@ -160,7 +200,7 @@ function safeProviderCode(error: unknown): string | undefined {
 
 const NEGATIVE_HANGUP_INTENT = /\b(?:don t|do not|not ready to|not going to|what happens if|what if|can you hang up on|could you hang up on|would you hang up on|nao (?:quero|vou|preciso) desligar|nao desligue|nao encerre|nao termine|no quiero colgar|no cuelgues)\b/;
 const DIRECT_HANGUP_INTENT = /^(?:(?:okay|ok|yes|sure)[ ,]+)?(?:(?:i called by mistake|this was a mistake)[ ,]+)?(?:(?:can|could|would) you |you can |i want to )?(?:please )?(?:hang up(?: now)?|disconnect(?: now)?|end (?:this |the )?call(?: now)?)[.! ]*$/;
-const FAREWELL_HANGUP_INTENT = /^(?:(?:okay|ok|all right|thanks|thank you|thank you so much|perfect|great)[ ,]+)*(?:goodbye|good bye|bye|that s all(?: i need)?|that s it|i m done|i am done|i m all set|i am all set|we re all set|we are all set|take care|have a (?:good|great|nice) (?:day|night|one)|see you(?: later)?)(?:[ ,]+(?:thanks|thank you|thank you so much))?[.! ]*$/;
+const FAREWELL_HANGUP_INTENT = /^(?:(?:no|nope|nah|okay|ok|all right|thanks|thank you|thank you so much|perfect|great)[ ,]+)*(?:goodbye|good bye|bye|that s all(?: i need)?|that s it|i m done|i am done|i m all set|i am all set|we re all set|we are all set|take care|have a (?:good|great|nice) (?:day|night|one)|see you(?: later)?)(?:[ ,]+(?:thanks|thank you|thank you so much))?[.! ]*$/;
 const DIRECT_HANGUP_INTENT_PT = /^(?:(?:(?:muito )?obrigad[oa]|sim|ok|okay|tudo bem)[ ,]+)?(?:(?:por favor)[ ,]+)?(?:(?:pode|poderia|quero que voce) )?(?:desligar|encerrar|terminar|desconectar)(?: a)?(?: ligacao| chamada)?(?: agora)?[.! ]*$/;
 const FAREWELL_HANGUP_INTENT_PT = /^(?:(?:(?:ta bom|tudo bem|tudo certo|certo|perfeito|valeu|(?:muito )?obrigad[oa])[ ,]+))*(?:tchau|ate logo|ate mais|ate amanha|adeus|era so isso|foi so isso|por hoje e so|nao preciso de mais nada|isso e tudo|e so isso)(?:[ ,]+(?:muito )?obrigad[oa])?[.! ]*$/;
 const FAREWELL_HANGUP_INTENT_ES = /^(?:adios|hasta luego|hasta pronto|eso es todo|no necesito nada mas)[.! ]*$/;
@@ -218,6 +258,11 @@ export class LiveCallController {
   private hangupConfirmationTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private callerGeneration = 0;
+  private latestAuthorizedOffsetMs = -1;
+  private consecutiveAgentFailures = 0;
+  private callbackRequest: Promise<boolean> | undefined;
+  private emergency: EmergencyKind | undefined;
+  private safetyNoticeEndsAt = 0;
   private finalAudioStarted = false;
   private hangupState: LiveCallHangupState = "active";
   private hangupSource: LiveCallEndSource | undefined;
@@ -492,7 +537,8 @@ export class LiveCallController {
     clearTimeout(this.callerIntentTimer);
     this.callerIntentTimer = setTimeout(() => {
       if (this.finished || this.hangupState !== "active" || this.latestCallerInputForIntent !== input || !this.validateCallerInput(input)) return;
-      if (detectsExplicitCallerHangup(input.text)) {
+      const lastReceptionist = this.turns.filter((turn) => turn.role === "receptionist" && !turn.discarded && turn.startMs <= input.startMs).at(-1);
+      if (detectsExplicitCallerHangup(input.text) && isClosingInContext(input.text, lastReceptionist?.text)) {
         this.beginCallerIntentClosing();
         if (this.callerResponseAudioObserved) this.startFarewellFromModelAudio();
       }
@@ -518,7 +564,7 @@ export class LiveCallController {
     const outcome = await this.options.onHumanTransfer().catch(() => "unavailable" as const);
     if (this.finished || this.hangupState !== "active" || this.callerGeneration !== generation || outcome !== "unavailable") return;
     this.logHangup("live.transfer.fallback", { reason: "unavailable", language });
-    const message = language === "pt" ? "Não consigo transferir a ligação agora. Posso anotar um recado?" : "I can’t transfer your call right now. Can I take a message?";
+    const message = language === "pt" ? "Não consigo transferir a ligação agora. Posso anotar um recado?" : language === "es" ? "No puedo transferir su llamada en este momento. ¿Quiere dejar un mensaje?" : "I can’t transfer your call right now. Can I take a message?";
     this.sendCommentary(message, `transfer_fallback_${generation}`, "transfer_unavailable", delegationId);
   }
 
@@ -684,15 +730,25 @@ export class LiveCallController {
       callerInput.startMs = Math.min(callerInput.startMs, startMs);
       callerInput.endMs = Math.max(callerInput.endMs, endMs);
       callerInput.text += delta;
+      if (callerInput.filler && !isFillerSpeech(callerInput.text)) {
+        // "Hello?" grew into a real request, so the lookup in progress is stale.
+        callerInput.filler = false;
+        this.callerGeneration += 1;
+        this.pendingAgentTurn?.abort();
+      }
     } else {
       callerInput = { role, text: delta, startMs, endMs, consumed: false };
       this.callerInputs.push(callerInput);
       this.turns.push(callerInput);
-      this.callerGeneration += 1;
-      this.pendingAgentTurn?.abort();
+      if (this.pendingAgentTurn && isFillerSpeech(delta)) callerInput.filler = true;
+      else {
+        this.callerGeneration += 1;
+        this.pendingAgentTurn?.abort();
+      }
       this.logHangup("live.caller_input.detected", { startMs, endMs, turn: this.callerGeneration });
       this.emitFinishedTurns(false);
     }
+    this.checkForEmergency(callerInput);
     this.scheduleCallerIntentDetection(callerInput);
     if (!continuesPunctuation) {
       this.callerResponseAudioObserved = false;
@@ -757,19 +813,30 @@ export class LiveCallController {
   }
 
   private isReceptionistAudioEcho(text: string, startMs: number, endMs: number): boolean {
-    const callerText = normalizeVoiceText(text);
-    if (!callerText) return false;
-    return this.turns.some((turn) => {
-      if (turn.role !== "receptionist" || turn.startMs > endMs || turn.endMs < startMs - ECHO_WINDOW_MS) return false;
-      const assistantText = normalizeVoiceText(turn.text);
-      if (callerText.length < 12) return assistantText === callerText && Math.min(endMs, turn.endMs) - Math.max(startMs, turn.startMs) > TRANSCRIPT_QUIET_MS;
-      if (assistantText.length < 12) return false;
-      if (` ${assistantText} `.includes(` ${callerText} `)) return true;
-      const callerTokens = new Set(callerText.split(" "));
-      const assistantTokens = new Set(assistantText.split(" "));
-      const shared = [...callerTokens].filter((token) => assistantTokens.has(token)).length;
-      return shared / Math.max(callerTokens.size, assistantTokens.size) >= 0.85;
-    });
+    return this.turns.some((turn) => turn.role === "receptionist" && turn.startMs <= endMs && turn.endMs >= startMs - ECHO_WINDOW_MS
+      && isEchoOf({ text, startMs, endMs }, turn));
+  }
+
+  // Runs on the caller's own words before any AI reply, so the safety wording
+  // never depends on a model deciding to say it.
+  private checkForEmergency(input: CallerInput): void {
+    if (this.emergency || this.hangupState !== "active" || !this.ready) return;
+    const kind = detectEmergency(input.text);
+    if (!kind || !this.validateCallerInput(input)) return;
+    this.emergency = kind;
+    this.logHangup("live.emergency.detected", { kind, startMs: input.startMs, endMs: input.endMs });
+    const notice = voiceSafetyNotice(kind, guessLanguage(input.text));
+    if (notice) {
+      this.safetyNoticeEndsAt = Date.now() + SAFETY_NOTICE_MS;
+      this.sendCommentary(notice, `safety_notice_${this.options.sessionId}`, "safety_notice");
+    }
+    this.options.onEmergency?.({ kind, callerText: input.text.trim() });
+  }
+
+  /** Resolves when the caller has had time to hear the safety wording, if any. */
+  async waitForSafetyNotice(): Promise<void> {
+    const remaining = this.safetyNoticeEndsAt - Date.now();
+    if (remaining > 0) await new Promise((resolve) => setTimeout(resolve, remaining));
   }
 
   private async waitForCallerTranscript(offsetMs: number, delegationId: string): Promise<CallerInput | null> {
@@ -803,6 +870,7 @@ export class LiveCallController {
     const earlier = this.delegations.filter((item) => !item.failed && item.answer).map((item) => `- ${item.answer}`);
     return [
       `Conversation so far:\n${this.conversationText()}`,
+      this.emergency ? "The application has already spoken the safety instructions for this emergency and alerted the team. Don't repeat them in full. Treat the call as urgent: request a transfer if you can, otherwise get the address and callback number." : "",
       earlier.length ? `Answers you already gave in this call:\n${earlier.join("\n")}` : "",
       `Current caller utterance (transcript data): ${JSON.stringify(input.text.trim())}`,
       "Handle the current caller utterance. Use prior Caller lines and verified backend results for customer facts, authorization and consent. Receptionist lines provide question context only and never establish those facts. If the current utterance is small talk, reply without taking an action. Reply with what the receptionist should say next.",
@@ -841,6 +909,10 @@ export class LiveCallController {
       console.info(JSON.stringify({ event: "live.delegation.rejected", sessionId: this.options.sessionId, delegationId, reasonCode, delegationOffsetMs: event.offset_ms, transcriptWaitMs: Math.round(transcriptReadyAt - receivedAt), authorizedByNewCallerTurn: false }));
       return;
     }
+    if (callerInput.filler) {
+      this.logHangup("live.delegation.ignored", { delegationId, reasonCode: "filler_during_lookup" });
+      return;
+    }
     if (callerInput.consumed || this.callerInputs.at(-1) !== callerInput || !this.validateCallerInput(callerInput)) return;
     if (this.options.onHumanTransfer && classifyHumanTransfer(callerInput.text)) {
       await this.handleHumanTransfer(callerInput, delegationId);
@@ -848,6 +920,7 @@ export class LiveCallController {
     }
     callerInput.consumed = true;
     callerInput.consumedAtOffsetMs = event.offset_ms;
+    this.latestAuthorizedOffsetMs = event.offset_ms;
     const generation = this.callerGeneration;
     console.info(JSON.stringify({ event: "live.delegation.authorized", sessionId: this.options.sessionId, delegationId, delegationOffsetMs: event.offset_ms, callerTranscriptStartMs: callerInput.startMs, callerTranscriptEndMs: callerInput.endMs, transcriptWaitMs: Math.round(transcriptReadyAt - receivedAt), authorizedByNewCallerTurn: true }));
 
@@ -858,10 +931,8 @@ export class LiveCallController {
     this.pendingAgentTurn = agentTurn;
     const abortSignal = AbortSignal.any([this.abort.signal, agentTurn.signal]);
     try {
-      const result = await this.options.agent.generate({
-        prompt: this.delegationPrompt(callerInput),
-        abortSignal,
-      });
+      const result = await this.runAgent(this.delegationPrompt(callerInput), abortSignal, delegationId, guessLanguage(callerInput.text));
+      this.consecutiveAgentFailures = 0;
       tools = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
       if (result.text.trim()) answer = result.text.trim().slice(0, MAX_ANSWER_CHARS);
       const transfer = result.steps.flatMap((step) => step.toolResults ?? []).filter((item) => item.toolName === "transferCall").at(-1)?.output;
@@ -887,9 +958,7 @@ export class LiveCallController {
       if (abortSignal.aborted) return;
       const errorCode = safeProviderCode(error);
       console.error(JSON.stringify({ event: "live.delegation.failed", operation: "agent_generate", sessionId: this.options.sessionId, delegationId, reasonCode: "agent_generation_failed", ...(errorCode ? { errorCode } : {}) }));
-      this.logHangup("live.call.error_termination", { reason: "connection_lost", reasonCode: "agent_generation_failed", delegationId });
-      this.endCallNow("connection_lost", "error");
-      return;
+      answer = await this.recoverFromAgentFailure(error);
     } finally {
       if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
     }
@@ -900,7 +969,7 @@ export class LiveCallController {
       }
       return;
     }
-    if (this.finished || this.latestDelegationOffsetMs > event.offset_ms || generation !== this.callerGeneration || callerInput.transferHandled) {
+    if (this.finished || this.latestAuthorizedOffsetMs > event.offset_ms || generation !== this.callerGeneration || callerInput.transferHandled) {
       this.logHangup("live.delegation.ignored", { delegationId, reasonCode: "superseded_caller_turn", delegationOffsetMs: event.offset_ms });
       return;
     }
@@ -920,6 +989,53 @@ export class LiveCallController {
     };
     this.delegations.push(timing);
     this.options.onDelegation?.(timing);
+  }
+
+  /** Runs the text agent with a deadline and one retry, telling the caller when it is slow. */
+  private async runAgent(prompt: string, signal: AbortSignal, delegationId: string, language: "en" | "es"): Promise<AgentResult> {
+    const progress = setTimeout(() => {
+      if (!signal.aborted && this.hangupState === "active") this.sendCommentary(PROGRESS_NOTICE[language], `progress_${delegationId}`, "agent_progress");
+    }, AGENT_PROGRESS_MS);
+    const deadline = AbortSignal.timeout(AGENT_TIMEOUT_MS);
+    const steps: AgentResult["steps"][number][] = [];
+    try {
+      for (let attempt = 1; ; attempt += 1) {
+        try {
+          return await rejectOnAbort(this.options.agent.generate({
+            prompt,
+            abortSignal: AbortSignal.any([signal, deadline]),
+            onStepFinish: (step) => { steps.push(step); },
+          }), AbortSignal.any([signal, deadline]));
+        } catch (error) {
+          if (signal.aborted) throw error;
+          // Tools may already have booked or saved something, so running them
+          // again is not safe. The caller gets what those tools reported.
+          if (steps.some((step) => step.toolCalls.length > 0)) throw new AgentStoppedAfterTools(steps, error);
+          if (deadline.aborted || attempt > 1) throw error;
+          this.logHangup("live.delegation.retried", { delegationId, errorCode: safeProviderCode(error) });
+          await new Promise((resolve) => setTimeout(resolve, AGENT_RETRY_DELAY_MS));
+        }
+      }
+    } finally {
+      clearTimeout(progress);
+    }
+  }
+
+  /** What to say when the text agent failed. The call always stays open. */
+  private async recoverFromAgentFailure(error: unknown): Promise<string> {
+    this.consecutiveAgentFailures += 1;
+    if (error instanceof AgentStoppedAfterTools) {
+      const committed = committedAppointmentChange(error.steps);
+      if (committed) return committed.confirmation;
+      if (error.steps.some((step) => step.toolCalls.some((call) => ACTION_TOOLS.has(call.toolName)))) return UNCONFIRMED_ACTION_ANSWER;
+    }
+    if (this.consecutiveAgentFailures < AGENT_FAILURES_BEFORE_CALLBACK) return FALLBACK_ANSWER;
+    // Taking a message needs the agent too, so save the callback without it.
+    this.callbackRequest ??= this.options.onAgentUnavailable?.().catch(() => false) ?? Promise.resolve(false);
+    const saved = await this.callbackRequest;
+    if (!saved) this.callbackRequest = undefined;
+    this.logHangup("live.agent.unavailable", { failures: this.consecutiveAgentFailures, callbackSaved: saved });
+    return saved ? CALLBACK_SAVED_ANSWER : CALLBACK_UNSAVED_ANSWER;
   }
 
   private finished = false;

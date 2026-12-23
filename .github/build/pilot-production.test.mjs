@@ -45,6 +45,6 @@ test("backup and restore accept an explicit Compose file and the drill owns a fr
   assert.match(drill,/lmc-restore-/);assert.match(drill,/mktemp/);assert.match(drill,/COMPOSE_PROFILES=prod/);assert.match(drill,/replacement-restore-drill.sh/);
   assert.match(drill,/postgres redis/);assert.doesNotMatch(drill,/up[^\n]+admin|up[^\n]+worker/);
   assert.match(drill,/db:|bootstrap|dist\/cli.js/);
-  assert.match(drill,/EXPECTED_APPLICATION_TABLES_NOT_88/);assert.match(drill,/ACTUAL_TABLES.*EXPECTED_TABLES/);
+  assert.match(drill,/EXPECTED_APPLICATION_TABLES_EMPTY/);assert.match(drill,/ACTUAL_TABLES.*EXPECTED_TABLES/);
   assert.match(drill,/Migration journal was not preserved/);assert.match(drill,/Reviewed runtime image revision mismatch/);
 });

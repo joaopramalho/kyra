@@ -31,10 +31,13 @@ beforeEach(() => {
   vi.stubEnv("CONTENT_RETENTION_POLICY_JSON", JSON.stringify({ categories: { messages: 2, transcripts: 3 } }));
   predicates = []; values = []; accountPlan = "starter";
   limit = vi.fn().mockResolvedValue([{ id: rowId, createdAt: new Date("2019-01-01T00:00:00Z") }]);
-  select = vi.fn(() => ({ from: (table: unknown) => ({ where: (predicate: SQL) => {
-    predicates.push({ table, predicate });
-    return { orderBy: () => ({ limit }), limit: async () => (table === billingAccounts ? [{ plan: accountPlan }] : []) };
-  } }) }));
+  select = vi.fn(() => ({ from: (table: unknown) => {
+    const where = (predicate: SQL) => {
+      predicates.push({ table, predicate });
+      return { orderBy: () => ({ limit }), limit: async () => (table === billingAccounts ? [{ plan: accountPlan }] : []) };
+    };
+    return { where, leftJoin: () => ({ where }) };
+  } }));
   update = vi.fn((table: unknown) => ({ set: (value: unknown) => {
     values.push(value);
     return { where: (predicate: SQL) => { predicates.push({ table, predicate }); return { returning: async () => [{ id: rowId }] }; } };

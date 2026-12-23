@@ -186,8 +186,17 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       const retry = await claimOperationalAlertDelivery(context);
       expect(retry).toMatchObject({ id: claimed!.id, status: "sending", attemptCount: 2 });
       await finishOperationalAlertDelivery(context, { deliveryId: retry!.id, success: true });
+      const queue = async (limit = 50) => (await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30, limit })).queued;
       now = new Date(now.getTime() + 31 * 60_000);
-      expect((await queueOperationalAlertNotifications(context, { recipient: "ops@example.invalid", adminBaseUrl: "https://admin.example.invalid", cooldownMinutes: 30 })).queued).toBe(1);
+      expect(await queue()).toBe(0);
+      now = new Date(now.getTime() + 24 * 60 * 60_000);
+      // With room for one email, a new critical problem goes before the reminder.
+      const criticalId = await recordOperationalIncidentInTransaction(tx, { service: "voice", severity: "critical", category: "voice_down", description: "Voice is down." }, now);
+      expect(await queue(1)).toBe(1);
+      const urgent = await claimOperationalAlertDelivery(context);
+      expect(urgent?.incidentId).toBe(criticalId);
+      await finishOperationalAlertDelivery(context, { deliveryId: urgent!.id, success: true });
+      expect(await queue()).toBe(1);
       const reminder = await claimOperationalAlertDelivery(context);
       expect(reminder?.eventType).toBe("opened");
       await finishOperationalAlertDelivery(context, { deliveryId: reminder!.id, success: true });

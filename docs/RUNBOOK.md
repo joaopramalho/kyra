@@ -2,7 +2,7 @@
 
 For the current email-pilot production profile, private real-provider template, deployment checklist and verified isolated recovery procedure, start with [PILOT_STAGING.md](PILOT_STAGING.md). RELEASE_GATE.md and STATUS.md contain current completion evidence. The generic legacy procedures below do not replace the dedicated pilot profile.
 
-The local PostgreSQL/local-storage rehearsal has now passed, including exact 88-application-table equality, migration-journal preservation, RLS and checksum rejection. It does not establish live provider connectivity, an HTTPS deployment or hosted no-skip CI; those outcomes must be verified separately.
+The local PostgreSQL/local-storage rehearsal has now passed, including exact application-table equality, migration-journal preservation, RLS and checksum rejection. It does not establish live provider connectivity, an HTTPS deployment or hosted no-skip CI; those outcomes must be verified separately.
 
 ## Prepare and deploy
 
