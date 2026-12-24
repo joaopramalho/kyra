@@ -66,6 +66,9 @@ describe("finishLiveCall", () => {
   it("queues Twilio pricing for a finished phone call", async () => {
     await finishLiveCall(context, { ...call, seconds: 60, end: "caller_finished", channel: "voice" });
     expect(mocks.enqueueOutbox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ topic: "call.syncPrice", payload: { callId: "call_1", providerCallStatus: "completed" } }));
+    // Twilio publishes the price minutes after hangup.
+    const { availableAt } = mocks.enqueueOutbox.mock.calls.map((call) => call[1]).find((message) => message.topic === "call.syncPrice");
+    expect(availableAt.getTime() - Date.now()).toBeGreaterThan(4 * 60_000);
   });
 
   it("doesn't queue Twilio pricing for a browser call", async () => {

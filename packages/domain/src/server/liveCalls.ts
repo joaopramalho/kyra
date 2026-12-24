@@ -194,10 +194,10 @@ export async function finishLiveCall(context: DomainContext, input: { businessId
   await recordProspectDemoCallOutcome(context, { businessId: input.businessId, callId: input.callId, status, disposition: DISPOSITIONS[input.end], providerDurationSeconds: Math.ceil(seconds) });
   if (seconds === 0) return completed;
   // Twilio bills the SIP leg separately. Ask the worker to find that call and
-  // record Twilio's price, the way the Media Streams path did.
+  // record Twilio's price, which Twilio publishes a few minutes after hangup.
   if ((input.channel ?? "voice") === "voice") {
     await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-      await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, payload: { callId: input.callId, providerCallStatus: "completed" } });
+      await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, availableAt: new Date(Date.now() + 5 * 60_000), payload: { callId: input.callId, providerCallStatus: "completed" } });
     });
   }
   await recordUnitEconomicsEvent(context, {

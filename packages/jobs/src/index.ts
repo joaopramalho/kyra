@@ -54,6 +54,32 @@ export const queueForJobType: Record<JobType, JobQueue> = {
   "phoneNumber.applyRouting": "critical",
 };
 
+type RetryPolicy = { attempts: number; firstDelayMs: number; maxDelayMs: number };
+
+const DEFAULT_RETRY: RetryPolicy = { attempts: 5, firstDelayMs: 1000, maxDelayMs: 16_000 };
+
+/** The longest a live notification job stays quiet, so a row idle for much longer has no job. */
+export const NOTIFICATION_RETRY_MAX_DELAY_MS = 15 * 60_000;
+
+// About 6.5 hours. Resend remembers an idempotency key for 24 hours, so a
+// retry after an unclear failure can't send the same email twice.
+const EMAIL_RETRY: RetryPolicy = { attempts: 36, firstDelayMs: 1000, maxDelayMs: NOTIFICATION_RETRY_MAX_DELAY_MS };
+// About 5.5 hours. Twilio publishes a price minutes after the call or text ends.
+const PRICE_RETRY: RetryPolicy = { attempts: 16, firstDelayMs: 60_000, maxDelayMs: 30 * 60_000 };
+
+const retryPolicies: Partial<Record<string, RetryPolicy>> = {
+  "notification.dispatch": EMAIL_RETRY,
+  "email.send": EMAIL_RETRY,
+  "call.syncPrice": PRICE_RETRY,
+  "sms.syncPrice": PRICE_RETRY,
+};
+
+/** BullMQ's exponential backoff has no upper limit, so long-lived jobs use this one. */
+export function cappedBackoff(attemptsMade: number, _type?: string, _error?: Error, job?: { name?: string }): number {
+  const policy = retryPolicies[job?.name ?? ""] ?? DEFAULT_RETRY;
+  return Math.min(policy.maxDelayMs, policy.firstDelayMs * 2 ** Math.max(0, attemptsMade - 1));
+}
+
 export type JobPayload = Record<string, unknown>;
 
 export type EnqueueJobInput = {
@@ -117,10 +143,11 @@ export async function enqueueJob(
     idempotencyKey: input.idempotencyKey,
     scheduled: (input.delayMs ?? 0) > 0,
   });
+  const policy = retryPolicies[input.type];
   const options: JobsOptions = {
     jobId,
-    attempts: input.attempts ?? 5,
-    backoff: { type: "exponential", delay: 1000 },
+    attempts: input.attempts ?? policy?.attempts ?? DEFAULT_RETRY.attempts,
+    backoff: policy ? { type: "capped" } : { type: "exponential", delay: DEFAULT_RETRY.firstDelayMs },
     ...(input.delayMs !== undefined ? { delay: input.delayMs } : {}),
   };
   await queue.add(input.type, envelope, options);
@@ -134,6 +161,7 @@ export function createWorkerOptions(
   const { url, prefix, ...workerOptions } = options;
   return {
     ...workerOptions,
+    settings: { backoffStrategy: cappedBackoff, ...workerOptions.settings },
     prefix: prefix ?? process.env.REDIS_PREFIX ?? "lobbystack",
     connection: createRedisConnection({ ...(url !== undefined ? { url } : {}), ...(prefix !== undefined ? { prefix } : {}) }),
     concurrency: workerOptions.concurrency ?? (queue === "bulk" ? 2 : 8),

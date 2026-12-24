@@ -16,6 +16,7 @@ import type { SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
 import { extractDocumentText } from "./documentExtraction";
+import { RetryLaterError } from "./jobFailure";
 import { checkLiveTransfer, createTransferLookup } from "./transferCheck";
 import { handleAssistantJob, isAssistantJob, type AssistantSmsResponder, type CallbackDialer, type TwilioMediaClient } from "./assistantJobs";
 import { reconcileBusinessCalendar, syncAppointmentCalendar, type CalendarOperations } from "./calendarJobs";
@@ -226,7 +227,7 @@ export async function handleJob(job: JobEnvelope, dependencies: WorkerDependenci
   try {
     return await dispatchJob(job, dependencies, execution);
   } catch (error) {
-    await recordWorkflowEvent(dependencies, job, "workflow.failed", scope);
+    if (!(error instanceof RetryLaterError)) await recordWorkflowEvent(dependencies, job, "workflow.failed", scope);
     throw error;
   }
 }
@@ -411,6 +412,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
     case "calendar.reconcileBusiness":
       return await reconcileBusinessCalendar(dependencies, businessIdOrThrow(job));
     case "email.send":
+      if (authEmailExpired(job, execution.queuedAtMs)) return { status: "skipped" };
       if (!dependencies.email) {
         if (["verify_email", "password_reset", "existing_account"].includes(String(job.payload.template))) {
           throw new Error("Authentication email delivery requires SMTP configuration.");
@@ -496,7 +498,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const providerStatus = String(job.payload.providerStatus ?? "").trim();
       if (!dependencies.twilio?.getMessagePricing || !providerMessageId || !isTerminalSmsStatus(providerStatus)) return { status: "skipped", entityId: providerMessageId };
       const pricing = await dependencies.twilio.getMessagePricing({ providerMessageId });
-      if (pricing.providerCostUsd === undefined || pricing.providerNumSegments === undefined) throw new Error(`Twilio SMS pricing is incomplete for ${providerMessageId}.`);
+      if (pricing.providerCostUsd === undefined || pricing.providerNumSegments === undefined) throw new RetryLaterError(`Twilio SMS pricing is incomplete for ${providerMessageId}.`);
       const businessId = businessIdOrThrow(job);
       const notificationId = typeof job.payload.notificationId === "string" ? job.payload.notificationId : undefined;
       const operatorDeliveryId = typeof job.payload.operatorDeliveryId === "string" ? job.payload.operatorDeliveryId : undefined;
@@ -517,9 +519,9 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         const call = await loadLiveCallForPricing(dependencies.domain, { businessId, callId: liveCallId });
         if (!call) return { status: "skipped", entityId: liveCallId };
         const twilioCallId = await dependencies.twilio.findTrunkCall({ trunkSid, near: call.startedAt, ...(call.callerPhone ? { from: call.callerPhone } : {}) });
-        if (!twilioCallId) throw new Error(`No Twilio call found yet for live call ${liveCallId}.`);
+        if (!twilioCallId) throw new RetryLaterError(`No Twilio call found yet for live call ${liveCallId}.`);
         const pricing = await dependencies.twilio.getCallPricing({ providerCallId: twilioCallId });
-        if (pricing.providerCostUsd === undefined) throw new Error(`Twilio call pricing is incomplete for ${twilioCallId}.`);
+        if (pricing.providerCostUsd === undefined) throw new RetryLaterError(`Twilio call pricing is incomplete for ${twilioCallId}.`);
         const recorded = await recordCallProviderPricing(dependencies.domain, { businessId, providerCallId: twilioCallId, callId: liveCallId, ...pricing });
         return { status: recorded ? "completed" : "skipped", entityId: liveCallId };
       }
@@ -527,7 +529,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const providerCallStatus = String(job.payload.providerCallStatus ?? "").trim();
       if (!dependencies.twilio?.getCallPricing || !providerCallId || !isTerminalCallStatus(providerCallStatus)) return { status: "skipped", entityId: providerCallId };
       const pricing = await dependencies.twilio.getCallPricing({ providerCallId });
-      if (pricing.providerCostUsd === undefined) throw new Error(`Twilio call pricing is incomplete for ${providerCallId}.`);
+      if (pricing.providerCostUsd === undefined) throw new RetryLaterError(`Twilio call pricing is incomplete for ${providerCallId}.`);
       const recorded = await recordCallProviderPricing(dependencies.domain, { businessId: businessIdOrThrow(job), providerCallId, ...pricing });
       return { status: recorded ? "completed" : "skipped", entityId: providerCallId };
     }
@@ -930,6 +932,23 @@ const terminalSmsStatuses = new Set(["sent", "delivered", "undelivered", "failed
 const terminalCallStatuses = new Set(["busy", "canceled", "completed", "failed", "no-answer"]);
 
 function isTerminalSmsStatus(status: string): boolean {
+// The other run may have died mid-send. Its lease ends within a minute, and
+// then a retry of this job takes the delivery over.
+function deliveryInProgress(id: string): RetryLaterError {
+  return new RetryLaterError(`Notification ${id} is still being sent by another run.`);
+}
+
+const AUTH_CODE_LIFETIME_MS = 10 * 60_000;
+const AUTH_LINK_LIFETIME_MS = 60 * 60_000;
+
+/** A sign-in code or link that no longer works only confuses whoever gets it. */
+function authEmailExpired(job: JobEnvelope, queuedAtMs: number | undefined): boolean {
+  if (queuedAtMs === undefined || !["verify_email", "password_reset"].includes(String(job.payload.template))) return false;
+  const variables = job.payload.variables;
+  const isCode = typeof variables === "object" && variables !== null && "code" in variables;
+  return Date.now() - queuedAtMs >= (isCode ? AUTH_CODE_LIFETIME_MS : AUTH_LINK_LIFETIME_MS);
+}
+
   return terminalSmsStatuses.has(status.toLowerCase());
 }
 
