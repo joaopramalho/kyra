@@ -1,8 +1,10 @@
 import { randomUUID } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { eq } from "drizzle-orm";
-import { billingUsageEvents, businesses, businessMemberships, calls, createDatabaseClient, tenantOperationalLimits, users, withBusinessTransaction } from "@lobbystack/db";
+import { eq, inArray, sql } from "drizzle-orm";
+import { billingUsageEvents, businesses, businessMemberships, calls, createDatabaseClient, lmcTenantDrafts, tenantOperationalLimits, users, withBusinessTransaction } from "@lobbystack/db";
+import { DEFAULT_CLIENT_LIMITS } from "./superadmin-managed-clients";
 import { periodKeyFor } from "./usage";
 import { isVoiceLimitReachedInTransaction } from "./voiceLimit";
 
@@ -51,5 +53,25 @@ suite("the call limit an operator sets", () => {
     ["one allowed call left", { unlimitedVoiceMinutes: true, voiceCallCountLimit: 2 }, { calls: 1 }, false],
   ] as const)("%s", async (_name, limit, used, expected) => {
     expect(await reached(await tenant(limit, used))).toBe(expected);
+  });
+
+  it("gives earlier clients the default limits and leaves the ones an operator set", async () => {
+    const custom = await tenant({ voiceMinutesLimit: 40, maxConcurrentCalls: 7 }, {});
+    const without = await tenant({}, {});
+    const outsider = await tenant({}, {});
+    await admin.db.delete(tenantOperationalLimits).where(inArray(tenantOperationalLimits.businessId, [without, outsider]));
+    for (const tenantId of [custom, without]) await admin.db.insert(lmcTenantDrafts).values({ tenantId, ownerEmail: "owner@example.invalid", draft: {}, revision: 1, createdByUserId: operatorId, updatedByUserId: operatorId });
+    const migration = await readFile(new URL("../../../db/migrations/0113_default_client_limits.sql", import.meta.url), "utf8");
+    // Rolled back, because it reaches every client in the shared test database.
+    let rows: Array<typeof tenantOperationalLimits.$inferSelect> = [];
+    const rollback = new Error("rollback");
+    await admin.db.transaction(async (tx) => {
+      await tx.execute(sql.raw(migration.slice(migration.indexOf("INSERT INTO"))));
+      rows = await tx.select().from(tenantOperationalLimits).where(inArray(tenantOperationalLimits.businessId, [custom, without, outsider]));
+      throw rollback;
+    }).catch((error) => { if (error !== rollback) throw error; });
+    expect(rows).toHaveLength(2);
+    expect(rows.find((row) => row.businessId === custom)).toMatchObject({ voiceMinutesLimit: 40, maxConcurrentCalls: 7, limitBehavior: "block_new_calls", updatedByUserId: operatorId });
+    expect(rows.find((row) => row.businessId === without)).toMatchObject({ ...DEFAULT_CLIENT_LIMITS, updatedByUserId: null });
   });
 });

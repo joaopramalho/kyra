@@ -118,6 +118,7 @@ export const SCHEMA_MIGRATIONS = [
   "0110_lmc_jobs_lead_index.sql",
   "0111_drop_redundant_indexes.sql",
   "0112_operational_history_retention.sql",
+  "0113_default_client_limits.sql",
 ] as const;
 
 const CONCURRENT_INDEX_DIRECTIVE = /^-- lobbystack:concurrent-index ([a-z][a-z0-9_]*)$/m;

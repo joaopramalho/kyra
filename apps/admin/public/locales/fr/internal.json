@@ -181,6 +181,10 @@
         "title": "Limite mensuelle dépassée",
         "help": "Augmentez la limite ou convenez de minutes supplémentaires avec le client."
       },
+      "concurrent_calls_exceeded": {
+        "title": "Plus d’appels simultanés que la limite",
+        "help": "C’est arrivé au cours des dernières 24 heures. Augmentez la limite si c’est normal pour ce client."
+      },
       "call_limit_increase_requested": {
         "title": "Le client demande une limite plus élevée",
         "help": "La limite du mois est épuisée et les nouveaux appels sont refusés."
@@ -305,7 +309,7 @@
       },
       "limits": {
         "title": "Limite mensuelle définie",
-        "help": "Sans limite, un mois chargé n’a pas de plafond. Facultatif pour activer."
+        "help": "Sans limite, rien ne vous avertit d’un mois chargé. Facultatif pour activer."
       },
       "voice": {
         "title": "Réponse aux appels activée",
@@ -386,7 +390,7 @@
   },
   "limits": {
     "title": "Limites mensuelles",
-    "description": "Aucune limite n’est automatique. Définissez-en une par client pour éviter les mauvaises surprises.",
+    "description": "Chaque client commence avec 500 minutes par mois et 3 appels simultanés, et un dépassement vous avertit seulement. Modifiez-les ici pour ce client.",
     "minutes": "Minutes par mois",
     "calls": "Appels par mois",
     "concurrent": "Appels simultanés",

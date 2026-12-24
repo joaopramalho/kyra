@@ -181,6 +181,10 @@
         "title": "Over the monthly limit",
         "help": "Raise the limit, or agree on extra minutes with the client."
       },
+      "concurrent_calls_exceeded": {
+        "title": "More calls at once than the limit",
+        "help": "It happened in the last 24 hours. Raise the limit if this is normal for this client."
+      },
       "call_limit_increase_requested": {
         "title": "Client asked for a higher limit",
         "help": "This month’s limit is used up and new callers are turned away."
@@ -305,7 +309,7 @@
       },
       "limits": {
         "title": "Monthly limit set",
-        "help": "Without one, a busy month has no ceiling. Not required to activate."
+        "help": "Without one, nothing warns you about a busy month. Not required to activate."
       },
       "voice": {
         "title": "Answering calls turned on",
@@ -386,7 +390,7 @@
   },
   "limits": {
     "title": "Monthly limits",
-    "description": "There’s no automatic limit. Set one for each client so a busy month can’t surprise you.",
+    "description": "Every client starts at 500 minutes a month and 3 calls at the same time, and going over only warns you. Change it here for this client.",
     "minutes": "Minutes per month",
     "calls": "Calls per month",
     "concurrent": "Calls at the same time",

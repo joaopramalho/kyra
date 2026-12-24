@@ -31,6 +31,12 @@ export type ManagedOperationalLimits = {
   limitBehavior: "warn_only" | "block_new_calls";
 };
 
+/** What a new client starts with. Going over warns the operator and callers are still answered. Migration 0113 gave the same to earlier clients. */
+export const DEFAULT_CLIENT_LIMITS = {
+  voiceMinutesLimit: 500, voiceCallCountLimit: null, maxConcurrentCalls: 3, unlimitedVoiceMinutes: false, unlimitedVoiceCalls: true,
+  warningThresholdPercent: 80, limitBehavior: "warn_only",
+} as const satisfies Omit<ManagedOperationalLimits, "tenantId" | "configured">;
+
 async function readManagedOperationalDiagnosticsInTransaction(tx: DatabaseTransaction, input: { tenantId: string }) {
   const [business] = await tx.select({ status: businesses.status, voiceEnabled: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
   if (!business) throw Object.assign(new Error("CLIENT_SETTINGS_NOT_FOUND"), { status: 404, code: "not_found" });
@@ -250,6 +256,7 @@ export async function provisionManagedLmcClient(context: Context, input: { actor
     await tx.insert(staff).values({ businessId: tenantId, name: draft.name, timezone: draft.timezone, active: true, createdAt: now, updatedAt: now });
     await tx.insert(receptionistProfiles).values({ businessId: tenantId, greeting: managedClientGreeting(draft.name), tone: "warm and direct", summary: managedClientSummary(draft), bookingPolicy: "Only confirm a booking after availability is checked.", voiceInstructions: "Sound calm, confident, and concise. Escalate urgent requests when policy requires it.", smsInstructions: "Keep replies concise and friendly.", transferMode: "on_request", appointmentChangePolicy: defaultAppointmentChangePolicy, createdAt: now, updatedAt: now });
     await tx.insert(lmcTenantDrafts).values({ tenantId, ownerEmail: draft.ownerEmail, draft, revision: 1, createdByUserId: input.actorUserId, updatedByUserId: input.actorUserId, createdAt: now, updatedAt: now });
+    await tx.insert(tenantOperationalLimits).values({ businessId: tenantId, ...DEFAULT_CLIENT_LIMITS, createdAt: now, updatedAt: now });
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: tenantId, aggregateType: "business", aggregateId: tenantId, dedupeKey: `business:${tenantId}:snapshot:draft`, payload: { businessId: tenantId, reason: "managed_draft_created" } });
     await audit(tx, { actorUserId: input.actorUserId, action: "client.create", tenantId, changes: { lifecycle: "draft", ownerEmailChanged: true }, requestId: input.requestId });
     const response = { tenantId, revision: 1, created: true };

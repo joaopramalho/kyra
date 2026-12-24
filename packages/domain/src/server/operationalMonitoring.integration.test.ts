@@ -1,8 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, outboxMessages, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { billingUsageEvents, businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, outboxMessages, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, pruneOperationalHistory, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, listManagedWorkerHealth, writeWorkerHeartbeat } from "./operationalMonitoring";
+import { startLivePhoneCall } from "./liveCalls";
+import { DEFAULT_CLIENT_LIMITS } from "./superadmin-managed-clients";
+import { periodKeyFor } from "./usage";
 import { hasOpenVoiceLimitRequest, requestVoiceLimitIncrease } from "./voiceLimit";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -156,6 +159,41 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
     }
   });
 
+  it("answers a fourth call at once, and a call past the minutes, on the default limits and warns the operator", async () => {
+    const worker = createDatabaseClient("lobbystack_worker");
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const admin = fixtureClient!.db;
+    const businessId = randomUUID();
+    await admin.insert(businesses).values({ id: businessId, slug: businessId, name: "Default limits fixture", timezone: "UTC", businessType: "test", status: "active" });
+    await admin.insert(tenantOperationalLimits).values({ businessId, ...DEFAULT_CLIENT_LIMITS });
+    const scan = async () => {
+      await scanOperationalAlertTriggers({ worker: { db: worker.db }, dispatcher: { db: dispatcher.db } }, { businessIds: [businessId] });
+      const rows = await admin.select().from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId));
+      return rows.filter((row) => row.status === "open").map((row) => row.category);
+    };
+    const start = () => startLivePhoneCall({ db: worker.db }, { businessId, sessionId: `rtc_${randomUUID()}`, from: "+14155550170", to: "+14155550199" });
+    try {
+      for (let index = 0; index < 3; index += 1) await start();
+      expect(await scan()).not.toContain("concurrent_calls_exceeded");
+      const fourth = await start();
+      expect(await admin.select().from(calls).where(eq(calls.id, fourth!.callId))).toMatchObject([{ endedAt: null, disposition: null }]);
+      expect(await scan()).toContain("concurrent_calls_exceeded");
+
+      // Calls that follow each other never count as simultaneous.
+      await admin.update(calls).set({ startedAt: sql`now() - interval '25 hours'`, endedAt: sql`now() - interval '24 hours 50 minutes'`, status: "completed", providerDurationSeconds: 501 * 60 / 4 }).where(eq(calls.businessId, businessId));
+      for (let index = 1; index <= 4; index += 1) await admin.insert(calls).values({ businessId, providerCallId: randomUUID(), transport: "telephone", status: "completed", startedAt: new Date(Date.now() - index * 60_000), endedAt: new Date(Date.now() - (index - 1) * 60_000), providerDurationSeconds: 501 * 60 });
+      await admin.insert(billingUsageEvents).values({ businessId, periodKey: periodKeyFor(), sourceKey: randomUUID(), usageKind: "voice_seconds", quantity: 501 * 60, isFinal: true });
+      expect((await start())!.callId).toBeTruthy();
+      const open = await scan();
+      expect(open).not.toContain("concurrent_calls_exceeded");
+      expect(open).toContain("usage_limit_exceeded");
+    } finally {
+      await admin.delete(operationalIncidents).where(eq(operationalIncidents.businessId, businessId));
+      await admin.delete(businesses).where(eq(businesses.id, businessId));
+      await Promise.all([worker.pool.end(), dispatcher.pool.end()]);
+    }
+  });
+
   it("raises and resolves tenant call, usage, and stale-session alerts from observed data", async () => {
     await rollbackTest(async (tx) => {
       const db = tx as unknown as Database;
@@ -173,6 +211,12 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       await scanOperationalAlertTriggers({ worker: { db }, dispatcher: { db }, now: () => new Date(now.getTime() + 60 * 60_000) }, { businessIds: [businessId], thresholds: { repeatedCallFailures: 3, staleCallMinutes: 30 } });
       const recovered = await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ category: operationalIncidents.category, status: operationalIncidents.status }).from(operationalIncidents).where(eq(operationalIncidents.businessId, businessId)));
       expect(recovered.find((incident) => incident.category === "repeated_call_failures")?.status).toBe("resolved");
+      // A new month closes last month's usage warnings.
+      const usageAlerts = async () => (await withDispatcherTransaction(db, async (dispatcherTx) => await dispatcherTx.select({ status: operationalIncidents.status }).from(operationalIncidents).where(and(eq(operationalIncidents.businessId, businessId), eq(operationalIncidents.category, "usage_limit_exceeded"))))).map((incident) => incident.status);
+      expect(await usageAlerts()).toEqual(["open"]);
+      const nextMonth = new Date("2026-11-02T12:00:00.000Z");
+      await scanOperationalAlertTriggers({ worker: { db }, dispatcher: { db, now: () => nextMonth }, now: () => nextMonth }, { businessIds: [businessId] });
+      expect(await usageAlerts()).toEqual(["resolved"]);
     });
   });
 
