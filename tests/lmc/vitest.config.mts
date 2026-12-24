@@ -1,6 +1,8 @@
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 const root = fileURLToPath(new URL("../../", import.meta.url));
+// Audits compare a list of codes with []. Without truncateThreshold 0 the message
+// says only "Array(1)", which hides the code the CI failure summary reports.
 export default defineConfig({
   resolve: { alias: {
     "openai/resources/live/sideband/ws": `${root}/apps/worker/node_modules/openai/resources/live/sideband/ws.mjs`,
@@ -17,5 +19,5 @@ export default defineConfig({
     "@lobbystack/telemetry/node": `${root}/packages/telemetry/src/node.ts`,
     "@lobbystack/telemetry": `${root}/packages/telemetry/src/index.ts`,
   } },
-  test: { include: ["tests/lmc/**/*.acceptance.ts"], fileParallelism: false, testTimeout: 15_000, hookTimeout: 15_000 },
+  test: { include: ["tests/lmc/**/*.acceptance.ts"], fileParallelism: false, testTimeout: 15_000, hookTimeout: 15_000, chaiConfig: { truncateThreshold: 0 } },
 });

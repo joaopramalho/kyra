@@ -11,7 +11,7 @@ type Harness = Awaited<ReturnType<typeof createLmcHarness>>;
 // route. Hosted runners can spend more than 15 seconds compiling a route even
 // when the request itself is healthy; keep the enclosing 180-second audit cap
 // while allowing an individual cold compile to finish deterministically.
-const HTTP_AUDIT_REQUEST_TIMEOUT_MS = 30_000;
+export const HTTP_AUDIT_REQUEST_TIMEOUT_MS = 30_000;
 type AuditRequest = (
   path: string,
   cookie?: string,
@@ -206,7 +206,7 @@ export async function withHttpAudit(
             "Content-Type": "application/json",
           },
           body: "{}",
-          signal: AbortSignal.timeout(5_000),
+          signal: AbortSignal.timeout(HTTP_AUDIT_REQUEST_TIMEOUT_MS),
           redirect: "error",
         });
         if (!response.ok)

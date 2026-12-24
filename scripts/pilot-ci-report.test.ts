@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { summarizeVitestFailures } from "./pilot-ci-report";
+import { formatVitestFailures, summarizeVitestFailures } from "./pilot-ci-report";
 
 describe("pilot CI failure summaries", () => {
   it("returns bounded test identifiers without failure message content", () => {
@@ -24,6 +24,24 @@ describe("pilot CI failure summaries", () => {
       },
     ]);
     expect(JSON.stringify(result)).not.toContain("private customer content");
+  });
+
+  it("names the failed test, its cause and its line in the log, but never its content", () => {
+    const failures = summarizeVitestFailures({
+      testResults: [{
+        name: "/repo/tests/lmc/isolation-public-api.acceptance.ts",
+        assertionResults: [
+          { fullName: "audits resource\n boundaries", status: "failed", failureMessages: ["TypeError: fetch failed private body\n    at node:internal/undici:1:2\n    at request (/repo/tests/lmc/support/isolation-http.ts:88:28)"] },
+          { fullName: "reads contacts", status: "failed", failureMessages: ["AssertionError: expected [ 'PUBLIC_READ_CONTROL:/api/v1/me' ] private body"] },
+          { fullName: "answers in time", status: "failed", failureMessages: ["TimeoutError: The operation was aborted due to timeout"] },
+        ],
+      }],
+    }, { root: "/repo" });
+    expect(formatVitestFailures(failures)).toEqual([
+      "Failed test: tests/lmc/isolation-public-api.acceptance.ts > audits resource boundaries [AUDIT_CONNECTION_FAILED] at tests/lmc/support/isolation-http.ts:88:28",
+      "Failed test: tests/lmc/isolation-public-api.acceptance.ts > reads contacts [PUBLIC_READ_CONTROL]",
+      "Failed test: tests/lmc/isolation-public-api.acceptance.ts > answers in time [AUDIT_REQUEST_TIMEOUT]",
+    ]);
   });
 
   it("limits the number of reported suites and assertions", () => {

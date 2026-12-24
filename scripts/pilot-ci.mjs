@@ -6,7 +6,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { summarizeVitestFailures, verifyVitestReport } from "./pilot-ci-report.mjs";
+import { formatVitestFailures, summarizeVitestFailures, verifyVitestReport } from "./pilot-ci-report.mjs";
 import { pilotAcceptanceContexts } from "./pilot-ci-contexts.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -123,6 +123,7 @@ async function vitest(name, cwd, expectedFiles, args, env = environment) {
       if (failed.length) {
         const failedTests = failed.reduce((count, file) => count + file.tests.length, 0);
         summary.results.push({ phase: name, tests: failedTests, passed: 0, skipped: 0, failed: failedTests, failures: failed });
+        for (const line of formatVitestFailures(failed)) console.log(line);
       }
     } catch {}
     throw error;

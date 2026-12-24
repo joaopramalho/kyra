@@ -15,13 +15,19 @@ export function summarizeVitestFailures(report, { root }) {
   const result = [];
   const boundedCode = value => {
     if (typeof value !== "string") return undefined;
-    const explicit = value.match(/\b(?:FORM|LMC|EMAIL|MODEL|CAPTURE|PILOT)_[A-Z0-9_]+\b/)?.[0];
+    const explicit = value.match(/\b(?:FORM|LMC|EMAIL|MODEL|CAPTURE|PILOT|PUBLIC|KEY|WORKER|AUDIT|HTTP|ISOLATION)_[A-Z0-9_]+\b/)?.[0];
     if (explicit) return explicit;
     if (/hook timed out|beforeEach timed out|afterEach timed out/i.test(value)) return "LMC_ACCEPTANCE_HOOK_TIMEOUT";
     if (/test timed out|timeout of \d+ms exceeded/i.test(value)) return "LMC_ACCEPTANCE_TEST_TIMEOUT";
+    if (/aborted due to timeout|TimeoutError/i.test(value)) return "AUDIT_REQUEST_TIMEOUT";
+    if (/fetch failed|other side closed|ECONNRESET|ECONNREFUSED/i.test(value)) return "AUDIT_CONNECTION_FAILED";
     if (/Capture failed:\s*5\d\d/i.test(value)) return "LMC_CAPTURE_HTTP_5XX";
     return undefined;
   };
+  // The first line of our own code in the stack: a place, never its content.
+  const sourceLine = value => typeof value === "string"
+    ? value.match(/(?:^|[\s(/])((?:tests|apps|packages|scripts)\/[\w./[\]()-]+\.[cm]?[jt]sx?:\d+:\d+)/)?.[1]
+    : undefined;
   for (const file of report.testResults) {
     if (result.length >= failureSuiteLimit || remaining === 0) break;
     const tests = Array.isArray(file?.assertionResults)
@@ -36,7 +42,8 @@ export function summarizeVitestFailures(report, { root }) {
             ...(() => {
               const message = Array.isArray(test?.failureMessages) ? test.failureMessages.find(value => typeof value === "string") : undefined;
               const failureCode = boundedCode(message) ?? boundedCode(file?.message) ?? boundedCode(file?.failureMessage);
-              return failureCode ? { failureCode } : {};
+              const failedAt = sourceLine(message);
+              return { ...(failureCode ? { failureCode } : {}), ...(failedAt ? { failedAt } : {}) };
             })(),
             ...(Number.isSafeInteger(test?.location?.line) && Number.isSafeInteger(test?.location?.column)
               ? { location: { line: test.location.line, column: test.location.column } }
@@ -49,6 +56,12 @@ export function summarizeVitestFailures(report, { root }) {
     }
   }
   return result;
+}
+
+/** One log line per failed test, so a failure can be read without downloading the summary. */
+export function formatVitestFailures(failures) {
+  return failures.flatMap(file => file.tests.map(test =>
+    `Failed test: ${file.path} > ${test.title.replace(/\s+/g, " ")}${test.failureCode ? ` [${test.failureCode}]` : ""}${test.failedAt ? ` at ${test.failedAt}` : ""}`));
 }
 
 /** Fail closed on skipped integration, omitted files and inconsistent producer metadata. */

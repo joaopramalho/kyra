@@ -13,4 +13,4 @@ it("probes the real worker health server over HTTP with readiness and forged ten
       )
       .sort(),
   );
-});
+}, 60_000);

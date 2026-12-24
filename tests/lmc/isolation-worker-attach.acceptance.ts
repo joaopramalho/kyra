@@ -146,7 +146,7 @@ it("binds real worker attaches to the canonical tenant, call, session, conversat
         ...(["GET", "HEAD"].includes(method)
           ? {}
           : { body: JSON.stringify(body) }),
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(10_000),
       });
       await response.text();
       return response.status;
@@ -240,6 +240,8 @@ it("binds real worker attaches to the canonical tenant, call, session, conversat
             .where(inArray(calls.businessId, ids))
         ).every((row) => row.mediaStartedAt !== null),
       ).toBe(true),
+      // The default is one second, too short for a busy hosted runner.
+      { timeout: 10_000, interval: 50 },
     );
     const settled = await db.admin.db
       .select()

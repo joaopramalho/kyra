@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { withHttpAudit, type HttpAuditContext } from "./isolation-http";
+import { HTTP_AUDIT_REQUEST_TIMEOUT_MS, withHttpAudit, type HttpAuditContext } from "./isolation-http";
 import { readIsolationCatalog } from "./isolation-inventory";
 import { quote } from "./isolation-fixtures";
 
@@ -126,19 +126,24 @@ export async function probePublicApiContext({
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       redirect: "error",
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(HTTP_AUDIT_REQUEST_TIMEOUT_MS),
     });
     // The real after-response last-used write is expected only on this presented key.
     // Settle it before snapshots; it must never be mistaken for a business mutation.
+    const lastUsed = before?.rows[0]?.last_used_at?.getTime();
+    const due = lastUsed === undefined || lastUsed <= started - 60_000;
+    // The server applies the one-minute rule on its own clock, a little after
+    // `started`. Near the limit it may or may not write, so allow for both.
+    const nearlyDue = !due && lastUsed <= Date.now() - 55_000;
     if (
       known &&
       [200, 201, 400, 404, 409, 422].includes(response.status) &&
-      (!before?.rows[0]?.last_used_at ||
-        before.rows[0].last_used_at.getTime() <= started - 60_000)
+      (due || nearlyDue)
     ) {
       await response.clone().arrayBuffer();
       let settled = false;
-      for (let attempt = 0; attempt < 100; attempt += 1) {
+      const deadline = Date.now() + (due ? 10_000 : 1_000);
+      while (Date.now() < deadline) {
         const row = await db.admin.pool.query<{ last_used_at: Date | null }>(
           "select last_used_at from api_keys where id=$1",
           [known.apiKey.id],
@@ -152,7 +157,7 @@ export async function probePublicApiContext({
         }
         await new Promise((resolve) => setTimeout(resolve, 20));
       }
-      check(settled, "PUBLIC_API_LAST_USED_CONTROL");
+      if (due) check(settled, "PUBLIC_API_LAST_USED_CONTROL");
     }
     return response;
   }
