@@ -51,6 +51,7 @@ describe("POST /api/webhooks/openai/live", () => {
   it.each([
     ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "voice_limit_reached" }))],
     ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "operational_call_limit_reached" }))],
+    ["concurrent_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "concurrent_call_limit_reached" }))],
     ["technical_problem", 503, () => mocks.startLivePhoneCall.mockRejectedValue(new Error("database down"))],
     ["technical_problem", 503, () => mocks.snapshot.mockResolvedValue(null)],
   ])("tells the owner about a call it couldn't answer: %s", async (reason, status, arrange) => {

@@ -1,6 +1,6 @@
-import { and, count, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, count, asc, desc, eq, gte, ilike, isNull, lt, or, sql } from "drizzle-orm";
 
-import { appointments, calls, contacts, conversations, conversationSessions, enqueueOutbox, inboxItems, services, staff, storageObjects, transcripts, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { appointments, calls, contacts, conversations, conversationSessions, enqueueOutbox, inboxItems, services, staff, storageObjects, tenantOperationalLimits, transcripts, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 import { billableVoiceSeconds, isNonBillableCallDisposition, visibleCallerNumber } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem, type TelemetryEventName, type TelemetryProperties } from "@lobbystack/telemetry";
 
@@ -73,6 +73,16 @@ export async function recordVoiceSnapshotLoaded(
   });
 }
 
+/** Admission refuses a call for the monthly count or for too many calls at once; the owner is told which. */
+async function isMonthlyCallCountExceeded(tx: DatabaseTransaction, businessId: string, startedAt: Date): Promise<boolean> {
+  const [limit] = await tx.select({ unlimited: tenantOperationalLimits.unlimitedVoiceCalls, count: tenantOperationalLimits.voiceCallCountLimit }).from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, businessId)).limit(1);
+  if (!limit || limit.unlimited || limit.count === null) return false;
+  const monthStart = new Date(Date.UTC(startedAt.getUTCFullYear(), startedAt.getUTCMonth(), 1));
+  const nextMonth = new Date(Date.UTC(startedAt.getUTCFullYear(), startedAt.getUTCMonth() + 1, 1));
+  const [used] = await tx.select({ count: count() }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, monthStart), lt(calls.startedAt, nextMonth), eq(calls.billingExcluded, false)));
+  return Number(used?.count ?? 0) > limit.count;
+}
+
 export async function startCall(
   context: DomainContext,
   input: {
@@ -138,9 +148,10 @@ export async function startCall(
         select app.admit_operational_voice_call(${input.businessId}::uuid,${callId}::uuid,${new Date(input.startedAt ?? Date.now())}::timestamptz,${!existing[0]}::boolean) as allowed
       `);
       if (admission.rows[0]?.allowed === false) {
+        const monthlyLimitReached = await isMonthlyCallCountExceeded(tx, input.businessId, new Date(input.startedAt ?? Date.now()));
         const error = new Error("The tenant's configured voice limit has been reached.") as Error & { status: number; code: string };
         error.status = 402;
-        error.code = "operational_call_limit_reached";
+        error.code = monthlyLimitReached ? "operational_call_limit_reached" : "concurrent_call_limit_reached";
         throw error;
       }
     }

@@ -247,6 +247,7 @@ export async function takeMessageForStaff(
 
 const UNANSWERED_REASONS = {
   usage_limit: "The monthly call limit was reached, so the call wasn't answered.",
+  concurrent_limit: "As many calls as your plan allows at once were already in progress, so the call wasn't answered.",
   technical_problem: "A technical problem stopped the call from being answered.",
 } as const;
 

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, users, withBusinessTransaction } from "@lobbystack/db";
+import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, tenantOperationalLimits, users, withBusinessTransaction } from "@lobbystack/db";
 import { cancelAppointmentInTransaction } from "./booking";
 import { startLivePhoneCall } from "./liveCalls";
 import { recordUnansweredCall, takeMessageForStaff } from "./receptionistActions";
@@ -56,6 +56,24 @@ suite("nothing about a call gets lost", () => {
     const items = await admin.db.select().from(inboxItems).where(eq(inboxItems.businessId, businessId));
     expect(items.some((item) => item.title.includes("+14155550177") && item.body?.includes("Missed call."))).toBe(true);
     expect((await alerts()).some((row) => row.body?.includes("+14155550177"))).toBe(true);
+  });
+
+  it("says whether the month's calls or the calls at once ran out", async () => {
+    const start = (sessionId: string) => startLivePhoneCall(context(), { businessId, sessionId, from: "+14155550181", to: "+14155550199" });
+    await start(`rtc_${randomUUID()}`);
+    const limit = { businessId, limitBehavior: "block_new_calls", updatedByUserId: ownerId, unlimitedVoiceMinutes: true };
+    try {
+      await admin.db.insert(tenantOperationalLimits).values({ ...limit, unlimitedVoiceCalls: true, maxConcurrentCalls: 1 });
+      await expect(start(`rtc_${randomUUID()}`)).rejects.toMatchObject({ status: 402, code: "concurrent_call_limit_reached" });
+      await admin.db.update(tenantOperationalLimits).set({ unlimitedVoiceCalls: false, voiceCallCountLimit: 1 }).where(eq(tenantOperationalLimits.businessId, businessId));
+      await expect(start(`rtc_${randomUUID()}`)).rejects.toMatchObject({ status: 402, code: "operational_call_limit_reached" });
+    } finally {
+      await admin.db.delete(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, businessId));
+    }
+    await recordUnansweredCall(context(), { businessId, reason: "concurrent_limit", from: "+14155550181" });
+    const alert = (await alerts()).find((row) => row.body?.includes("+14155550181"))!;
+    expect(alert.body).toContain("already in progress");
+    expect(alert.body).not.toContain("monthly");
   });
 
   it("never treats two hidden callers as the same person", async () => {
