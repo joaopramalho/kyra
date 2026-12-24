@@ -8,7 +8,7 @@ permissions:
 jobs:
   repeat:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -27,7 +27,7 @@ jobs:
         node-version: 22.22.1
         cache: pnpm
     - run: pnpm install --frozen-lockfile
-    - run: pnpm --filter "./packages/*" build
+    - run: pnpm build
     - continue-on-error: true
       env:
         ONLY: pilot,legacy
