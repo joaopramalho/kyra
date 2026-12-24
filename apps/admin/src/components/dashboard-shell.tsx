@@ -54,7 +54,9 @@ import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
+import { loadRouteNamespaces } from "@/i18n";
 import { resolveLocale } from "@/lib/locale";
+import { routeNamespaces } from "@/lib/route-namespaces";
 import { localizePublicPath } from "@/lib/locale-path";
 import { PilotDashboardContext, type SectionLink } from "@/lib/pilot-dashboard-context";
 
@@ -115,7 +117,7 @@ function getSidebarDefaultOpen(): boolean {
 }
 
 export function DashboardShell({ children, user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled = false }: DashboardShellProps) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
   const contentScrollRef = useRef<HTMLDivElement>(null);
@@ -128,6 +130,12 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const { sections, ...groups } = useNavigationGroups(pilotMode, pilotCapabilities, showEmail, showVoice);
   const links = [...Object.values(groups).flat(), ...sections.receptionist, ...sections.business]
     .filter((link, index, all) => all.findIndex((other) => other.href === link.href) === index);
+  // Fetched once this page has settled, so the next one opens with its words in place.
+  const upcomingCopy = [...new Set(links.flatMap((link) => routeNamespaces(link.href.split(/[?#]/)[0]!)))].join(",");
+  useEffect(() => {
+    const timer = setTimeout(() => void loadRouteNamespaces(i18n, resolveLocale(i18n.resolvedLanguage, i18n.language), upcomingCopy.split(",")).catch(() => undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [i18n, upcomingCopy]);
   const emailSettingsEnabled = showEmail && pilotCapabilities.includes("email_settings");
 
   useLayoutEffect(() => {

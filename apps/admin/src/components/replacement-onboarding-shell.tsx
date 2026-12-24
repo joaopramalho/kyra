@@ -83,8 +83,8 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
           </nav>
         ) : null}
         {legalFooter ?? <div className="flex items-center gap-4 text-xs text-muted-foreground">
-          <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/terms")} rel="noreferrer" target="_blank">{t("shell.terms")}</a>
-          <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/privacy")} rel="noreferrer" target="_blank">{t("shell.privacy")}</a>
+          <a className="relative before:absolute before:-inset-x-1.5 before:-inset-y-3 hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/terms")} rel="noreferrer" target="_blank">{t("shell.terms")}</a>
+          <a className="relative before:absolute before:-inset-x-1.5 before:-inset-y-3 hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/privacy")} rel="noreferrer" target="_blank">{t("shell.privacy")}</a>
         </div>}
       </footer>
     </div>

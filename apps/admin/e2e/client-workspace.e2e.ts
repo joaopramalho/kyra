@@ -41,6 +41,9 @@ async function capture(page: Page, name: string, viewport: { width: number; heig
 
 let full: PilotWorkspace;
 let empty: PilotWorkspace;
+/** Key names such as `login.title`, which appear when a page's copy is missing. Addresses look alike, so they are left out. */
+const showsKeys = async (page: Page) => /(?:^|\s)[a-z][A-Za-z]+(?:\.[a-z][A-Za-z]+)+(?=\s|$)/m.test((await page.locator("body").innerText()).replace(/\S*(?:@|example|\.com)\S*/g, ""));
+
 test.beforeAll(async () => {
   await mkdir(output, { recursive: true });
   full = await createPilotWorkspace(process.env.REPLACEMENT_E2E_DATABASE_URL!);
@@ -142,7 +145,7 @@ test("dark theme and French", async ({ page, baseURL }) => {
     await page.goto(path);
     await settle(page);
     problems.push(...(await pageProblems(page, false)).map((problem) => `fr ${name}: ${problem}`));
-    expect((await page.locator("main").innerText()).replace(/\S*(?:@|example)\S*/g, ""), `${name} shows a translation key`).not.toMatch(/\b[a-z]+(?:[A-Z][a-z]+)?\.[a-z]+[A-Za-z]*\.[a-zA-Z.]+\b/);
+    if (await showsKeys(page)) problems.push(`fr ${name}: translation key on screen`);
     await capture(page, `fr-${name}`, size);
   }
   expect(problems, problems.join("\n")).toEqual([]);
@@ -157,6 +160,7 @@ for (const viewport of viewports) {
     const problems: string[] = [];
     const check = async (name: string) => {
       problems.push(...(await pageProblems(page, touch)).map((problem) => `${name}: ${problem}`));
+      if (await showsKeys(page)) problems.push(`${name}: translation key on screen`);
       const width = await page.evaluate(() => document.documentElement.scrollWidth);
       if (width > viewport.width + 1) problems.push(`${name}: ${width}px wide`);
       await capture(page, `${name}-${viewport.name}`, size, false);
