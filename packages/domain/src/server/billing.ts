@@ -1,7 +1,7 @@
 import { and,eq,lt,or,sql } from "drizzle-orm";
 
 import { billingAccounts,billingCheckoutRequests,billingTransactions,billingUsageEvents,businesses,enqueueOutbox,providerEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
-import { billingErrorCodes,billingPlanCatalog,billingPlanSlugs,isPaidSubscription,type BillingPlanSlug } from "@lobbystack/shared";
+import { billingErrorCodes,billingPlanCatalog,isPaidSubscription,type BillingPlanSlug } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import type { DomainContext } from "./context";
@@ -36,35 +36,6 @@ export type WebVoiceBillingAllowance = {
 export function normalizeWebCallMaxDurationMs(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return defaultWebCallMaxDurationMs;
   return Math.min(Math.floor(value), maximumWebCallMaxDurationMs);
-}
-
-function isBillingPlan(value: string | null): value is BillingPlanSlug {
-  return value !== null && billingPlanSlugs.includes(value as BillingPlanSlug);
-}
-
-export function calculateWebVoiceBillingAllowance(input: {
-  deploymentMode: string;
-  accountPlan: string | null;
-  subscriptionState: string | null;
-  voiceSecondsUsed: number;
-  maxDurationMs?: number;
-}): WebVoiceBillingAllowance {
-  const paidState = input.subscriptionState === "active" || input.subscriptionState === "trialing" || input.subscriptionState === "past_due";
-  const plan: BillingPlanSlug = input.deploymentMode !== "cloud"
-    ? "self_host"
-    : isBillingPlan(input.accountPlan) && (input.accountPlan === "free_cloud" || paidState)
-      ? input.accountPlan
-      : "free_cloud";
-  const requested = normalizeWebCallMaxDurationMs(input.maxDurationMs);
-  const entitlement = billingPlanCatalog[plan];
-  if (entitlement.voiceSecondsIncluded === null || entitlement.overagesBillable) {
-    return { allowed: true, errorCode: null, maxDurationMs: requested, plan };
-  }
-  const remainingSeconds = Math.max(0, entitlement.voiceSecondsIncluded - input.voiceSecondsUsed);
-  if (remainingSeconds < 1) {
-    return { allowed: false, errorCode: billingErrorCodes.voiceLimitReached, maxDurationMs: 0, plan };
-  }
-  return { allowed: true, errorCode: null, maxDurationMs: Math.min(requested, Math.floor(remainingSeconds * 1_000)), plan };
 }
 
 async function loadWebVoiceBillingAllowance(

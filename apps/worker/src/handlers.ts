@@ -5,8 +5,8 @@ import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { hasSummarizableTranscript, type CallSummarizer } from "@lobbystack/agent-core";
 import { realtimeEventSchema, type JobEnvelope } from "@lobbystack/contracts";
 import { getPolarMeteredUsagePayload, type BillingUsageKind } from "@lobbystack/shared";
-import { appointments, calls, contacts, enqueueOutbox, knowledgeChunks, knowledgeDocuments, messages, notifications, phoneNumbers, storageObjects, websiteIngestionJobs, withBusinessTransaction, type Database } from "@lobbystack/db";
-import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, claimSmsDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteExpiredObjectsForBusiness, deleteSentProductEventsBefore, deleteTranscriptForRetention, enqueueBillingUsageSync, expireProspectDemos, finalizeConversationSession, loadCallSummaryInput, generateAffiliatePayoutRun, indexCrawledWebsitePage, indexDocumentText, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, loadSmsDeliveryTarget, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markCalendarConnectionSync, markKnowledgeDocumentFailed, markNotificationSent, markNotificationSkipped, cancelRetiredPhoneVerificationSend, markProductEventsSent, reconcileBillingProviderEvent, reconcileResendProviderEvent, recordAiGenerationEvent, recordCallProviderPricing, loadLiveCallForPricing, recordProductEvent, recordSmsProviderPricing, refreshBusinessSnapshot, releaseAppointmentChangeOtp, releaseNotificationDelivery, releaseSmsDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, setTransferState, updateAppointmentSyncState, updateNotificationDeliveryStatus, updateOperatorNotificationDeliveryStatus, upsertBusyBlocks, markSmsSent, chunkText, upsertWebsiteDocument, queueOnboardingFollowupEmail, type DurableAiUsage, type GeneratedCallSummary, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { calls, enqueueOutbox, knowledgeChunks, knowledgeDocuments, phoneNumbers, storageObjects, websiteIngestionJobs, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, claimSmsDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteExpiredObjectsForBusiness, deleteSentProductEventsBefore, enqueueBillingUsageSync, expireProspectDemos, finalizeConversationSession, loadCallSummaryInput, generateAffiliatePayoutRun, indexCrawledWebsitePage, indexDocumentText, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, loadSmsDeliveryTarget, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markKnowledgeDocumentFailed, markNotificationSent, markNotificationSkipped, cancelRetiredPhoneVerificationSend, markProductEventsSent, reconcileBillingProviderEvent, reconcileResendProviderEvent, recordAiGenerationEvent, recordCallProviderPricing, loadLiveCallForPricing, recordProductEvent, recordSmsProviderPricing, refreshBusinessSnapshot, releaseAppointmentChangeOtp, releaseNotificationDelivery, releaseSmsDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, updateNotificationDeliveryStatus, updateOperatorNotificationDeliveryStatus, markSmsSent, chunkText, upsertWebsiteDocument, queueOnboardingFollowupEmail, type DurableAiUsage, type GeneratedCallSummary, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { claimOperatorNotificationDelivery, isNotificationDeliveryUnsettled, isOperatorNotificationDeliveryUnsettled, correctAlertSmsUsage, estimateSmsSegments, loadOperatorNotificationDelivery, markFeedbackEmailFailed, markFeedbackEmailSent, markOperatorNotificationSent, markOperatorNotificationSkipped, queueDailyOperatorSummaries, refreshUnitEconomicsMonth, releaseOperatorNotificationDelivery, reserveAlertSmsUsage } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
 import { createWebhookSender, processWebhookDelivery, pruneApiHistory, type WebhookSender } from "@lobbystack/domain";
@@ -260,12 +260,6 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
     }
     case "snapshot.refresh":
       return { status: "completed", entityId: await refreshBusinessSnapshot(dependencies.domain, { businessId: businessIdOrThrow(job) }) };
-    case "knowledge.indexDocument": {
-      const id = String(job.payload.documentId);
-      const text = String(job.payload.text ?? "");
-      const result = await indexKnowledgeText(dependencies, { businessId: businessIdOrThrow(job), documentId: id, text });
-      return { status: "completed", entityId: `${id}:${result.chunkCount}` };
-    }
     case "knowledge.extractDocument": {
       const businessId = businessIdOrThrow(job);
       const documentId = String(job.payload.documentId);
@@ -344,29 +338,6 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         await updateWebsiteIngestion(dependencies.domain.db, { businessId: businessIdOrThrow(job), websiteIngestionJobId, status: "failed", error: "Website crawl returned no readable content." });
       }
       return { status: "completed", entityId: `${String(job.payload.jobId ?? job.jobId)}:${indexedChunks}` };
-    }
-    case "knowledge.reindexBusiness": {
-      const businessId = businessIdOrThrow(job);
-      const documents = await withBusinessTransaction(dependencies.domain.db, { businessId, actorType: "worker" }, async (tx) =>
-        await tx.select({ id: knowledgeDocuments.id, sourceUrl: knowledgeDocuments.sourceUrl, storageObjectId: knowledgeDocuments.storageObjectId }).from(knowledgeDocuments).where(eq(knowledgeDocuments.businessId, businessId)),
-      );
-      let indexedDocuments = 0;
-      for (const document of documents) {
-        if (document.storageObjectId && dependencies.storage) {
-          const source = await loadKnowledgeSource(dependencies.domain.db, { businessId, documentId: document.id });
-          if (source) {
-             const text = await extractDocumentText({ body: await dependencies.storage.getObject({ key: source.objectKey }), contentType: source.contentType });
-             await indexKnowledgeText(dependencies, { businessId, documentId: document.id, text });
-            indexedDocuments += 1;
-          }
-        } else if (document.sourceUrl && dependencies.crawler) {
-          const pages = await dependencies.crawler.crawl({ url: document.sourceUrl, limit: 1 });
-          for (const page of pages) {
-            indexedDocuments += (await indexWebsitePage(dependencies, businessId, page)) > 0 ? 1 : 0;
-          }
-        }
-      }
-      return { status: indexedDocuments > 0 ? "completed" : "skipped", entityId: `${businessId}:${indexedDocuments}` };
     }
     case "knowledge.reembedBusiness": {
       const businessId = businessIdOrThrow(job);
@@ -777,12 +748,6 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         status: "completed",
         entityId: result ? JSON.stringify(result) : `${businessId}:${deleted}`,
       };
-    }
-    case "privacy.deleteTranscript": {
-      const callId = String(job.payload.callId ?? "");
-      if (!callId) return { status: "skipped" };
-      const deleted = await deleteTranscriptForRetention(dependencies.domain, { businessId: businessIdOrThrow(job), callId });
-      return { status: deleted > 0 ? "completed" : "skipped", entityId: callId };
     }
     case "privacy.deleteRecording": {
       if (!dependencies.storage) return { status: "skipped", entityId: String(job.payload.callId ?? "") };
