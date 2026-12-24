@@ -36,7 +36,7 @@ function createEmailProvider(): SmtpEmailProvider | ResendTransactionalEmailProv
     console.info("Transactional email provider: Resend HTTPS API.");
     return new ResendTransactionalEmailProvider({
       apiKey,
-      from: process.env.EMAIL_FROM ?? "Kyra <no-reply@localhost>",
+      from: process.env.EMAIL_FROM ?? "Lead My Company <no-reply@localhost>",
       ...(process.env.EMAIL_REPLY_TO ? { replyTo: process.env.EMAIL_REPLY_TO } : {}),
     });
   }
@@ -51,7 +51,7 @@ function createEmailProvider(): SmtpEmailProvider | ResendTransactionalEmailProv
     secure: process.env.SMTP_SECURE === "true",
     username: process.env.SMTP_USERNAME ?? "",
     password: process.env.SMTP_PASSWORD ?? "",
-    from: process.env.EMAIL_FROM ?? "Kyra <no-reply@localhost>",
+    from: process.env.EMAIL_FROM ?? "Lead My Company <no-reply@localhost>",
     ...(process.env.EMAIL_REPLY_TO ? { replyTo: process.env.EMAIL_REPLY_TO } : {}),
   });
 }
@@ -213,7 +213,7 @@ async function main(): Promise<void> {
   const assistantResponder = createAssistantResponder(assistantDomain);
   const callbackDialer = createOpenAiSipCallbackDialer();
   const twilioMedia = createTwilioMediaClient();
-  if (!callbackDialer) console.info("Kyra AI callbacks are off (set CALLBACK_VOICE_PROVIDER=openai_sip). Missed callers get texts instead.");
+  if (!callbackDialer) console.info("AI callbacks are off (set CALLBACK_VOICE_PROVIDER=openai_sip). Missed callers get texts instead.");
   const dependencies: WorkerDependencies = {
     domain: assistantDomain,
     realtime,

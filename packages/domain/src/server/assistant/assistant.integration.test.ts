@@ -89,7 +89,7 @@ describe.skipIf(!testUrl)("Kyra against PostgreSQL with RLS", () => {
     expect(repeat.action).toBe("repeat");
     const texts = await outboundTexts(business.id);
     expect(texts).toHaveLength(1);
-    expect(texts[0]!.body).toContain("Kyra");
+    expect(texts[0]!.body).toContain("the virtual receptionist for");
     expect(texts[0]!.body).toContain("Reply STOP");
     const contact = (await admin!.db.select({ status: contacts.smsConsentStatus, source: contacts.smsConsentSource }).from(contacts).where(and(eq(contacts.businessId, business.id), eq(contacts.phone, from))))[0];
     expect(contact).toEqual({ status: "subscribed", source: "missed_call_inbound" });

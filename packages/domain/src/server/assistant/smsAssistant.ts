@@ -14,8 +14,8 @@ export const MAX_AI_SMS_REPLIES_PER_DAY = 25;
 const HISTORY_LIMIT = 20;
 
 const CALLING_NOW: Record<AssistantLanguage, string> = {
-  en: "Great, Kyra is calling you now.",
-  es: "Perfecto, Kyra le está llamando ahora.",
+  en: "Great, we're calling you now.",
+  es: "Perfecto, le estamos llamando ahora.",
 };
 
 export type SmsReplyPlan =

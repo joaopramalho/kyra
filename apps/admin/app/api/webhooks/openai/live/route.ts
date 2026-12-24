@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { buildPhoneSessionConfig } from "@lobbystack/agent-core/live/session";
 import { finishLiveCall, getCachedBusinessSnapshot, loadCallbackContext, recordUnansweredCall, resolveMissedCallCallback, startLivePhoneCall } from "@lobbystack/domain";
-import { ASSISTANT_NAME, isPilotMode, visibleCallerNumber } from "@lobbystack/shared";
+import { isPilotMode, visibleCallerNumber } from "@lobbystack/shared";
 import type { BusinessContextSnapshot } from "@lobbystack/shared";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { createWorkerDomainContext } from "@/lib/domain-context";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         await client.live.sessions.reject(sessionId, { status_code: 503 });
         return new NextResponse(null, { status: 200 });
       }
-      const greetingOverride = `Hi, this is ${ASSISTANT_NAME}, the virtual receptionist for ${snapshot.displayName}, returning your call. How can I help?`;
+      const greetingOverride = `Hi, this is the virtual receptionist for ${snapshot.displayName}, returning your call. How can I help?`;
       return await answerCall(client, { sessionId, businessId: callback.businessId, snapshot, from: context.callerPhone, to: phoneFromSipHeader(header("from")) ?? "callback", greetingOverride });
     } catch {
       console.error(JSON.stringify({ event: "live.setup.failed", operation: "callback_setup", reason: "call_setup_failed", sessionId, businessId: callback.businessId }));

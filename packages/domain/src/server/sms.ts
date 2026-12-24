@@ -29,7 +29,7 @@ export function isTwilioMediaUrl(value: string): boolean {
 const SMS_STOP_KEYWORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "END", "QUIT", "CANCEL"]);
 const SMS_START_KEYWORDS = new Set(["START", "UNSTOP", "SUBSCRIBE"]);
 const SMS_HELP_KEYWORDS = new Set(["HELP"]);
-const SMS_HELP_REPLY = process.env.SMS_HELP_REPLY?.trim() || "Kyra the Receptionist: For help, reply with your question or call the business directly. Reply STOP to opt out.";
+const SMS_HELP_REPLY = process.env.SMS_HELP_REPLY?.trim() || "Lead My Company: For help, reply with your question or call the business directly. Reply STOP to opt out.";
 const SMS_START_REPLY = "You are subscribed again. Reply HELP for help or STOP to opt out.";
 
 export type SmsConsentUpdate = { status: "subscribed" | "opted_out"; source: string };

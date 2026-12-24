@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,6 +14,16 @@ describe("LMC public identity", () => {
     const source = read("apps/landing/src/lib/seo.ts");
     expect(source).toContain("SITE_URL = brand.url");
     expect(source).toContain("SITE_NAME = brand.name");
+  });
+  it("never tells a customer the old product name", () => {
+    // A comment, a regular expression or an internal header may still name it. Quoted text may not.
+    // The SMS consent sentence is legal text, and the operator console is internal.
+    const files = execFileSync("git", ["ls-files", "apps/admin/app", "apps/admin/src", "apps/worker/src", "packages/*/src/**"], { encoding: "utf8" }).split("\n")
+      .filter((path) => /\.tsx?$/.test(path) && !/\.(test|e2e)\.tsx?$/.test(path) && !/operatorSmsConsent|superadmin-/.test(path));
+    expect(files.length).toBeGreaterThan(500);
+    const named = files.flatMap((path) => read(path).split("\n")
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && /["'`>][^"'`]*\b(Kyra(?!\|)|Key 20)\b/.test(line)).map((line) => `${path}: ${line.trim()}`));
+    expect(named).toEqual([]);
   });
   it("uses LMC copy in both dashboard locales", () => {
     for (const locale of ["en", "fr"]) {

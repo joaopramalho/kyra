@@ -1,4 +1,4 @@
-// Kyra the Receptionist (Key 20): rules that both the dashboard and the server need.
+// Receptionist rules that both the dashboard and the server need.
 // The server is the authority: every check here is enforced again in the
 // domain layer before anything is sent, dialled or saved.
 
@@ -38,8 +38,6 @@ export function tierAllows(settings: { serviceTier: string; backOfficeEnabled?: 
 
 export type AssistantLanguage = "en" | "es";
 
-/** The assistant's name in every greeting and text. Businesses can't rename her yet. */
-export const ASSISTANT_NAME = "Kyra";
 
 // Fixed safety wording. Companies can't edit it and the AI never paraphrases it:
 // it's sent as-is before any AI reply.
@@ -162,15 +160,15 @@ export function renderTextBack(settings: TextBackSettings, language: AssistantLa
   const custom = settings.customMessage?.trim().replaceAll("{business}", name);
   const lines = language === "es"
     ? [
-      custom || `Hola, habla ${ASSISTANT_NAME}, la recepcionista virtual de ${name}. Perdimos su llamada. ¿En qué le podemos ayudar?`,
+      custom || `Hola, habla la recepcionista virtual de ${name}. Perdimos su llamada. ¿En qué le podemos ayudar?`,
       settings.photoRequestsEnabled ? "Puede enviar fotos del problema a este número." : "",
-      offerCall ? `Responda SÍ y ${ASSISTANT_NAME} le llamará ahora mismo.` : "",
+      offerCall ? "Responda SÍ y le llamamos ahora mismo." : "",
       "Responda STOP para no recibir más mensajes.",
     ]
     : [
-      custom || `Hi, this is ${ASSISTANT_NAME}, the virtual receptionist for ${name}. Sorry we missed your call. How can we help?`,
+      custom || `Hi, this is the virtual receptionist for ${name}. Sorry we missed your call. How can we help?`,
       settings.photoRequestsEnabled ? "You can text photos of the problem to this number." : "",
-      offerCall ? `Reply YES and ${ASSISTANT_NAME} will call you right now.` : "",
+      offerCall ? "Reply YES and we'll call you right now." : "",
       "Reply STOP to opt out.",
     ];
   return lines.filter(Boolean).join(" ");
@@ -181,6 +179,6 @@ export function missedCallGreeting(settings: { businessName: string; voiceCallba
   if (custom) return custom;
   const name = settings.businessName.trim() || "us";
   return settings.voiceCallbackEnabled && settings.callbackMode === "automatic"
-    ? `Thanks for calling ${name}. Everyone is busy right now. ${ASSISTANT_NAME}, our virtual receptionist, will call you back in about a minute. To skip the call, reply STOP to our text.`
+    ? `Thanks for calling ${name}. Everyone is busy right now. Our virtual receptionist will call you back in about a minute. To skip the call, reply STOP to our text.`
     : `Thanks for calling ${name}. Everyone is busy right now, so we're texting you. Reply to that text and we'll take care of you.`;
 }

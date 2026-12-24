@@ -217,7 +217,7 @@ function wroteThisNumber(businessId: string, digits: string): SQL<boolean> {
   return sql<boolean>`"contacts"."id" in (
     select l.contact_id from lmc_messages m join lmc_leads l on l.id = m.lead_id and l.tenant_id = m.tenant_id
     where m.tenant_id = ${businessId}::uuid and m.direction = 'lead' and l.contact_id is not null
-      and regexp_replace(m.body, '\\D', '', 'g') like ${`%${digits}%`})`;
+      and m.body ~ ${digits.split("").join("\\D*")})`;
 }
 
 /** Contacts whose number is written in this contact's emails. */
