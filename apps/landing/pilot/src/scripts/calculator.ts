@@ -33,5 +33,6 @@ if (root) {
 
   pick("controls").hidden = false
   root.addEventListener("input", update)
+  root.addEventListener("input", () => { pick("label").textContent = "Your numbers" }, { once: true })
   update()
 }

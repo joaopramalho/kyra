@@ -1,0 +1,22 @@
+---
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
+// Phones only. phoneBar.ts tucks it away while the same two buttons are already
+// on screen; without a script it simply stays.
+---
+<nav class="phone-bar" data-phone-bar aria-label="Quick actions">
+  <a class="button" href={demoPhone.href} aria-label={`Hear it: call ${demoPhone.label}`}>Hear it</a>
+  <a class="button secondary" href={bookingUrl}>Book a demo</a>
+</nav>
+<style>
+  .phone-bar { display: none; }
+  @media (max-width: 760px) {
+    .phone-bar { position: fixed; inset: auto 0 0; z-index: 20; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 12px var(--gutter) calc(12px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--border); transition: translate 200ms var(--ease-out), visibility 200ms; }
+    .phone-bar[data-away] { translate: 0 100%; visibility: hidden; }
+    .phone-bar .button { justify-content: center; min-height: 48px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .phone-bar { transition: none; } }
+</style>
+<style is:global>
+  /* Room for the bar below the footer. */
+  @media (max-width: 760px) { body:has(.phone-bar) { padding-bottom: calc(73px + env(safe-area-inset-bottom)); } }
+</style>

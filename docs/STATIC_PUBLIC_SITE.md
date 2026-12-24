@@ -34,6 +34,17 @@ This supersedes the "no JavaScript" and "18 files" statements above. The home pa
 - Film: `film/` holds the brand film at 16:9 and 9:16, 720p and about 3 MB each, plus a 1080p 16:9 file (5.6 MB) for large screens on a fast connection. Nothing downloads until a visitor presses play; upright screens get the 9:16 cut.
 - Unchanged: no forms, analytics or outbound connections.
 
+## Light home page (2026-12-24)
+
+This supersedes the "Home page film" section above wherever they differ.
+
+- The scroll-driven scene and its canvas script are gone. The page is plain sections in reading order: hero, example call, calculator, how it works, control, calls by trade, questions, close. Nothing depends on scrolling to appear.
+- Colors live in `apps/landing/src/layouts/pilot.astro`: white and pale blue backgrounds, dark text, navy only behind the closing call to action. The contact and legal pages share them; their text did not change.
+- The logo file uses the approved light-background artwork. Its URL carries `?v=2`, so nobody sees a cached white-text logo on white.
+- `Control.astro` and `Questions.astro` describe current product behavior (pricing, transfer, emergencies, booking, Spanish). Check `packages/shared/src/assistant.ts` and `transferPolicy.ts` before editing them. The receptionist tells callers to call 911; it never calls 911 itself.
+- **Before launch:** `Control.astro` holds a visible photo placeholder (`data-placeholder="technician-photo"`). Replace it with a real photo, and add the file to `publicFiles` and the allowed extensions in `scripts/verify-pilot-static.mjs`.
+- Scripts on the home page: the calculator, the film player and `phoneBar.ts`, which hides the phone action bar while the same buttons are already on screen.
+
 ## Publishing
 
 This section supersedes the noindex, robots and `[FILL]` notes above.

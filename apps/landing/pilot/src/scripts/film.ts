@@ -46,7 +46,7 @@ function setUpPlayer(player: HTMLDialogElement, video: HTMLVideoElement, seek: H
       const tall = window.matchMedia("(max-aspect-ratio: 1/1)").matches
       video.src = (tall ? link.dataset.tall : wantsHd() && link.dataset.hd) || link.href
       video.style.setProperty("--ratio", tall ? "0.5625" : "1.7778")
-      root.setAttribute("data-watching", "") // Holds the page still, and scene.ts with it.
+      root.setAttribute("data-watching", "") // Holds the page still.
       player.showModal()
       progress()
       play()

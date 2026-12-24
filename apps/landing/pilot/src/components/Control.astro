@@ -1,0 +1,30 @@
+---
+// Each line describes behavior in packages/agent-core and packages/shared
+// (assistant.ts, transferPolicy.ts). Check there before editing.
+const rules = [
+  ["Pricing", "It answers price questions from the information you give it. It’s told never to make one up, so anything else waits for you."],
+  ["Talking to a person", "A caller can ask for a real person. You choose the number and when transfers are allowed. If nobody can take the call, it offers to take a message."],
+  ["Emergencies", "For a gas smell, carbon monoxide, smoke or fire, it tells the caller to get out and call 911. For sparks or wet wiring, it says to stay away and not touch it, and to call 911 if there’s smoke, fire or an injury. Your team gets an urgent message. It doesn’t call 911 itself."],
+] as const
+---
+<section class="control" aria-labelledby="control-title">
+  <!-- PHOTO PLACEHOLDER: replace this figure with a real photo of a technician at work before launch. -->
+  <figure data-placeholder="technician-photo"><figcaption><strong>Photo placeholder</strong>A technician on a job, hands full, phone ringing. Replace before launch.</figcaption></figure>
+  <div>
+    <h2 id="control-title">You stay in control</h2>
+    <dl>{rules.map(([name, body]) => <div><dt>{name}</dt><dd>{body}</dd></div>)}</dl>
+  </div>
+</section>
+<style>
+  .control { padding: clamp(72px, 12vh, 128px) var(--gutter); background: var(--wash); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px clamp(40px, 6vw, 104px); }
+  figure { margin: 0; min-height: 320px; display: grid; align-items: end; padding: 24px; border: 2px dashed #7485bd; border-radius: 20px; background: #fff; }
+  figcaption { max-width: 22em; font-size: 16px; line-height: 1.5; color: var(--text); }
+  strong { display: block; color: var(--ink); }
+  h2 { margin: 0 0 32px; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
+  dl { margin: 0; }
+  dl div { padding: 24px 0; border-top: 1px solid var(--border); }
+  dl div:last-child { padding-bottom: 0; }
+  dt { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+  dd { margin: 8px 0 0; max-width: 38em; font-size: 17px; line-height: 1.6; color: var(--text); }
+  @media (max-width: 860px) { .control { grid-template-columns: minmax(0, 1fr); } figure { min-height: 0; aspect-ratio: 16 / 10; } }
+</style>

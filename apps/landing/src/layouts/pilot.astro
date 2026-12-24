@@ -17,7 +17,7 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     {!indexable && <meta name="robots" content="noindex, nofollow" />}
-    <meta name="theme-color" content="#060C1B" />
+    <meta name="theme-color" content="#FFFFFF" />
     <meta http-equiv="Content-Security-Policy" content={csp} />
     <link rel="canonical" href={new URL(canonicalPath, brand.url).toString()} />
     <meta property="og:type" content="website" />
@@ -36,9 +36,9 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
   </head>
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
-    <header class="top-bar">
-      <a class="wordmark" href="/" aria-label="Lead My Company home"><img src={brand.logoPath} width="139" height="40" alt="" /></a>
-      <nav aria-label="Main navigation"><a class="sign-in" href={signInUrl}>Sign in</a><a class="button" href={bookingUrl}>Book a demo</a></nav>
+    <header class:list={["top-bar", { home: interactive }]}>
+      <a class="wordmark" href="/" aria-label="Lead My Company home"><img src={`${brand.logoPath}?v=2`} width="139" height="40" alt="" /></a>
+      <nav aria-label="Main navigation"><a class="sign-in" href={signInUrl}>Sign in</a><a class="button secondary" href={bookingUrl}>Book a demo</a></nav>
     </header>
     <main id="main-content" class:list={[{ document_page: !interactive }]}><slot /></main>
     <footer class="site-footer">
@@ -52,32 +52,40 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
   @font-face { font-family: "Geist Serif"; src: url("/fonts/geist-serif-latin-400-normal.woff2") format("woff2"); font-style: normal; font-weight: 400; font-display: swap; }
   :global(:root) {
     --font-geist: "Geist"; --font-serif: "Geist Serif", Georgia, serif;
-    --night: #060c1b; --signal: #4d70ff; --signal-soft: #8ea4ff; --mist: #aab4cf;
-    --background: var(--night); --foreground: #fff; --muted-foreground: var(--mist); --border: #1f2a4a;
+    --ink: #060c1b; --text: #3d4766; --blue: #3452e0; --navy: #0b1840; --wash: #f0f4ff;
+    --background: #fff; --foreground: var(--ink); --muted-foreground: var(--text); --border: #cfd8f2;
     --gutter: clamp(20px, 5vw, 80px);
   }
-  :global(html) { scroll-padding-top: 96px; color-scheme: dark; background: var(--night); }
-  :global(body) { margin: 0; color: var(--foreground); background: var(--night); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
-  :global(a:focus-visible) { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
-  :global(.button) { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: #fff; color: var(--night); font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color 160ms var(--ease-out); }
-  :global(.button:hover) { background: #dbe2ff; }
-  .top-bar { position: fixed; inset: 0 0 auto; z-index: 20; padding: 16px var(--gutter); display: flex; align-items: center; justify-content: space-between; gap: 16px; background: linear-gradient(var(--night) 30%, transparent); }
+  :global(html) { scroll-padding-top: 96px; color-scheme: light; background: #fff; }
+  :global(body) { margin: 0; color: var(--foreground); background: #fff; font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
+  :global(a:focus-visible) { outline: 2px solid var(--blue); outline-offset: 4px; }
+  :global(.button) { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1.5px solid transparent; border-radius: 999px; background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color 160ms var(--ease-out); }
+  :global(.button:hover) { background: #2540bd; }
+  :global(.button.secondary) { background: #fff; color: var(--ink); border-color: var(--blue); }
+  :global(.button.secondary:hover) { background: #e3eaff; }
+  .top-bar { position: sticky; top: 0; z-index: 20; padding: 14px var(--gutter); display: flex; align-items: center; justify-content: space-between; gap: 16px; background: #fff; border-bottom: 1px solid var(--border); }
   .wordmark img { display: block; width: auto; height: 36px; }
   nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; }
-  nav a:not(.button) { color: var(--mist); font-size: 15px; text-decoration: none; }
-  nav a:not(.button):hover { color: #fff; }
-  .document_page { max-width: 1120px; min-height: 70vh; margin-inline: auto; padding: 144px var(--gutter) 96px; }
-  .site-footer { padding: 32px var(--gutter); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; border-top: 1px solid var(--border); color: var(--mist); font-size: 14px; }
+  nav a:not(.button) { color: var(--text); font-size: 15px; text-decoration: none; }
+  nav a:not(.button):hover { color: var(--blue); }
+  .document_page { max-width: 1120px; min-height: 70vh; margin-inline: auto; padding: 80px var(--gutter) 96px; }
+  .site-footer { padding: 32px var(--gutter); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 24px; border-top: 1px solid var(--border); color: var(--text); font-size: 14px; }
   .site-footer p { margin: 0; }
   .site-footer nav a:not(.button) { font-size: 14px; padding-block: 4px; }
-  .skip-link { position: absolute; left: 24px; top: -100px; padding: 12px 16px; background: #fff; color: var(--night); z-index: 30; }
+  .skip-link { position: absolute; left: 24px; top: -100px; padding: 12px 16px; background: var(--blue); color: #fff; z-index: 30; }
   .skip-link:focus { top: 12px; }
   :global(.document) { max-width: 720px; }
   :global(.document h1) { font-size: clamp(32px, 5vw, 48px); font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; margin: 0 0 24px; }
   :global(.document h2) { margin: 48px 0 16px; font-size: 20px; font-weight: 600; }
-  :global(.document p), :global(.document dd), :global(.document li) { color: var(--mist); line-height: 1.7; }
-  :global(.document a) { color: var(--signal-soft); }
+  :global(.document p), :global(.document dd), :global(.document li) { color: var(--text); line-height: 1.7; }
+  :global(.document a) { color: var(--blue); text-decoration: underline; text-underline-offset: 3px; }
   :global(.document dt) { margin-top: 24px; font-weight: 500; }
   :global(.document dd) { margin: 8px 0 0; }
-  @media (max-width: 640px) { .sign-in { display: none; } .wordmark img { height: 32px; } }
+  /* On a phone the home page has its own bar of actions, so the header keeps only sign-in. */
+  @media (max-width: 760px) {
+    .top-bar { position: static; padding-block: 10px; }
+    .top-bar:not(.home) .sign-in, .home .button { display: none; }
+    .sign-in { display: inline-flex; align-items: center; min-height: 44px; }
+    .wordmark img { height: 32px; }
+  }
 </style>
