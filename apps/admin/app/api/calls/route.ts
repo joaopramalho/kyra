@@ -32,7 +32,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = await readJson(request) as { providerCallId?: string; from?: string; to?: string; transport?: string };
+    const body = (await readJson(request) ?? {}) as { providerCallId?: string; from?: string; to?: string; transport?: string };
     if (!body.providerCallId || !body.from || !body.to) return NextResponse.json({ error: "businessId, providerCallId, from, and to are required." }, { status: 400 });
     // startCall runs as the worker and trusts its caller, so the role check stays here.
     const businessId = await withOperatorTransaction(request, async ({ businessId }) => businessId, { minimumRole: "business_admin" });

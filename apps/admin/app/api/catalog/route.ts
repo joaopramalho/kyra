@@ -2,14 +2,14 @@ import { NextResponse } from "next/server";
 
 import { createService, listCatalog, updateBusinessIntakePolicy } from "@lobbystack/domain";
 import { serviceIntakePolicySchema, type ServiceIntakePolicy } from "@lobbystack/shared";
-import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
+import { asApiResponse, jsonError, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
 
 function requiredString(value: unknown, field: string, maxLength: number): string {
   if (typeof value !== "string" || !value.trim() || value.trim().length > maxLength) {
-    throw new Error(`${field} is invalid.`);
+    throw jsonError(`${field} is invalid.`);
   }
   return value.trim();
 }
@@ -28,12 +28,12 @@ export async function POST(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "services" });
     const body = await readJson(request);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error("A service object is required.");
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw jsonError("A service object is required.");
     const input = body as Record<string, unknown>;
-    if (input.businessId !== undefined && input.businessId !== businessId) throw new Error("businessId does not match the active workspace.");
+    if (input.businessId !== undefined && input.businessId !== businessId) throw jsonError("businessId does not match the active workspace.");
     const durationMinutes = typeof input.durationMinutes === "number" ? input.durationMinutes : Number(input.durationMinutes);
-    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1_440) throw new Error("durationMinutes is invalid.");
-    if (input.active !== undefined && typeof input.active !== "boolean") throw new Error("active is invalid.");
+    if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1_440) throw jsonError("durationMinutes is invalid.");
+    if (input.active !== undefined && typeof input.active !== "boolean") throw jsonError("active is invalid.");
     const name = requiredString(input.name, "name", 160);
     const slug = requiredString(input.slug ?? name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), "slug", 160);
     const description = input.description === undefined || input.description === null ? undefined : requiredString(input.description, "description", 2_000);
@@ -49,9 +49,9 @@ export async function PATCH(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "services" });
     const body = await readJson(request);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error("A business intake policy is required.");
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw jsonError("A business intake policy is required.");
     const input = body as Record<string, unknown>;
-    if (input.businessId !== undefined && input.businessId !== businessId) throw new Error("businessId does not match the active workspace.");
+    if (input.businessId !== undefined && input.businessId !== businessId) throw jsonError("businessId does not match the active workspace.");
     const intakePolicy = serviceIntakePolicySchema.parse(input.intakePolicy) as unknown as ServiceIntakePolicy;
     await updateBusinessIntakePolicy(createDomainContext(), { userId: session.user.id, businessId, intakePolicy });
     return NextResponse.json({ ok: true });

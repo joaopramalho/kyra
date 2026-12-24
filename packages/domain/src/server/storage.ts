@@ -27,9 +27,9 @@ export async function createUpload(
   input: { userId: string; businessId: string; purpose: string; fileName: string; contentType: string; length: number; checksum?: string | undefined },
   storage: StorageProvider,
 ): Promise<{ objectId: string; key: string; url: string; headers?: Record<string, string> }> {
-  if (!isAllowedUploadContentType(input.purpose, input.contentType)) throw new Error(`Content type is not allowed for ${input.purpose} uploads.`);
-  if (input.purpose === "knowledge" && !input.checksum) throw new Error("Knowledge uploads require a SHA-256 checksum.");
-  if (input.purpose === "knowledge" && input.length > 10 * 1024 * 1024) throw new Error("Documents must be 10 MB or smaller.");
+  if (!isAllowedUploadContentType(input.purpose, input.contentType)) throw Object.assign(new Error(`Content type is not allowed for ${input.purpose} uploads.`), { status: 400 });
+  if (input.purpose === "knowledge" && !input.checksum) throw Object.assign(new Error("Knowledge uploads require a SHA-256 checksum."), { status: 400 });
+  if (input.purpose === "knowledge" && input.length > 10 * 1024 * 1024) throw Object.assign(new Error("Documents must be 10 MB or smaller."), { status: 400 });
   const objectId = randomUUID();
   const key = `${input.businessId}/${input.purpose}/${objectId}/${input.fileName.replace(/[^a-zA-Z0-9._-]/g, "_")}`;
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
@@ -50,15 +50,15 @@ export async function finalizeUpload(
     await requireBusinessMembership(tx, input);
     const row = (await tx.select().from(storageObjects).where(and(eq(storageObjects.id, input.objectId), eq(storageObjects.businessId, input.businessId), eq(storageObjects.status, "pending"))).limit(1))[0];
     if (!row) {
-      throw new Error("Upload is missing or already finalized.");
+      throw Object.assign(new Error("Upload is missing or already finalized."), { status: 404 });
     }
     return row;
   });
   const metadata = await storage.headObject({ key: object.objectKey });
-  if (!isAllowedUploadContentType(object.purpose, input.contentType)) throw new Error(`Content type is not allowed for ${object.purpose} uploads.`);
-  if (object.purpose === "knowledge" && (!input.checksum || !object.checksum)) throw new Error("Knowledge uploads require a SHA-256 checksum.");
+  if (!isAllowedUploadContentType(object.purpose, input.contentType)) throw Object.assign(new Error(`Content type is not allowed for ${object.purpose} uploads.`), { status: 400 });
+  if (object.purpose === "knowledge" && (!input.checksum || !object.checksum)) throw Object.assign(new Error("Knowledge uploads require a SHA-256 checksum."), { status: 400 });
   if (!metadata || metadata.length !== input.length || metadata.length !== object.contentLength || metadata.contentType !== input.contentType || metadata.contentType !== object.contentType || (object.checksum && input.checksum !== object.checksum) || (input.checksum && metadata.checksum !== input.checksum)) {
-    throw new Error("Uploaded object metadata does not match the requested upload.");
+    throw Object.assign(new Error("Uploaded object metadata does not match the requested upload."), { status: 400 });
   }
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
@@ -67,10 +67,10 @@ export async function finalizeUpload(
       await tx.select({ id: businesses.id }).from(businesses).where(eq(businesses.id, input.businessId)).for("update");
       const plan = await resolveBusinessBillingPlan(tx, input.businessId);
       const limit = getKnowledgeStorageLimitBytes(plan);
-      if (limit !== null && await getKnowledgeStorageUsageBytes(tx, input.businessId) + metadata.length > limit) throw new Error(`Knowledge storage limit reached. ${Math.ceil(limit / 1024 / 1024)} MB is included on this plan.`);
+      if (limit !== null && await getKnowledgeStorageUsageBytes(tx, input.businessId) + metadata.length > limit) throw Object.assign(new Error(`Knowledge storage limit reached. ${Math.ceil(limit / 1024 / 1024)} MB is included on this plan.`), { status: 409, code: "knowledge_storage_limit" });
     }
     const finalized = await tx.update(storageObjects).set({ status: "ready", contentLength: metadata.length, contentType: metadata.contentType, ...(metadata.checksum ? { checksum: metadata.checksum } : {}), updatedAt: new Date() }).where(and(eq(storageObjects.id, input.objectId), eq(storageObjects.businessId, input.businessId), eq(storageObjects.status, "pending"))).returning({ id: storageObjects.id });
-    if (!finalized.length) throw new Error("Upload is missing or already finalized.");
+    if (!finalized.length) throw Object.assign(new Error("Upload is missing or already finalized."), { status: 404 });
     if (object.purpose === "knowledge") {
       const [document] = await tx.insert(knowledgeDocuments).values({
         businessId: input.businessId,
@@ -127,7 +127,7 @@ export async function createObjectDownload(
     )).limit(1))[0] ?? null;
   });
   if (!object) {
-    throw new Error("Object not found.");
+    throw Object.assign(new Error("Object not found."), { status: 404 });
   }
   const url = await storage.createDownloadUrl({
     key: object.objectKey,

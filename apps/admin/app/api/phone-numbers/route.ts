@@ -26,7 +26,7 @@ export async function DELETE(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { phoneNumberId?: string };
+    const body = (await readJson(request) ?? {}) as { phoneNumberId?: string };
     if (!businessId || !body.phoneNumberId) return NextResponse.json({ error: "businessId and phoneNumberId are required." }, { status: 400 });
     await schedulePhoneNumberRelease(createDomainContext(), { userId: session.user.id, businessId, phoneNumberId: body.phoneNumberId });
     return NextResponse.json({ status: "scheduled" });

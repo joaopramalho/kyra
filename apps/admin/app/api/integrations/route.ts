@@ -45,8 +45,8 @@ export async function GET(request: Request) {
       if (googleConnection) {
         try {
           calendarOptions = await calendarDiscovery(session.user.id, businessId, googleConnection.id);
-        } catch (error) {
-          discoveryError = error instanceof Error ? error.message : "Calendar discovery failed.";
+        } catch {
+          discoveryError = "Calendars could not be loaded. Reconnect Google Calendar if this continues.";
         }
       }
       return NextResponse.json({
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { connectionId?: string };
+    const body = (await readJson(request) ?? {}) as { connectionId?: string };
     if (!businessId || !body.connectionId) return NextResponse.json({ error: "businessId and connectionId are required." }, { status: 400 });
     await withOperatorTransaction(request, async () => undefined, { minimumRole: "business_admin", pilotCapability: "integrations" });
     await refreshCalendar(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId });

@@ -12,7 +12,7 @@ const updateSchema = z.object({
   title: z.string().trim().min(1).exactOptional(),
   content: z.string().trim().min(1).exactOptional(),
   tags: z.array(z.string()).exactOptional(),
-  priority: z.number().int().exactOptional(),
+  priority: z.int32().exactOptional(),
   active: z.boolean().exactOptional(),
 }).strict();
 

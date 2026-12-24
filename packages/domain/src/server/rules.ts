@@ -40,9 +40,9 @@ export async function updateAgentRule(
       ...(input.active !== undefined ? { active: input.active } : {}),
       updatedAt: new Date(),
     };
-    if (Object.keys(values).length === 1) throw new Error("At least one rule field is required.");
+    if (Object.keys(values).length === 1) throw Object.assign(new Error("At least one rule field is required."), { status: 400 });
     const [rule] = await tx.update(agentRules).set(values).where(and(eq(agentRules.id, input.ruleId), eq(agentRules.businessId, input.businessId))).returning({ id: agentRules.id });
-    if (!rule) throw new Error("Agent rule not found.");
+    if (!rule) throw Object.assign(new Error("Agent rule not found."), { status: 404 });
     await publishRulesChanged(tx, input.businessId, rule.id, `agent-rule:${rule.id}:updated:${Date.now()}`);
   });
 }
@@ -51,7 +51,7 @@ export async function deleteAgentRule(context: DomainContext, input: { userId: s
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     const [rule] = await tx.delete(agentRules).where(and(eq(agentRules.id, input.ruleId), eq(agentRules.businessId, input.businessId))).returning({ id: agentRules.id });
-    if (!rule) throw new Error("Agent rule not found.");
+    if (!rule) throw Object.assign(new Error("Agent rule not found."), { status: 404 });
     await publishRulesChanged(tx, input.businessId, rule.id, `agent-rule:${rule.id}:deleted`);
   });
 }
@@ -60,7 +60,7 @@ export async function reorderAgentRules(context: DomainContext, input: { userId:
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     const rules = await tx.select({ id: agentRules.id }).from(agentRules).where(and(eq(agentRules.businessId, input.businessId), inArray(agentRules.id, input.ruleIds)));
-    if (rules.length !== input.ruleIds.length || new Set(input.ruleIds).size !== input.ruleIds.length) throw new Error("The rule order does not match this business.");
+    if (rules.length !== input.ruleIds.length || new Set(input.ruleIds).size !== input.ruleIds.length) throw Object.assign(new Error("The rule order does not match this business."), { status: 409 });
     for (const [sortOrder, ruleId] of input.ruleIds.entries()) {
       await tx.update(agentRules).set({ sortOrder, updatedAt: new Date() }).where(and(eq(agentRules.id, ruleId), eq(agentRules.businessId, input.businessId)));
     }

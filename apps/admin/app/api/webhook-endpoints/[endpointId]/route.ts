@@ -15,7 +15,7 @@ export async function PATCH(request: Request, { params }: Context) {
     const { session, businessId } = await requireOperatorBusiness(request);
     const { endpointId } = await params;
     if (!isUuid(endpointId)) return NextResponse.json({ error: "endpointId must be a UUID.", code: "invalid_request" }, { status: 400 });
-    const body = await readJson(request) as { url?: unknown; events?: unknown; description?: unknown; status?: unknown };
+    const body = (await readJson(request) ?? {}) as { url?: unknown; events?: unknown; description?: unknown; status?: unknown };
     const endpoint = await updateWebhookEndpoint(createDomainContext(), {
       businessId,
       manager: { kind: "operator", userId: session.user.id },

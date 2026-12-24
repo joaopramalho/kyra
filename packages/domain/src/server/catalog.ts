@@ -39,7 +39,7 @@ export async function updateBusinessIntakePolicy(context: DomainContext, input: 
       await tx.update(receptionistProfiles).set({ intakePolicy: policy, updatedAt: new Date() }).where(eq(receptionistProfiles.businessId, input.businessId));
     } else {
       const [business] = await tx.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
-      if (!business) throw new Error("Business not found.");
+      if (!business) throw Object.assign(new Error("Business not found."), { status: 404 });
       await tx.insert(receptionistProfiles).values({ businessId: input.businessId, greeting: `Thank you for calling ${business.name}.`, tone: "professional", summary: business.name, bookingPolicy: "Confirm availability before booking.", transferMode: "on_request", appointmentChangePolicy: defaultAppointmentChangePolicy, intakePolicy: policy });
     }
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.businessId, aggregateType: "receptionist_profile", dedupeKey: `snapshot:${input.businessId}:intake:${Date.now()}`, payload: { businessId: input.businessId } });

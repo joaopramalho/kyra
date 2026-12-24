@@ -352,17 +352,17 @@ export async function setOverageSpendingCap(
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     if (input.capCents !== null && (!Number.isSafeInteger(input.capCents) || input.capCents < 0)) {
-      throw new Error("Overage spending cap must be a non-negative whole number of cents.");
+      throw Object.assign(new Error("Overage spending cap must be a non-negative whole number of cents."), { status: 400 });
     }
     const current = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
     if (current.plan !== "starter" && current.plan !== "pro") {
-      throw new Error("Overage spending caps are available on Starter and Pro plans.");
+      throw Object.assign(new Error("Overage spending caps are available on Starter and Pro plans."), { status: 409 });
     }
     const rows = await tx.update(billingAccounts)
       .set({ overageSpendingCapCents: input.capCents, updatedAt: new Date() })
       .where(eq(billingAccounts.businessId, input.businessId))
       .returning({ id: billingAccounts.id });
-    if (!rows[0]) throw new Error("A billing account is required to set an overage spending cap.");
+    if (!rows[0]) throw Object.assign(new Error("A billing account is required to set an overage spending cap."), { status: 409 });
     const status = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
     return { overageSpendingCapCents: input.capCents, overageSpendCents: status.overageSpendCents, overageSpendingCapReached: status.overageSpendingCapReached };
   });

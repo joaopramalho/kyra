@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
-    const body = await readJson(request) as { oauth_query?: unknown; accept?: unknown; business_id?: unknown; scopes?: unknown };
+    const body = (await readJson(request) ?? {}) as { oauth_query?: unknown; accept?: unknown; business_id?: unknown; scopes?: unknown };
     if (typeof body.oauth_query !== "string" || !body.oauth_query) return NextResponse.json({ error: "The authorization request is missing.", code: "invalid_request" }, { status: 400 });
     const url = await decideConsent({
       userId: session.user.id,

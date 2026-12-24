@@ -80,10 +80,10 @@ export async function createKnowledgeDocument(
     await requireBusinessAdmin(tx, input);
     const isWebsite = input.sourceType === "website";
     if (isWebsite && !input.sourceUrl) {
-      throw new Error("A website source URL is required.");
+      throw Object.assign(new Error("A website source URL is required."), { status: 400 });
     }
     if (!isWebsite && !input.storageObjectId) {
-      throw new Error("A storage object is required for uploaded knowledge.");
+      throw Object.assign(new Error("A storage object is required for uploaded knowledge."), { status: 400 });
     }
     const sourceUrl = isWebsite ? normalizeWebsiteSourceUrl(input.sourceUrl!) : input.sourceUrl;
     // Serialize website submissions so retries/revisited forms reuse the same import.
