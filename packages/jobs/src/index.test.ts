@@ -26,13 +26,20 @@ describe("job queue contracts", () => {
     }
   });
 
+  it("keeps calendar work out of the queue that sends alerts and sign-in emails", () => {
+    expect(queueForJobType["calendar.syncAppointment"]).toBe("calendar");
+    expect(queueForJobType["calendar.reconcileBusiness"]).toBe("calendar");
+    expect(queueForJobType["notification.dispatch"]).toBe("default");
+    expect(queueForJobType["email.send"]).toBe("default");
+  });
+
   it("recognizes only declared job types", () => {
     expect(isKnownJobType("email.send")).toBe(true);
     expect(isKnownJobType("not.a.job")).toBe(false);
   });
 
   it("uses queue-aware worker concurrency without opening a connection", () => {
-    for (const [queue, expected] of [["bulk", 2], ["default", 8], ["critical", 8], ["maintenance", 8]] as const) {
+    for (const [queue, expected] of [["bulk", 2], ["calendar", 3], ["default", 8], ["critical", 8], ["maintenance", 8]] as const) {
       const options = createWorkerOptions(queue, { prefix: "test-prefix" });
       expect(options.concurrency).toBe(expected);
       expect(options.prefix).toBe("test-prefix");

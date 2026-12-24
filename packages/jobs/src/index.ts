@@ -19,8 +19,8 @@ export const queueForJobType: Record<JobType, JobQueue> = {
   "billing.reconcile": "default",
   "billing.refreshUnitEconomics": "maintenance",
   "billing.createCheckout": "critical",
-  "calendar.syncAppointment": "default",
-  "calendar.reconcileBusiness": "default",
+  "calendar.syncAppointment": "calendar",
+  "calendar.reconcileBusiness": "calendar",
   "knowledge.extractDocument": "bulk",
   "knowledge.crawlWebsite": "bulk",
   "knowledge.indexDocument": "bulk",
@@ -154,6 +154,10 @@ export async function enqueueJob(
   return jobId;
 }
 
+// A calendar sync holds a database connection while Google answers, and all
+// queues share one pool of 12, so only a few run at once.
+const queueConcurrency: Record<JobQueue, number> = { critical: 8, default: 8, calendar: 3, bulk: 2, maintenance: 8 };
+
 export function createWorkerOptions(
   queue: JobQueue,
   options: RedisClientOptions & Partial<WorkerOptions> = {},
@@ -164,7 +168,7 @@ export function createWorkerOptions(
     settings: { backoffStrategy: cappedBackoff, ...workerOptions.settings },
     prefix: prefix ?? process.env.REDIS_PREFIX ?? "lobbystack",
     connection: createRedisConnection({ ...(url !== undefined ? { url } : {}), ...(prefix !== undefined ? { prefix } : {}) }),
-    concurrency: workerOptions.concurrency ?? (queue === "bulk" ? 2 : 8),
+    concurrency: workerOptions.concurrency ?? queueConcurrency[queue],
   };
 }
 

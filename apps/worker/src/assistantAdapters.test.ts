@@ -27,6 +27,19 @@ describe("Twilio media client", () => {
   });
 });
 
+describe("Twilio media timeouts", () => {
+  it("bounds both the download and the delete", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(new Uint8Array(4), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = createTwilioMediaClient(env)!;
+    const url = `https://api.twilio.com/2010-04-01/Accounts/${SID}/Messages/MM1/Media/ME1`;
+    await client.download(url, 16);
+    await client.remove(url);
+    for (const [, init] of fetchMock.mock.calls) expect(init.signal).toBeInstanceOf(AbortSignal);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("OpenAI SIP callback dialer", () => {
   it("stays off unless explicitly enabled with an https public URL", () => {
     expect(createOpenAiSipCallbackDialer({ ...env, OPENAI_SIP_PROJECT_ID: "proj_abc", PUBLIC_APP_URL: "https://app.example" })).toBeUndefined();
@@ -41,6 +54,7 @@ describe("OpenAI SIP callback dialer", () => {
     const token = "a".repeat(48);
     await expect(dialer.dial({ businessId: "b", target: { to: "+17135550100", from: "+18325550100", token, businessName: "X", language: "en" } })).resolves.toEqual({ providerCallId: "CAabc" });
     const [url, init] = fetchMock.mock.calls[0]!;
+    expect(init.signal).toBeInstanceOf(AbortSignal);
     expect(url).toBe(`https://api.twilio.com/2010-04-01/Accounts/${SID}/Calls.json`);
     const form = new URLSearchParams(String(init.body));
     expect(form.get("To")).toBe("+17135550100");
