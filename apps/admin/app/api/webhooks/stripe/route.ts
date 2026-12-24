@@ -36,6 +36,9 @@ const invoicePaymentIntentId = (invoice: JsonRecord): string | null => {
 const invoiceSubscriptionId = (invoice: JsonRecord): string | null =>
   stripeId(invoice.subscription) ?? stripeId(asRecord(asRecord(invoice.parent).subscription_details).subscription);
 
+/** What our checkout wrote on the subscription. Older API versions kept it at the top level. */
+const invoiceSubscriptionMetadata = (invoice: JsonRecord): JsonRecord => ({ ...asRecord(asRecord(invoice.subscription_details).metadata), ...asRecord(asRecord(asRecord(invoice.parent).subscription_details).metadata) });
+
 /** Fills in what current Stripe payloads leave out. Runs before the database transaction, which mustn't wait on Stripe. */
 async function completeStripeObject(provider: StripeBillingProvider, event: { type: string; created: number; data: { object: unknown } }): Promise<void> {
   const object = asRecord(event.data.object);
@@ -131,7 +134,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
       const currentState = (object as { [CURRENT_STATE]?: boolean })[CURRENT_STATE] === true;
       // The other event of this second landed while this one waited. Stripe's retry reads the current state.
       if (current?.lastStripeEventCreated === event.created && !currentState) throw new Error("STRIPE_SUBSCRIPTION_EVENT_TIE");
-      if (!current || currentState || stripeSubscriptionEventIsNewer(current.lastStripeEventCreated, event.created)) {
+      if (!current || (currentState && (current.lastStripeEventCreated ?? 0) <= event.created) || stripeSubscriptionEventIsNewer(current.lastStripeEventCreated, event.created)) {
         const values = { customerId: customerRecordId, offerId: offer?.id ?? null, stripeSubscriptionId: subscriptionId, planName: offer?.planName ?? "Subscription", status: asString(object.status) ?? "unknown", monthlyAmountCents: offer?.monthlyAmountCents ?? asInteger(price.unit_amount), currency: asString(price.currency) ?? "usd", currentPeriodStart: intervalStart ? new Date(intervalStart * 1000) : null, currentPeriodEnd: intervalEnd ? new Date(intervalEnd * 1000) : null, cancelAtPeriodEnd: object.cancel_at_period_end === true, lastStripeEventCreated: event.created, updatedAt: new Date() };
         if (current) await tx.update(commercialSubscriptions).set(values).where(eq(commercialSubscriptions.id, current.id));
         else await tx.insert(commercialSubscriptions).values(values).onConflictDoNothing();
@@ -144,8 +147,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
       let customer: { id: string; offerId?: string | null; monthlyAmountCents?: number } | null = subscriptionId ? (await tx.select({ id: commercialSubscriptions.customerId, offerId: commercialSubscriptions.offerId, monthlyAmountCents: commercialSubscriptions.monthlyAmountCents }).from(commercialSubscriptions).where(eq(commercialSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1))[0] ?? null : null;
       if (!customer && customerStripeId) customer = (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.stripeCustomerId, customerStripeId)).limit(1))[0] ?? null;
       if (!customer) {
-        const subscriptionDetails = asRecord(asRecord(object.parent).subscription_details);
-        const invoiceMetadata = asRecord(subscriptionDetails.metadata);
+        const invoiceMetadata = invoiceSubscriptionMetadata(object);
         const metadataCustomerId = asString(invoiceMetadata.customer_id);
         if (!metadataCustomerId && !invoiceMetadata.offer_id) return await finish(true);
         if (metadataCustomerId) customer = (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.id, metadataCustomerId)).limit(1))[0] ?? null;
@@ -163,9 +165,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
       if (paymentConfirmed && payment) {
         const customerRecord = (await tx.select({ affiliateProfileId: commercialCustomers.affiliateProfileId, commissionRateBps: commercialCustomers.commissionRateBps }).from(commercialCustomers).where(eq(commercialCustomers.id, customer.id)).limit(1))[0];
         const affiliate = customerRecord?.affiliateProfileId ? (await tx.select({ id: affiliateProfiles.id, commissionRateBps: affiliateProfiles.commissionRateBps, status: affiliateProfiles.status }).from(affiliateProfiles).where(eq(affiliateProfiles.id, customerRecord.affiliateProfileId)).limit(1))[0] : null;
-        const invoiceParent = asRecord(object.parent);
-        const subscriptionDetails = asRecord(invoiceParent.subscription_details);
-        const invoiceMetadata = asRecord(subscriptionDetails.metadata);
+        const invoiceMetadata = invoiceSubscriptionMetadata(object);
         const invoiceOfferId = asString(invoiceMetadata.offer_id);
         const invoiceOffer = invoiceOfferId ? (await tx.select({ monthlyAmountCents: commercialOffers.monthlyAmountCents }).from(commercialOffers).where(eq(commercialOffers.id, invoiceOfferId)).limit(1))[0] : null;
         const invoiceLines = asRecord(object.lines).data;

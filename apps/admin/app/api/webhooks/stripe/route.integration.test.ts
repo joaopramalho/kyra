@@ -93,6 +93,22 @@ describe.skipIf(!testUrl)("Stripe events in the current payload shape", () => {
     expect(await buyer.stored()).toMatchObject({ status: "active" });
   });
 
+  it("keeps a cancellation that lands while an older event is being read back", async () => {
+    const buyer = await customer();
+    await send("customer.subscription.created", { ...buyer.subscription, status: "active" });
+    vi.spyOn(StripeBillingProvider.prototype, "retrieveSubscription").mockImplementation(async () => {
+      await send("customer.subscription.deleted", { ...buyer.subscription, status: "canceled" }, second + 1);
+      return { ...buyer.subscription, status: "active" } as never;
+    });
+    await send("customer.subscription.updated", { ...buyer.subscription, status: "active" });
+    expect(await buyer.stored()).toMatchObject({ status: "canceled" });
+  });
+
+  it("keeps retrying one of our invoices in the older payload format", async () => {
+    vi.spyOn(StripeBillingProvider.prototype, "retrieveInvoicePaymentIntentId").mockResolvedValue(null);
+    expect(await send("invoice.paid", { id: `in_${randomUUID()}`, customer: `cus_${randomUUID()}`, amount_paid: 100, currency: "usd", subscription_details: { metadata: { customer_id: randomUUID(), offer_id: randomUUID() } } })).toEqual({ http: 500, event: "failed" });
+  });
+
   it("sets aside events that have nothing to do with our offers, and still fails on a broken one of ours", async () => {
     const foreign = `cus_${randomUUID()}`;
     vi.spyOn(StripeBillingProvider.prototype, "retrieveInvoicePaymentIntentId").mockResolvedValue(null);
