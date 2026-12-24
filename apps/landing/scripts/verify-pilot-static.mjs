@@ -4,10 +4,10 @@ import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
 import { bookingUrl, contactEmail, demoPhone } from "../pilot/site.config.mjs";
 
-export const pilotPages = ["404.html","book/index.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","terms/index.html"];
+export const pilotPages = ["404.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","terms/index.html"];
 const fonts = new Map([["fonts/geist-latin-wght-normal.woff2","apps/admin/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"],["fonts/geist-serif-latin-400-normal.woff2","apps/landing/node_modules/@fontsource/geist-serif/files/geist-serif-latin-400-normal.woff2"]]);
-// These pages load one bundled script each. Every other page stays script-free.
-const scriptPages = new Set(["index.html","book/index.html"]);
+// The home page may load its own bundled scene script. Every other page stays script-free.
+const scriptPages = new Set(["index.html"]);
 const scriptFile = /^_astro\/[a-zA-Z0-9_.-]+\.js$/;
 const attributionFiles = new Map([["attributions/LICENSE.txt","LICENSE"],["attributions/NOTICE.txt","NOTICE"],["attributions/THIRD_PARTY_NOTICES.txt","THIRD_PARTY_NOTICES.md"],["attributions/GEIST-SERIF-OFL.txt","apps/landing/node_modules/@fontsource/geist-serif/LICENSE"],["attributions/GEIST-OFL.txt","apps/admin/node_modules/@fontsource-variable/geist/LICENSE"]]);
 const upstream = /lobbystack|kyra|key 20 consultations|app\.cal\.com|cal\.com\/|posthog|cloudflareinsights|pravatar|unsplash|30 browser voice minutes|unlimited concurrent calls|24\/7|free trial/i;

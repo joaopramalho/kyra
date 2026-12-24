@@ -1,6 +1,6 @@
 # Lead My Company pilot public site
 
-This app builds seven static HTML pages: home, book, contact, privacy, terms, cookie policy and 404. The cookie policy deliberately contains `[FILL]` until the LMC operator supplies approved details. All pages remain noindex and robots disallows crawling during the pilot.
+This app builds six static HTML pages: home, contact, privacy, terms, cookie policy and 404. The cookie policy deliberately contains `[FILL]` until the LMC operator supplies approved details. All pages remain noindex and robots disallows crawling during the pilot.
 
 Run from the repository root:
 
@@ -14,7 +14,7 @@ pnpm landing:preview --host 127.0.0.1 --port 4321
 pnpm --filter @lobbystack/landing pilot:http http://127.0.0.1:4321
 ```
 
-`build` verifies the **entire** resulting directory before success. The gate requires the seven-page inventory and declared local assets, rejects any JavaScript except the bundled home and booking scripts, server files/inline scripts or styles/external resources/inherited claims, checks internal links and requires placeholders and exact software/font license notices. Regression tests mutate a disposable copy and prove these failures are detected. HTTP checks require exact artifact bytes for GET, empty HEAD responses and 404 for retired public surfaces.
+`build` verifies the **entire** resulting directory before success. The gate requires the six-page inventory and declared local assets, rejects any JavaScript except the bundled home page script, server files/inline scripts or styles/external resources/inherited claims, checks internal links and requires placeholders and exact software/font license notices. Regression tests mutate a disposable copy and prove these failures are detected. HTTP checks require exact artifact bytes for GET, empty HEAD responses and 404 for retired public surfaces.
 
 Deploy **only `apps/landing/dist/`**, separately from admin/worker, as ordinary static files. Do not upload the app source, `functions/`, `public/`, `src/content/`, the repository, environment files or `node_modules`. No runtime, provider key or database connection belongs in this site. The explicit `pilot/src/pages/` and `pilot-public/` directories are the only routed pages and copied public assets. This is the sole build profile; there is no flag to publish the legacy routes. `_headers` and `_redirects` are host configuration files; a host that does not support that format must configure equivalent response headers/redirects itself. Production host enforcement remains part of staging validation.
 

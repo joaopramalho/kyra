@@ -1,9 +1,8 @@
 /**
- * Where every "Book a demo" link goes. "/book/" is our own request page. To
- * use a calendar service instead, put its https URL here: the static gate
- * allows exactly this destination.
+ * Where every "Book a demo" link goes: the Google Calendar booking page. The
+ * static gate allows exactly this destination, so change it only here.
  */
-export const bookingUrl = "/book/"
+export const bookingUrl = "https://calendar.app.google/zHQ8SssADbRcwTFU9"
 
 export const signInUrl = "https://app.leadmycompany.com/en/login"
 
