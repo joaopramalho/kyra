@@ -2,7 +2,7 @@
   "page": {
     "title": "Messages",
     "searchPlaceholder": "Search conversations...",
-    "unknownCaller": "Unknown contact",
+    "unknownCaller": "Unknown caller",
     "unknownShort": "UK",
     "yesterday": "Yesterday",
     "emptyPreview": "No messages yet.",

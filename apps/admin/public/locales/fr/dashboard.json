@@ -43,12 +43,12 @@
       "total": "Coût de la réceptionniste",
       "enter": "Remplissez les quatre montants pour voir le résultat.",
       "how": "Comment c'est calculé",
-      "formula": "Ce que les clients ont payé, moins les pièces et la main-d'œuvre, moins le coût de la réceptionniste. Le rendement est ce montant divisé par ce coût. N'incluez ni devis ni visites impayées.",
+      "formula": "Ce que les clients ont payé, moins les pièces et la main-d'œuvre, moins le coût de la réceptionniste. Le rendement est ce montant divisé par ce coût. N'incluez ni devis ni travaux impayés.",
       "definition": "Appels ayant mené à au moins un rendez-vous non annulé, sur l'ensemble des appels.",
       "incidents_one": "{{count}} appel à problème",
       "incidents_other": "{{count}} appels à problème",
-      "context_one": "{{count}} appel a généré une réservation ces {{days}} derniers jours. Indiquez ce que ces visites ont rapporté. Rien n'est enregistré.",
-      "context_other": "{{count}} appels ont généré des réservations ces {{days}} derniers jours. Indiquez ce que ces visites ont rapporté. Rien n'est enregistré."
+      "context_one": "{{count}} appel a généré une réservation ces {{days}} derniers jours. Indiquez ce que ces rendez-vous ont rapporté. Rien n'est enregistré.",
+      "context_other": "{{count}} appels ont généré des réservations ces {{days}} derniers jours. Indiquez ce que ces rendez-vous ont rapporté. Rien n'est enregistré."
     },
     "title": "Accueil",
     "overviewEyebrow": "Vue de l’espace",
@@ -184,13 +184,13 @@
       "count_other": "{{count}} appelants en attente"
     },
     "upcoming": {
-      "title": "Prochaines visites",
+      "title": "Prochains rendez-vous",
       "description": "Les prochains rendez-vous au calendrier.",
-      "unknownContact": "Client inconnu",
+      "unknownContact": "Appelant inconnu",
       "unknownService": "Service non précisé",
       "withStaff": "avec {{name}}",
-      "emptyTitle": "Aucune visite à venir",
-      "emptyDescription": "Les visites réservées apparaissent ici avec le jour et l'heure.",
+      "emptyTitle": "Aucun rendez-vous à venir",
+      "emptyDescription": "Les rendez-vous pris apparaissent ici avec le jour et l'heure.",
       "status": {
         "booked": "Réservé",
         "confirmed": "Confirmé"
@@ -229,8 +229,8 @@
       "noCalls": "Aucun appel pour le moment. Appelez ce numéro pour entendre la réponse.",
       "calls_one": "{{count}} appel",
       "calls_other": "{{count}} appels",
-      "booked_one": "{{count}} transformé en visite",
-      "booked_other": "{{count}} transformés en visites",
+      "booked_one": "{{count}} transformé en rendez-vous",
+      "booked_other": "{{count}} transformés en rendez-vous",
       "failed_one": "{{count}} appel à problème",
       "failed_other": "{{count}} appels à problème",
       "ring_one": "appel en {{days}} jours",

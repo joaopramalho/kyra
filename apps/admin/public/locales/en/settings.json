@@ -62,7 +62,7 @@
   },
   "businessHours": {
     "title": "Hours you take appointments",
-    "description": "Your receptionist answers calls at any hour, but only books visits inside these times.",
+    "description": "Your receptionist answers calls at any hour, but only books appointments inside these times.",
     "saved": "Hours saved",
     "save": "Save hours",
     "saving": "Saving…",
@@ -554,12 +554,12 @@
       "lastSyncOk": "Healthy",
       "syncHealthy": "Sync healthy",
       "syncNeedsAttention": "Needs you",
-      "discoveryFailed": "We can't reach your calendar, so new visits may not show up on it. Sync again or reconnect your Google account."
+      "discoveryFailed": "We can't reach your calendar, so new appointments may not show up on it. Sync again or reconnect your Google account."
     },
     "cards": {
       "google": {
         "title": "Google Calendar",
-        "description": "New visits go on this calendar, and times you're busy are never offered to callers."
+        "description": "New appointments go on this calendar, and times you're busy are never offered to callers."
       },
       "webhooks": {
         "title": "Webhooks",
@@ -968,7 +968,8 @@
       "messages_read": "Read messages the receptionist took",
       "knowledge_write": "Add knowledge entries and FAQs",
       "webhooks_manage": "Create and delete webhook endpoints"
-    }
+    },
+    "loadFailed": "Your API keys couldn't load"
   },
   "webhooks": {
     "title": "Webhooks",
@@ -1061,7 +1062,8 @@
         "failed": "Failed",
         "skipped": "Skipped"
       }
-    }
+    },
+    "loadFailed": "Your webhooks couldn't load"
   },
   "connectedApps": {
     "title": "Connected apps",
@@ -1112,7 +1114,7 @@
       "title": "Your plan",
       "description": "What Lead My Company does for this business.",
       "backOffice": "Back Office add-on",
-      "change": "To change your plan or add Back Office, contact Key 20.",
+      "change": "To change your plan or add Back Office, contact us.",
       "tiers": {
         "missed_call": "Tier 1 · Missed-Call Recovery",
         "receptionist": "Tier 2 · AI Receptionist",
@@ -1144,7 +1146,7 @@
       },
       "voiceCallbackEnabled": {
         "label": "Lead My Company calls missed callers back",
-        "hint": "The voice switch. Lead My Company says she's a virtual receptionist and that the call may be recorded. If she can't reach them, they get a text instead."
+        "hint": "It says it's a virtual receptionist and that the call may be recorded. If it can't reach them, they get a text instead."
       },
       "callbackMode": {
         "label": "When Lead My Company calls",
@@ -1208,7 +1210,7 @@
     },
     "automations": {
       "title": "Automations",
-      "description": "Lead My Company reaching out on her own. Never outside the contact window, never to anyone who opted out, and at most one automated text per customer per day.",
+      "description": "Messages your receptionist sends without being asked. Never outside the contact window, never to anyone who opted out, and at most one automated text per customer per day.",
       "message": "Message",
       "needsTier3": "Needs Tier 3",
       "needsBackOffice": "Needs Back Office",
@@ -1318,5 +1320,6 @@
   "businessArea": {
     "title": "Business",
     "description": "Your company details, opening hours and connected accounts."
-  }
+  },
+  "saveFailed": "That didn't save. Try again."
 }

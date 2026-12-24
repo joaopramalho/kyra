@@ -31,3 +31,13 @@ export function isTerminalReadError(error: unknown): boolean {
   const status = requestStatus(error);
   return isTenantCapabilityDisabled(error) || (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429);
 }
+
+/**
+ * What to tell someone when a change didn't save. The server explains a rejected value in English,
+ * which helps an English reader; outages and other languages get the page's own translated line.
+ */
+export function saveErrorMessage(error: unknown, fallback: string, language: string): string {
+  const status = requestStatus(error);
+  const explained = status === 400 || status === 409 || status === 422;
+  return explained && language.startsWith("en") && error instanceof Error && error.message ? error.message : fallback;
+}

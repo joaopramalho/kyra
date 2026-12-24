@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import type { IntegrationsViewModel, WorkspaceViewModel } from "@/lib/page-view-models";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,15 +61,15 @@ export function LiveIntegrationsSurface({ showTitle = true, showWebhooks = true 
   const update = useMutation({
     mutationFn: (input: { method: "PATCH" | "POST" | "DELETE"; calendarId?: string }) => requestJson(`/api/integrations?businessId=${encodeURIComponent(business!.businessId)}${input.method === "DELETE" ? `&connectionId=${encodeURIComponent(google!.id)}` : ""}`, { method: input.method, ...(input.method !== "DELETE" ? { body: JSON.stringify({ connectionId: google!.id, ...(input.calendarId ? { calendarId: input.calendarId } : {}) }) } : {}) }),
     onSuccess: async (_, input) => { await queryClient.invalidateQueries({ queryKey: ["integrations", business?.businessId] }); if (input.method === "DELETE") { if (business) telemetry.track("web.integration.calendar_disconnect_completed", { businessId: business.businessId, provider: "google", scope: google?.staffId ? "staff" : "business" }); setDialogOpen(false); toast.success(t("integrations.google.disconnectedSuccess")); } else if (input.method === "PATCH") toast.success(t("integrations.google.calendarSaved")); else toast.success(t("integrations.google.syncStarted")); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const updateAddressSharing = useMutation({
     mutationFn: (enabled: boolean) => requestJson(`/api/integrations?businessId=${encodeURIComponent(business!.businessId)}`, { method: "PATCH", body: JSON.stringify({ shareServiceAddress: enabled }) }),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["integrations", business?.businessId] }); toast.success(t("integrations.google.addressSharingSaved")); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
 
-  async function connect() { if (!business) return; telemetry.track("web.integration.calendar_connect_started", { businessId: business.businessId, provider: "google" }); try { const result = await requestJson<{ url: string }>(`/api/calendar/google/start?businessId=${encodeURIComponent(business.businessId)}`); window.location.assign(result.url); } catch (error) { telemetry.track("web.integration.calendar_connect_failed", { businessId: business.businessId, provider: "google" }); toast.error(error instanceof Error ? error.message : t("integrations.google.connectFailed")); } }
+  async function connect() { if (!business) return; telemetry.track("web.integration.calendar_connect_started", { businessId: business.businessId, provider: "google" }); try { const result = await requestJson<{ url: string }>(`/api/calendar/google/start?businessId=${encodeURIComponent(business.businessId)}`); window.location.assign(result.url); } catch (error) { telemetry.track("web.integration.calendar_connect_failed", { businessId: business.businessId, provider: "google" }); toast.error(saveErrorMessage(error, t("integrations.google.connectFailed"), i18n.language)); } }
 
   return <>
     <div className="flex flex-col gap-6">

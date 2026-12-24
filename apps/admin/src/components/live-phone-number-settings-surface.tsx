@@ -115,7 +115,7 @@ export function LivePhoneNumberSettingsSurface() {
     <div className="flex flex-1 flex-col">
       <div className="w-full space-y-4">
         {showReclaimBanner && reclaimScheduledAt ? (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+          <div className="rounded-xl border border-warning-bright/50 bg-warning-bright/15 p-4">
             <p className="text-sm font-medium text-foreground">
               {t("phoneNumber.reclaim.title", {
                 date: formatReclaimDate(reclaimScheduledAt, i18n.language),

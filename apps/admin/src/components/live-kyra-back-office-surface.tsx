@@ -6,8 +6,8 @@ import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { LoadError } from "@/components/load-error";
 import { SectionBlock } from "@/components/section-block";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -19,7 +19,7 @@ import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { WorkspaceViewModel } from "@/lib/page-view-models";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 
 type Kind = "quotes" | "invoices";
 type LineItem = { description: string; quantity: number; unitCents: number };
@@ -55,12 +55,12 @@ function DocumentSection({ businessId, kind, canWrite }: { businessId: string; k
   const move = useMutation({
     mutationFn: (input: { id: string; status: string; textCustomer: boolean }) => requestJson(`/api/assistant/${kind}/${encodeURIComponent(input.id)}?${scope}`, { method: "PATCH", body: JSON.stringify({ status: input.status, textCustomer: input.textCustomer }) }),
     onSuccess: async () => { toast.success(t("kyra.saved")); await queryClient.invalidateQueries({ queryKey: ["kyra", kind, businessId] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const money = (cents: number, currency: string) => new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, { style: "currency", currency }).format(cents / 100);
 
   if (docs.isError) {
-    return <SectionBlock title={t(`kyra.backOffice.${kind}.title`)}><Alert><AlertTitle>{t("kyra.backOffice.unavailable")}</AlertTitle><AlertDescription>{docs.error.message}</AlertDescription></Alert></SectionBlock>;
+    return <SectionBlock title={t(`kyra.backOffice.${kind}.title`)}><LoadError onRetry={() => void docs.refetch()} retrying={docs.isFetching} title={t("kyra.backOffice.unavailable")} /></SectionBlock>;
   }
   const rows = docs.data?.[kind] ?? [];
   return (
@@ -96,7 +96,7 @@ function DocumentSection({ businessId, kind, canWrite }: { businessId: string; k
 }
 
 function CreateDialog({ businessId, kind, open, onOpenChange }: { businessId: string; kind: Kind; open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t } = useTranslation("settings");
+  const { i18n, t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const ids = { search: useId(), contact: useId(), title: useId(), due: useId(), payment: useId() };
   const [search, setSearch] = useState("");
@@ -111,7 +111,7 @@ function CreateDialog({ businessId, kind, open, onOpenChange }: { businessId: st
   const create = useMutation({
     mutationFn: () => requestJson(`/api/assistant/${kind}?${scope}`, { method: "POST", body: JSON.stringify(kind === "quotes" ? { contactId, title, lineItems } : { contactId, lineItems, ...(dueAt ? { dueAt: new Date(`${dueAt}T12:00:00`).toISOString() } : {}), ...(paymentUrl ? { paymentUrl } : {}) }) }),
     onSuccess: async () => { toast.success(t("kyra.saved")); onOpenChange(false); await queryClient.invalidateQueries({ queryKey: ["kyra", kind, businessId] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   return (
     <Dialog onOpenChange={onOpenChange} open={open}>

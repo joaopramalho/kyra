@@ -22,7 +22,7 @@
     "connectedApps": "Applications connectées",
     "kyra": "Lead My Company",
     "backOffice": "Back Office",
-    "email": "Agent e-mail",
+    "email": "Agent courriel",
     "businessProfile": "Entreprise et horaires"
   },
   "businessProfile": {
@@ -62,7 +62,7 @@
   },
   "businessHours": {
     "title": "Heures de rendez-vous",
-    "description": "Votre réceptionniste répond à toute heure, mais ne réserve des visites que pendant ces heures.",
+    "description": "Votre réceptionniste répond à toute heure, mais ne prend des rendez-vous que pendant ces heures.",
     "saved": "Heures enregistrées",
     "save": "Enregistrer les heures",
     "saving": "Enregistrement…",
@@ -554,12 +554,12 @@
       "lastSyncOk": "Sain",
       "syncHealthy": "Synchronisation saine",
       "syncNeedsAttention": "À vérifier",
-      "discoveryFailed": "Nous n'arrivons pas à joindre votre calendrier. Les nouvelles visites pourraient ne pas s'y afficher. Relancez la synchronisation ou reconnectez votre compte Google."
+      "discoveryFailed": "Nous n'arrivons pas à joindre votre calendrier. Les nouveaux rendez-vous pourraient ne pas s'y afficher. Relancez la synchronisation ou reconnectez votre compte Google."
     },
     "cards": {
       "google": {
         "title": "Google Calendar",
-        "description": "Les nouvelles visites s'ajoutent à ce calendrier, et vos créneaux occupés ne sont jamais proposés."
+        "description": "Les nouveaux rendez-vous s'ajoutent à ce calendrier, et vos créneaux occupés ne sont jamais proposés."
       },
       "webhooks": {
         "title": "Webhooks",
@@ -968,7 +968,8 @@
       "messages_read": "Lire les messages pris par la réceptionniste",
       "knowledge_write": "Ajouter des entrées de connaissances et des FAQ",
       "webhooks_manage": "Créer et supprimer des points de terminaison webhook"
-    }
+    },
+    "loadFailed": "Impossible de charger vos clés d’API"
   },
   "webhooks": {
     "title": "Webhooks",
@@ -1061,7 +1062,8 @@
         "failed": "Échec",
         "skipped": "Ignoré"
       }
-    }
+    },
+    "loadFailed": "Impossible de charger vos webhooks"
   },
   "connectedApps": {
     "title": "Applications connectées",
@@ -1112,7 +1114,7 @@
       "title": "Votre forfait",
       "description": "Ce que Lead My Company fait pour cette entreprise.",
       "backOffice": "Module Back Office",
-      "change": "Pour changer de forfait ou ajouter le Back Office, contactez Key 20.",
+      "change": "Pour changer de forfait ou ajouter le Back Office, contactez-nous.",
       "tiers": {
         "missed_call": "Niveau 1 · Récupération des appels manqués",
         "receptionist": "Niveau 2 · Réceptionniste IA",
@@ -1305,7 +1307,7 @@
       "phoneNumber": "Choisissez et gérez le numéro utilisé par vos clients pour joindre votre réceptionniste.",
       "kyra": "Gérez le compte Lead My Company et ses automatisations.",
       "backOffice": "Configurez les processus internes et les préférences opérationnelles.",
-      "email": "Gérez la collecte et l’envoi des prospects reçus par e-mail.",
+      "email": "Gérez la collecte et l’envoi des prospects reçus par courriel.",
       "widget": "Personnalisez le chat intégré à votre site web.",
       "connectedApps": "Consultez les applications et services connectés à cet espace.",
       "apiKeys": "Gérez les identifiants utilisés par les outils et services externes.",
@@ -1318,5 +1320,6 @@
   "businessArea": {
     "title": "Entreprise",
     "description": "Les informations de votre entreprise, vos horaires et vos comptes connectés."
-  }
+  },
+  "saveFailed": "La modification n’a pas été enregistrée. Réessayez."
 }
