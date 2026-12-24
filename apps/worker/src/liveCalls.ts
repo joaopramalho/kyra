@@ -76,6 +76,20 @@ function endFromCloseReason(reason: string | undefined): LiveCallEnd {
   }
 }
 
+const WRITE_RETRY_DELAYS_MS = [250, 1_000, 3_000];
+
+/** Nothing else saves these writes, so a database blip must not lose them. Each one is safe to repeat. */
+async function withRetry<T>(write: () => Promise<T>): Promise<T> {
+  for (const delay of WRITE_RETRY_DELAYS_MS) {
+    try {
+      return await write();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return await write();
+}
+
 type RequestedLiveCallEnd = Exclude<LiveCallEnd, "transferred">;
 
 export function actualLiveCallEnd(summary: Pick<LiveCallSummary, "closeReason" | "sessionConfirmedClosed" | "providerHangupOutcome" | "providerCallDisconnected">, requestedEnd: RequestedLiveCallEnd | undefined, channel: LiveChannel): LiveCallEnd {
@@ -302,15 +316,16 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     };
 
     // Saved without the AI, for when it can't take the message itself.
-    const saveFollowUp = async (message: string) => {
-      await takeMessageForStaff(input.domain, {
+    const saveFollowUp = async (kind: "emergency" | "unavailable", message: string) => {
+      await withRetry(async () => await takeMessageForStaff(input.domain, {
         ...call,
         message,
+        dedupeKey: `call:${request.callId}:${kind}`,
         channel: request.channel,
         urgency: "urgent",
         ...(callerPhone ? { callbackPhone: callerPhone } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
-      });
+      }));
     };
 
     const agent = createReceptionistAgent({
@@ -343,7 +358,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         sessionConfirmedClosed: summary.sessionConfirmedClosed, providerCallDisconnected: summary.providerCallDisconnected,
         delegations: summary.delegations.length,
       }));
-      const completed = await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel, closing: requestedEnd !== undefined });
+      const completed = await withRetry(async () => await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel, closing: requestedEnd !== undefined }));
       // Only the attach that finished the call keeps its recording and reports
       // its latency, so a late retry that re-attaches to an ended call doesn't
       // copy the recording or record the call's latency twice.
@@ -365,7 +380,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       ...(transfer ? { providerMayHaveTransfer: transfer.providerMayHaveTransfer } : {}),
       onStarted: () => void markLiveCallMediaStarted(input.domain, call).catch(logError(request.sessionId, "media start not recorded")),
       onTurn: (turn) => {
-        transcriptSaves = transcriptSaves.then(async () => await saveLiveCallTurn(input.domain, { ...call, ...turn })).catch(logError(request.sessionId, "transcript save failed"));
+        transcriptSaves = transcriptSaves.then(async () => await withRetry(async () => await saveLiveCallTurn(input.domain, { ...call, ...turn }))).catch(logError(request.sessionId, "transcript save failed"));
       },
       onTimeout: (reason) => {
         end = reason;
@@ -378,13 +393,13 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         console.info(JSON.stringify({ event: "live.end_intent", businessId: request.businessId, callId: request.callId, sessionId: request.sessionId, reason, source }));
       },
       onEmergency: ({ kind, callerText }) => {
-        void saveFollowUp(`Possible emergency (${kind.replace("_", " ")}). The caller said: "${callerText.slice(0, 300)}"`).catch(logError(request.sessionId, "emergency alert failed"));
+        void saveFollowUp("emergency", `Possible emergency (${kind.replace("_", " ")}). The caller said: "${callerText.slice(0, 300)}"`).catch(logError(request.sessionId, "emergency alert failed"));
       },
       onAgentUnavailable: async () => {
         // Without a number nobody could call back, so don't let the AI promise it.
         if (!callerPhone) return false;
         try {
-          await saveFollowUp("The AI receptionist had a technical problem and couldn't help this caller. Please call them back.");
+          await saveFollowUp("unavailable", "The AI receptionist had a technical problem and couldn't help this caller. Please call them back.");
           return true;
         } catch (error) {
           logError(request.sessionId, "callback request failed")(error);

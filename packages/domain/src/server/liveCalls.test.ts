@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   startCall: vi.fn(),
   upsertTranscript: vi.fn(),
   reserveOutboundCallAttempt: vi.fn(),
-  recordUnitEconomicsEvent: vi.fn(),
+  recordUnitEconomicsEventInTransaction: vi.fn(),
   enqueueOutbox: vi.fn(),
   enqueueCheck: vi.fn(),
   requireTenantCapability: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("@lobbystack/db", async (original) => ({
 vi.mock("./voice", () => ({ completeCall: mocks.completeCall, setTransferState: mocks.setTransferState, startCall: mocks.startCall, upsertTranscript: mocks.upsertTranscript }));
 vi.mock("./billing", () => ({ reserveOutboundCallAttempt: mocks.reserveOutboundCallAttempt }));
 vi.mock("./tenant-capabilities", () => ({ requireTenantCapability: mocks.requireTenantCapability }));
-vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEvent: mocks.recordUnitEconomicsEvent }));
+vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEventInTransaction: mocks.recordUnitEconomicsEventInTransaction }));
 vi.mock("./demos", () => ({ recordProspectDemoCallOutcome: vi.fn() }));
 
 vi.mock("./liveTransferOutcome", () => ({ enqueueLiveTransferCheck: mocks.enqueueCheck }));
@@ -34,7 +34,10 @@ const call = { businessId: "biz_1", callId: "call_1" };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.completeCall.mockResolvedValue(true);
+  mocks.completeCall.mockImplementation(async (_context: unknown, input: { onCompleted?: (tx: unknown) => Promise<void> }) => {
+    await input.onCompleted?.({});
+    return true;
+  });
   mocks.setTransferState.mockResolvedValue(true);
 });
 
@@ -55,7 +58,7 @@ describe("finishLiveCall", () => {
   it("completes the call with the billed seconds and records the GPT-Live cost", async () => {
     await finishLiveCall(context, { ...call, seconds: 90, end: "caller_hung_up" });
     expect(mocks.completeCall).toHaveBeenCalledWith(context, expect.objectContaining({ callId: "call_1", status: "completed", disposition: "caller_hung_up", providerDurationSeconds: 90, mediaDurationSeconds: 90, providerCostUsd: expect.closeTo(0.075, 6) }));
-    expect(mocks.recordUnitEconomicsEvent).toHaveBeenCalledWith(context, expect.objectContaining({ eventKey: "voice_ai:live_session:call_1", model: "gpt-live-1", costUsd: expect.closeTo(0.075, 6) }));
+    expect(mocks.recordUnitEconomicsEventInTransaction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventKey: "voice_ai:live_session:call_1", model: "gpt-live-1", costUsd: expect.closeTo(0.075, 6) }));
   });
 
   it("passes the measured length so an abandoned call isn't billed OpenAI's minimum", async () => {
@@ -86,7 +89,7 @@ describe("finishLiveCall", () => {
   it("records no cost for a call that never connected", async () => {
     await finishLiveCall(context, { ...call, seconds: 0, end: "setup_failed" });
     expect(mocks.completeCall).toHaveBeenCalled();
-    expect(mocks.recordUnitEconomicsEvent).not.toHaveBeenCalled();
+    expect(mocks.recordUnitEconomicsEventInTransaction).not.toHaveBeenCalled();
   });
 });
 

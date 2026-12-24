@@ -348,8 +348,17 @@ describe("calls the AI can't finish alone", () => {
     const { options } = await attached();
     await expect(options.onAgentUnavailable()).resolves.toBe(true);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    mocks.takeMessage.mockRejectedValueOnce(new Error("database down"));
-    await expect(options.onAgentUnavailable()).resolves.toBe(false);
+    mocks.takeMessage.mockClear().mockRejectedValue(new Error("database down"));
+    vi.useFakeTimers();
+    try {
+      const saved = options.onAgentUnavailable();
+      await vi.advanceTimersByTimeAsync(4_250);
+      await expect(saved).resolves.toBe(false);
+      expect(mocks.takeMessage).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.useRealTimers();
+      mocks.takeMessage.mockReset().mockResolvedValue({ ok: true });
+    }
   });
 
   it("only waits for calls when Railway allows time for it", () => {
@@ -423,6 +432,28 @@ describe("saving a call", () => {
     expect(mocks.finishLiveCall).not.toHaveBeenCalled();
     releases[1]!();
     await vi.waitFor(() => expect(mocks.finishLiveCall).toHaveBeenCalledOnce());
+  });
+
+  it("repeats writes a database blip refused, under a key that saves them once", async () => {
+    const { options } = await attached();
+    vi.useFakeTimers();
+    try {
+      const refused = new Error("connection terminated");
+      mocks.saveTurn.mockRejectedValueOnce(refused);
+      mocks.takeMessage.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
+      mocks.finishLiveCall.mockRejectedValueOnce(refused).mockRejectedValueOnce(refused).mockRejectedValueOnce(refused);
+      options.onTurn!({ sequence: 1, speaker: "caller", text: "I smell gas" } as never);
+      options.onEmergency!({ kind: "gas", callerText: "I smell gas" } as never);
+      options.onClose!(closed);
+      await vi.advanceTimersByTimeAsync(5_000);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(mocks.saveTurn).toHaveBeenCalledTimes(2);
+    expect(mocks.takeMessage).toHaveBeenCalledTimes(3);
+    expect(mocks.takeMessage).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ dedupeKey: "call:call_1:emergency" }));
+    expect(mocks.finishLiveCall).toHaveBeenCalledTimes(4);
+    await expect(mocks.finishLiveCall.mock.results.at(-1)!.value).resolves.toBe(true);
   });
 });
 

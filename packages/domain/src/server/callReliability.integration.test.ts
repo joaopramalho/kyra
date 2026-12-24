@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, tenantOperationalLimits, users, withBusinessTransaction } from "@lobbystack/db";
+import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, tenantOperationalLimits, unitEconomicsEvents, users, withBusinessTransaction } from "@lobbystack/db";
 import { cancelAppointmentInTransaction } from "./booking";
 import { finishLiveCall, startLivePhoneCall, type LiveCallEnd } from "./liveCalls";
 import { recordUnansweredCall, takeMessageForStaff } from "./receptionistActions";
@@ -129,6 +129,24 @@ suite("nothing about a call gets lost", () => {
       expect(await finishLiveCall(context(), { businessId, callId, seconds: 20, end: "connection_lost" })).toBe(true);
       expect((await followUps(callId)).items).toHaveLength(1);
       expect(await sentTo(callId, "+14155550133")).toHaveLength(1);
+    });
+
+    it("stays open when its cost can't be recorded, so finishing it again records everything", async () => {
+      const { callId } = await start("+14155550143");
+      const recorded = async () => ({
+        prices: await admin.db.select().from(outboxMessages).where(eq(outboxMessages.dedupeKey, `call:${callId}:live-price`)),
+        costs: await admin.db.select().from(unitEconomicsEvents).where(eq(unitEconomicsEvents.eventKey, `voice_ai:live_session:${callId}`)),
+      });
+      await admin.db.execute(sql.raw(`alter table unit_economics_events add constraint test_refuse_cost check (event_key <> 'voice_ai:live_session:${callId}') not valid`));
+      try {
+        await expect(finishLiveCall(context(), { businessId, callId, seconds: 60, end: "caller_hung_up" })).rejects.toThrow();
+      } finally {
+        await admin.db.execute(sql`alter table unit_economics_events drop constraint test_refuse_cost`);
+      }
+      expect((await admin.db.select().from(calls).where(eq(calls.id, callId)))[0]!.endedAt).toBeNull();
+      expect(await finishLiveCall(context(), { businessId, callId, seconds: 60, end: "caller_hung_up" })).toBe(true);
+      expect((await recorded()).prices).toHaveLength(1);
+      expect((await recorded()).costs).toHaveLength(1);
     });
 
     it("adds to a message the caller already left, without renaming it", async () => {
