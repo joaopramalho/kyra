@@ -1,0 +1,34 @@
+---
+// Example calls, one per trade we focus on.
+const calls = [
+  { trade: "HVAC", said: "The furnace is running, but the house won’t warm up.", lead: [["Service", "Furnace repair"], ["Wants", "Someone today"]] },
+  { trade: "Plumbing", said: "There’s water coming through my kitchen ceiling.", lead: [["Service", "Leak, upstairs bathroom"], ["Wants", "Someone right now"]] },
+  { trade: "Electrical", said: "Half my outlets went dead and the breaker won’t reset.", lead: [["Service", "Circuit repair"], ["Wants", "Tomorrow after 3"]] },
+]
+---
+<section class="trades" aria-labelledby="trades-title">
+  <h2 id="trades-title">Built for the calls you get.</h2>
+  <ul>
+    {calls.map(({ trade, said, lead }) => (
+      <li>
+        <h3>{trade}</h3>
+        <blockquote>“{said}”</blockquote>
+        <dl>{lead.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+      </li>
+    ))}
+  </ul>
+  <p class="basis">Example calls, and what you’d get from each one.</p>
+</section>
+<style>
+  .trades { padding: clamp(80px, 14vh, 160px) var(--gutter); }
+  h2 { margin: 0 0 clamp(32px, 6vh, 64px); font-size: clamp(34px, 5vw, 80px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 6fr) minmax(0, 3fr); gap: 12px clamp(24px, 4vw, 64px); align-items: baseline; padding: clamp(28px, 4.5vh, 48px) 0; border-top: 1px solid var(--border); }
+  h3 { margin: 0; font-size: 20px; font-weight: 600; color: var(--signal-soft); }
+  blockquote { margin: 0; font-family: var(--font-serif); font-size: clamp(28px, 3.3vw, 54px); line-height: 1.1; letter-spacing: -0.02em; text-indent: -0.4em; text-wrap: balance; }
+  dl { margin: 0; display: grid; gap: 12px; }
+  dt { font-size: 14px; color: var(--mist); }
+  dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
+  .basis { margin: 0; padding-top: 24px; border-top: 1px solid var(--border); font-size: 15px; color: var(--mist); }
+  @media (max-width: 860px) { li { grid-template-columns: minmax(0, 1fr); gap: 16px; } blockquote { text-indent: 0; } dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; } }
+</style>

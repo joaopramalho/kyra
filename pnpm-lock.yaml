@@ -473,6 +473,9 @@ importers:
       '@eslint/js':
         specifier: ^9.39.4
         version: 9.39.4
+      '@fontsource/geist-serif':
+        specifier: 5.2.2
+        version: 5.2.2
       '@jdevalk/astro-seo-graph':
         specifier: ^2.0.0
         version: 2.0.0(astro@7.3.3(@emnapi/core@2.0.0-beta.2)(@emnapi/runtime@2.0.0-beta.2)(@types/node@24.13.6)(idb-keyval@6.2.2)(ioredis@5.11.1)(jiti@2.7.0)(terser@5.51.2)(tsx@4.21.0)(yaml@2.9.0))(typescript@5.9.3)
@@ -1962,6 +1965,9 @@ packages:
 
   '@fontsource/geist-sans@5.2.5':
     resolution: {integrity: sha512-anllOHyJbElRs9fV15TeDRqAeb1IKm4bSknPl6ZMoyPTx1BBy7logudcUwpNjmQLkzn4Q0JGQLRCUKJYoyST6A==}
+
+  '@fontsource/geist-serif@5.2.2':
+    resolution: {integrity: sha512-6aIajsuamG9cqs7kGnjzpsZO0LSiN2MaVyDcVq2BMFDrQoulDTcTfvOk616wxTnPS3zwNpFmBKw6FK831u9iAw==}
 
   '@graphql-typed-document-node/core@3.2.0':
     resolution: {integrity: sha512-mB9oAsNCm9aM3/SOv4YtBMqZbYj10R7dkq8byBqxGY/ncFwhf2oQzMV+LCRlWoDSEBJ3COiR1yeDvMtsoOsuFQ==}
@@ -11634,6 +11640,8 @@ snapshots:
   '@fontsource-variable/geist@5.2.8': {}
 
   '@fontsource/geist-sans@5.2.5': {}
+
+  '@fontsource/geist-serif@5.2.2': {}
 
   '@graphql-typed-document-node/core@3.2.0(graphql@16.13.1)':
     dependencies:

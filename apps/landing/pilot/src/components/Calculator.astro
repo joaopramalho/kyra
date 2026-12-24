@@ -1,0 +1,48 @@
+---
+import { dollars, EXAMPLE, missedWork } from "../scripts/missedCalls"
+const lost = missedWork(EXAMPLE)
+---
+<section class="calculator" data-calculator aria-labelledby="calculator-title">
+  <h2 id="calculator-title">What do missed calls cost you?</h2>
+  <div class="answer" aria-live="polite" aria-atomic="true">
+    <p class="month"><strong data-month>{dollars(lost.month)}</strong> a month</p>
+    <p class="year">That’s <span data-jobs>{lost.jobsPerMonth} jobs</span> out of <span data-total>{lost.callsPerMonth} missed calls</span>, or <span data-year>{dollars(lost.year)}</span> a year.</p>
+  </div>
+  <div class="bars" data-bars aria-hidden="true"></div>
+  <div class="controls" data-controls hidden>
+    <label for="calls"><span>Calls you miss in a week</span><output for="calls" data-calls-out>{EXAMPLE.calls}</output></label>
+    <input id="calls" type="range" min="1" max="30" value={EXAMPLE.calls} />
+    <label for="booked"><span>How many would have booked</span><output for="booked" data-booked-out>{EXAMPLE.booked} in 10</output></label>
+    <input id="booked" type="range" min="1" max="10" value={EXAMPLE.booked} />
+    <label for="value"><span>What a typical job pays</span><output for="value" data-value-out>{dollars(EXAMPLE.value)}</output></label>
+    <input id="value" type="range" min="100" max="3000" step="50" value={EXAMPLE.value} />
+  </div>
+  <p class="basis">We start with {EXAMPLE.calls} missed calls a week, {EXAMPLE.booked} in 10 booking, at {dollars(EXAMPLE.value)} a job. That’s an example, not an average. Put in your own numbers for an estimate that fits your business.</p>
+</section>
+<style>
+  .calculator { padding: clamp(72px, 12vh, 136px) var(--gutter); background: #3452e0; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px clamp(40px, 8vw, 128px); grid-template-areas: "title title" "answer controls" "bars controls" "basis controls"; }
+  h2 { grid-area: title; margin: 0; font-size: clamp(28px, 3.4vw, 52px); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; }
+  .answer { grid-area: answer; }
+  .answer p { margin: 0; }
+  .month { font-size: clamp(20px, 2vw, 30px); }
+  .month strong { display: block; font-family: var(--font-serif); font-weight: 400; font-size: clamp(76px, 10.8vw, 184px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
+  .month :global(strong.long) { font-size: clamp(54px, 8.4vw, 144px); }
+  .answer .year { margin-top: 16px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; }
+  .year span { font-weight: 600; }
+  .bars { grid-area: bars; display: flex; align-items: flex-end; height: 96px; }
+  .bars:empty { display: none; }
+  .bars :global(i) { flex: 1 1 0; min-width: 0; max-width: 28px; height: 34%; --bar: #a9b9ff; background: linear-gradient(to right, var(--bar) 58%, transparent 58%); transition: height 240ms var(--ease-out); }
+  .bars :global(i.job) { height: 100%; --bar: #fff; }
+  .controls:not([hidden]) { grid-area: controls; align-self: start; display: grid; gap: 4px; }
+  .controls label { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-size: 17px; }
+  .controls output { font-size: 24px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .controls input { appearance: none; width: 100%; height: 44px; margin: 0 0 24px; background: transparent; cursor: pointer; }
+  .controls input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #a9b9ff; }
+  .controls input::-moz-range-track { height: 4px; border-radius: 2px; background: #a9b9ff; }
+  .controls input::-webkit-slider-thumb { appearance: none; width: 14px; height: 36px; margin-top: -16px; border: 0; border-radius: 4px; background: #fff; }
+  .controls input::-moz-range-thumb { width: 14px; height: 36px; border: 0; border-radius: 4px; background: #fff; }
+  .controls input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; border-radius: 6px; }
+  .basis { grid-area: basis; max-width: 38em; margin: 0; font-size: 15px; line-height: 1.55; color: #e3e9ff; }
+  @media (max-width: 860px) { .calculator { grid-template-columns: minmax(0, 1fr); gap: 32px; grid-template-areas: "title" "answer" "bars" "controls" "basis"; } .bars { height: 72px; } }
+  @media (prefers-reduced-motion: reduce) { .bars :global(i) { transition: none; } }
+</style>

@@ -1,4 +1,36 @@
 ---
 import Layout from "@/layouts/pilot.astro"
+import { bookingUrl, contactEmail, demoPhone } from "../../site.config.mjs"
 ---
-<Layout title="Contact" description="Contact and company details for Lead My Company."><section class="document"><h1>Contact</h1><dl><dt>LMC legal entity</dt><dd>[FILL]</dd><dt>Contact email</dt><dd>[FILL]</dd><dt>Mailing address</dt><dd>[FILL]</dd></dl></section></Layout>
+<Layout title="Contact" description="Call the Lead My Company demo line, book a demo or email us.">
+  <section class="contact">
+    <h1>Talk to us, or hear it for yourself.</h1>
+    <div class="line">
+      <p>Call the demo line and an AI receptionist picks up, just like it would for your customers.</p>
+      <a class="number" href={demoPhone.href}>{demoPhone.full}</a>
+    </div>
+    <div class="ways">
+      <div><h2>Book a demo</h2><p>Pick a day and time that works for you.</p><a class="button" href={bookingUrl}>Book a demo</a></div>
+      <div><h2>Email</h2><p>Questions about setup, billing or your account.</p><a class="mail" href={`mailto:${contactEmail}`}>{contactEmail}</a></div>
+    </div>
+    <dl>
+      <div><dt>Company</dt><dd>Lead My Company is operated by BONSES INOVA SIMPLES (I.S.), registered in Brazil under CNPJ 68.814.207/0001-33.</dd></div>
+      <div><dt>Mailing address</dt><dd>Rua Marlo da Costa e Souza, 185, Barra da Tijuca, Rio de Janeiro, RJ, 22790-735, Brazil</dd></div>
+    </dl>
+  </section>
+</Layout>
+<style>
+  h1 { margin: 0; max-width: 14em; font-size: clamp(36px, 5.4vw, 72px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+  h2 { margin: 0 0 8px; font-size: 20px; font-weight: 600; }
+  p, dd { color: var(--mist); line-height: 1.6; }
+  .line { margin: 48px 0 64px; }
+  .line p { max-width: 32em; margin: 0 0 12px; font-size: 18px; }
+  .number { display: inline-block; font-family: var(--font-serif); font-size: clamp(36px, 8.6vw, 104px); line-height: 1.1; letter-spacing: -0.03em; color: #fff; text-decoration: none; white-space: nowrap; }
+  .number:hover { color: var(--signal-soft); }
+  .ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 40px; }
+  .ways p { margin: 0 0 20px; }
+  .mail { display: inline-flex; align-items: center; min-height: 44px; color: var(--signal-soft); font-size: 18px; overflow-wrap: anywhere; }
+  dl { margin: 64px 0 0; padding-top: 32px; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 32px 40px; }
+  dt { font-weight: 500; }
+  dd { margin: 8px 0 0; font-size: 15px; }
+</style>

@@ -21,3 +21,25 @@ The SAST audit flags the intentional `<script>` negative fixture in `scripts/pil
 Final verification: the unchanged exhaustive API/table test and both historical landing inventory tests passed together (three tests, zero skips/failures; exhaustive runtime 22.06s, original 120s timeout). Strict Semgrep passed 101 rules / 1,794 targets with zero findings/errors; the artifact verifier, HTTP checker, negative-fixture suite and Astro config are confirmed in scanned paths. Existing default ignore/large-file limits remain. The only new exact-rule annotation is the documented unserved negative-script fixture; no parser/rule/exclusion changes were made. Staged Gitleaks passed.
 
 Current gate update: actual [hosted pilot CI](https://github.com/joaopramalho/kyra/actions/runs/39903817220) subsequently passed with no skipped tests; see PILOT_CI.md and RELEASE_GATE.md. This supersedes the earlier hosted-CI pending notes in this historical checkpoint. Provider/DNS/legal/host configuration and actual deployment remain manual as described in STATUS.md.
+
+## Home page film (2026-12-24)
+
+This supersedes the "no JavaScript" and "18 files" statements above. The home page is now a scroll-driven scene, drawn on a canvas by one bundled script (`apps/landing/pilot/src/scripts/scene.ts`). Without JavaScript, or with reduced motion, the same markup reads as a normal page.
+
+- Scripts: only the home page may load a script, only from `/_astro/`, never inline. Every other page keeps `script-src 'none'` in its own CSP. The host header allows `'self'`, because it covers all paths. The gate rejects a script on another page, from another host, or that no page loads.
+- Sections after the film: a missed-call calculator (`missedCalls.ts`, no data leaves the browser), example calls for HVAC, plumbing and electrical, how it works, and questions. The answers describe current product behavior, so check them when that behavior changes. "24/7" stays rejected by the gate.
+- Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. That is the Google Calendar booking page, which opens on Google's site; its hours and form are managed there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
+- Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
+- Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values.
+- Unchanged: no forms, analytics or outbound connections.
+
+## Publishing
+
+This section supersedes the noindex, robots and `[FILL]` notes above.
+
+- `Dockerfile.landing` builds the site, runs the gate and starts `apps/landing/server.mjs`, a small server with no dependencies, environment variables or secrets. It applies `_headers` and `_redirects`, sends `www` to the bare domain, answers `/health` and returns a real 404.
+- Pages are indexable, with `sitemap.xml` and a link-preview image (`brand/share.png`). The server adds `noindex` on every host except `leadmycompany.com`, so a preview address stays out of search. Only `404.html` is noindex in the HTML.
+- The gate now rejects any `[FILL]`, a blocked robots file, a stale sitemap or a noindex page.
+- Railway: create a service from this repository with `Dockerfile.landing` and health check `/health`. Set its watch paths to `/apps/landing/**`, `/packages/shared/**`, `/pnpm-lock.yaml` and `/Dockerfile.landing`. Check it on its Railway address, then move `leadmycompany.com` from `lmc-legal`. Keep `lmc-legal` running until the new site is confirmed: moving the domain back is the rollback.
+- The terms and privacy text was compared with the text live on `lmc-legal` on 2026-12-24 and matches.
+- `admin`, the worker and `migrator` have no watch paths, so every push to `lmc/v1` redeploys them, including pushes that only change this site.

@@ -1,35 +1,160 @@
 ---
 import Layout from "@/layouts/pilot.astro"
+import LogoSymbol from "../components/LogoSymbol.astro"
+import LogoWordmark from "../components/LogoWordmark.astro"
+import Calculator from "../components/Calculator.astro"
+import Trades from "../components/Trades.astro"
+import Steps from "../components/Steps.astro"
+import Questions from "../components/Questions.astro"
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
+
+// [speaker, line]. scene.ts owns when each line is on screen.
+const lines = [
+  ["Caller", "Hi, our AC just stopped working."],
+  ["Lead My Company", "I can help. What’s it doing?"],
+  ["Caller", "It’s blowing warm air."],
+  ["Lead My Company", "Got it. What’s your name and number?"],
+  ["Caller", "It’s Mike. 555-0142."],
+  ["Caller", "Tomorrow morning’s best."],
+] as const
+const fields = [
+  ["Service", "AC repair"],
+  ["Problem", "Blowing warm air"],
+  ["Contact", "Mike, 555-0142"],
+  ["Preferred time", "Tomorrow morning"],
+  ["Status", "Needs follow-up"],
+] as const
 ---
-<Layout title="Email lead management" description="Lead My Company brings incoming service requests, email conversations and the next steps for your team into one place.">
-  <section class="intro" aria-labelledby="intro-title">
-    <p class="eyebrow">Lead My Company</p>
-    <h1 id="intro-title">Keep every lead's<br />next step in view.</h1>
-    <p class="summary">Bring incoming service requests, email conversations and your team's next steps together.</p>
-    <a class="primary-link" href="https://app.leadmycompany.com/en/login">Sign in to your workspace <span aria-hidden="true">↗</span></a>
-  </section>
-  <section class="workflow" aria-labelledby="workflow-title">
-    <h2 id="workflow-title">From a request to a clear next step</h2>
-    <div class="steps">
-      <article><p class="step-number" aria-hidden="true">01</p><h3>Receive the request</h3><p>Collect a lead through a connected form or email address.</p></article>
-      <article><p class="step-number" aria-hidden="true">02</p><h3>Keep the context</h3><p>Keep qualification details and the email conversation with the lead.</p></article>
-      <article><p class="step-number" aria-hidden="true">03</p><h3>Move it forward</h3><p>Check calendar availability or hand the conversation to your team.</p></article>
+<Layout interactive title="Every missed call could be your next job" description="Lead My Company answers the calls you can't get to and hands you each one as a lead, ready to call back. Built for HVAC, plumbing and electrical companies.">
+  <section class="film" data-film aria-label="How a missed call becomes a job">
+    <div class="stage" data-stage>
+      <canvas data-canvas aria-hidden="true"></canvas>
+
+      <div class="beat opening">
+        <h1><span class="missed" data-missed>Every missed call</span> <span class="next" data-next><span class="lead-in">could be your</span> <span class="payoff">next job.</span></span></h1>
+        <div class="pitch" data-pitch>
+          <p>You’re on a job and the phone rings. We answer it, get the details and send you the lead.</p>
+          <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
+        </div>
+        <div class="dial" data-ring aria-hidden="true">
+          <svg data-handset viewBox="0 0 24 24"><path d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
+          <p class="calls"><span data-incoming>Incoming call</span><span data-gone>Missed call</span></p>
+        </div>
+      </div>
+
+      <div class="beat meet" data-meet>
+        <div class="symbol" data-symbol><LogoSymbol /></div>
+        <div class="name" data-name><LogoWordmark /><p>answers when you can’t.</p></div>
+      </div>
+
+      <div class="beat call">
+        <ol class="talk">
+          {lines.map(([who, text]) => (
+            <li class:list={{ ours: who !== "Caller" }} data-line><span class="who">{who}</span><p>{text}</p></li>
+          ))}
+        </ol>
+        <div class="voice" data-voice></div>
+        <div class="result">
+          <div class="card" data-card>
+            <h2>New opportunity</h2>
+            <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd data-field>{value}</dd></div>)}</dl>
+          </div>
+          <p class="callback" data-callback>Call Mike back when you’re off the ladder.</p>
+        </div>
+      </div>
     </div>
   </section>
+
+  <Calculator />
+  <Trades />
+  <Steps />
+  <Questions />
+
+  <section class="close">
+    <h2><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
+    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
+  </section>
 </Layout>
+<script>
+  import "../scripts/scene.ts"
+  import "../scripts/calculator.ts"
+</script>
 <style>
-  .intro { max-width: 800px; padding: 32px 0 64px; }
-  .eyebrow { margin: 0 0 24px; color: var(--muted-foreground); font-size: 14px; }
-  h1 { font-size: clamp(40px, 7vw, 72px); }
-  .summary { max-width: 560px; font-size: 20px; line-height: 1.6; color: var(--muted-foreground); margin-bottom: 32px; }
-  .primary-link { display: inline-flex; align-items: center; gap: 16px; padding: 16px 24px; border-radius: var(--radius-xl); color: white; background: #0f172a; text-decoration: none; }
-  .primary-link:hover { background: #1e293b; }
-  .workflow { border-top: 1px solid var(--border); padding-top: 48px; }
-  h2 { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; margin-bottom: 32px; }
-  .steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; }
-  article { padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-xl); }
-  .step-number { margin: 0 0 24px; color: var(--muted-foreground); font-size: 14px; }
-  h3 { font-size: 18px; font-weight: 500; margin-bottom: 12px; }
-  article p:last-child { color: var(--muted-foreground); line-height: 1.6; }
-  @media (max-width: 720px) { .intro { padding-top: 16px; padding-bottom: 48px; } .steps { grid-template-columns: 1fr; gap: 16px; } }
+  /* Base styles are the still version: no script or reduced motion. The
+     .playing class, set by scene.ts, turns the same markup into the film. */
+  canvas, .callback, [data-gone] { display: none; }
+  .beat { padding: 128px var(--gutter) 64px; }
+  h1 { margin: 0; font-size: clamp(44px, 7.4vw, 124px); font-weight: 600; line-height: 0.98; letter-spacing: -0.035em; text-transform: uppercase; }
+  .missed { display: block; max-width: 6.2em; }
+  .next { display: block; }
+  .lead-in { display: block; font-size: 0.46em; line-height: 1.2; letter-spacing: -0.02em; margin-top: 0.4em; }
+  .payoff { display: block; font-family: var(--font-serif); font-weight: 400; font-size: 1.55em; line-height: 0.92; letter-spacing: -0.03em; max-width: 3em; }
+  .pitch { margin-top: 32px; }
+  .pitch p { max-width: 26em; margin: 0 0 24px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; color: var(--mist); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  .try { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-height: 44px; color: var(--mist); font-size: 16px; text-decoration: none; }
+  .try span { color: #fff; font-weight: 600; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 5px; }
+  .dial { width: min(72vw, 400px); aspect-ratio: 1; margin: 64px auto 0; position: relative; display: grid; place-content: center; justify-items: center; }
+  .dial::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(var(--signal) 0 2deg, transparent 2deg 4deg); mask: radial-gradient(closest-side, transparent 72%, #000 72.5%); }
+  .dial svg { width: 22%; min-width: 48px; fill: #fff; }
+  .calls { margin: 8px 0 0; font-size: 16px; font-weight: 500; }
+  .meet { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 3vw, 48px); }
+  .symbol { width: clamp(120px, 19vw, 300px); }
+  .symbol :global(svg), .name :global(svg) { display: block; width: 100%; height: auto; }
+  .name { width: clamp(150px, 27vw, 430px); }
+  .name p { margin: 16px 0 0; font-size: clamp(17px, 2.1vw, 32px); color: var(--mist); }
+  .talk { list-style: none; margin: 0; padding: 0; }
+  .talk li { margin-bottom: 32px; }
+  .who { font-size: 16px; font-weight: 500; color: var(--mist); }
+  .ours .who { color: var(--signal-soft); }
+  .talk p { margin: 8px 0 0; font-size: clamp(28px, 3.7vw, 60px); font-weight: 600; line-height: 1.1; letter-spacing: -0.03em; text-wrap: balance; }
+  .card { padding: clamp(20px, 2.2vw, 32px); border: 1px solid #33488f; border-radius: 20px; background: #0a1430; }
+  .card h2 { margin: 0 0 12px; font-size: clamp(22px, 1.9vw, 28px); font-weight: 600; letter-spacing: -0.02em; }
+  dl { margin: 0; }
+  dl div { padding: clamp(6px, 1.1svh, 12px) 0; border-top: 1px solid #263463; }
+  dt { font-size: 14px; color: var(--mist); }
+  dd { margin: 0; min-height: 1.4em; font-size: clamp(17px, 1.4vw, 20px); font-weight: 600; line-height: 1.4; }
+  dl div:last-child dd { color: var(--signal-soft); }
+  .close { padding: clamp(96px, 18vh, 200px) var(--gutter); background: radial-gradient(90% 120% at 50% 100%, #13286b, transparent); }
+  .close h2 { margin: 0 0 40px; font-size: clamp(34px, 5.4vw, 88px); font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
+  .close h2 span { display: block; }
+  .close .serif { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; }
+
+  .playing { height: 1050svh; }
+  .playing .stage { position: sticky; top: 0; height: 100svh; overflow: hidden; background: radial-gradient(70% 80% at 60% 40%, #0b1840, transparent); }
+  .playing canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+  .playing .beat { position: absolute; inset: 0; padding: 88px var(--gutter) 40px; }
+  .playing .opening { display: grid; grid-template-columns: 1.15fr 1fr; align-items: center; }
+  .playing h1, .playing .pitch { grid-column: 1; }
+  .playing h1 { grid-row: 1; align-self: end; position: relative; }
+  .playing .opening { grid-template-rows: 1.2fr 1fr; }
+  .playing .pitch { grid-row: 2; align-self: start; }
+  .playing .next { position: absolute; left: 0; top: 0; width: max-content; }
+  .playing .dial { grid-column: 2; grid-row: 1 / 3; width: min(32vw, 62svh); margin: 0; justify-self: center; }
+  .playing .dial::before { display: none; }
+  .playing .calls { display: grid; justify-items: center; }
+  .playing .calls span { display: block; grid-area: 1 / 1; }
+  .playing .talk li { position: absolute; margin: 0; left: var(--gutter); top: 24svh; width: min(44vw, 720px); }
+  .playing .voice { position: absolute; left: var(--gutter); right: var(--gutter); top: 60svh; height: 24svh; }
+  .playing .result { position: absolute; right: max(var(--gutter), 8vw); top: 50%; translate: 0 -46%; width: min(34vw, 440px); }
+  .playing .callback { display: block; position: absolute; right: calc(100% + 6vw); bottom: 8%; width: 42vw; margin: 0; font-family: var(--font-serif); font-size: clamp(30px, 4.2vw, 68px); line-height: 1.05; letter-spacing: -0.02em; text-wrap: balance; }
+  .playing .meet, .playing .call { pointer-events: none; }
+
+  @media (max-width: 760px), (max-aspect-ratio: 1/1) {
+    .playing .opening { grid-template-columns: 1fr; grid-template-rows: auto auto 1fr; align-items: start; padding-top: 96px; }
+    .playing h1 { grid-row: 1; align-self: start; font-size: clamp(40px, min(13vw, 7.6svh), 88px); }
+    .playing .pitch { grid-row: 2; margin-top: 16px; }
+    .playing .pitch p { margin-bottom: 16px; }
+    .playing .dial { grid-column: 1; grid-row: 3; align-self: center; width: min(62vw, 34svh); }
+    .playing .dial .calls { font-size: 14px; }
+    .playing .meet { flex-direction: column; }
+    .playing .symbol { width: min(44vw, 26svh); }
+    .playing .name { width: min(60vw, 320px); text-align: center; }
+    .playing .talk li { top: 104px; width: auto; right: var(--gutter); }
+    .playing .voice { top: 44svh; height: 22svh; }
+    .playing .result { left: var(--gutter); right: var(--gutter); top: auto; bottom: 28px; translate: none; width: auto; }
+    .playing .callback { right: auto; left: 0; bottom: calc(100% + 24px); width: 100%; }
+    dl div { padding: clamp(4px, 0.9svh, 10px) 0; }
+  }
+  @media (max-width: 760px) and (max-height: 700px) { .playing .dial { width: min(50vw, 28svh); } .playing .dial .calls { margin-top: 0; font-size: 13px; } .playing .dial svg { min-width: 36px; } }
 </style>

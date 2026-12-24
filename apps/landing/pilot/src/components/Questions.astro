@@ -1,0 +1,38 @@
+---
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
+// Each answer describes behavior the product has today. Check before editing.
+const questions = [
+  ["Will callers know it’s an AI?", "Yes. It says so at the start of the call, along with a notice that the call is recorded. It never pretends to be a person."],
+  ["Do I have to change my number?", "No. You keep the number your customers already have and ask your phone company to forward the calls you miss."],
+  ["What happens in an emergency?", "If a caller mentions a gas smell, smoke, fire or sparks, it first tells them how to stay safe and to call 911. Urgent calls can be transferred to you, or saved as an urgent message if nobody picks up."],
+  ["Can a caller reach a real person?", "Yes. You choose the number and when transfers are allowed. If you can’t take the call, it takes a message."],
+  ["Can it book jobs for me?", "It can book into your open times, take a request for you to confirm, or only take messages. You pick."],
+  ["Will it quote prices?", "It won’t make one up. It answers from the information you give it, and leaves the rest for you."],
+  ["Does it speak Spanish?", "Yes. If a caller speaks Spanish, it switches."],
+  ["How is this better than voicemail?", "Voicemail waits for the caller to leave a message. This answers, asks the right questions and gets their details before they call someone else."],
+] as const
+---
+<section class="questions" aria-labelledby="questions-title">
+  <div class="intro">
+    <h2 id="questions-title">Questions owners ask</h2>
+    <p>Rather ask us? <a href={bookingUrl}>Book a demo</a>. Or call <a href={demoPhone.href}>{demoPhone.label}</a> and ask the receptionist.</p>
+  </div>
+  <div>{questions.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}</div>
+</section>
+<style>
+  .questions { padding: clamp(80px, 14vh, 160px) var(--gutter); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px clamp(40px, 7vw, 112px); align-items: start; }
+  h2 { margin: 0 0 20px; font-size: clamp(34px, 4.4vw, 68px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
+  .intro p { margin: 0; max-width: 24em; font-size: 18px; line-height: 1.55; color: var(--mist); }
+  .intro a { color: #fff; font-weight: 600; white-space: nowrap; }
+  details { border-top: 1px solid var(--border); }
+  details:last-child { border-bottom: 1px solid var(--border); }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding: 12px 0; font-size: clamp(18px, 1.5vw, 22px); font-weight: 600; line-height: 1.3; cursor: pointer; list-style: none; }
+  summary::-webkit-details-marker { display: none; }
+  /* Two of the film's bars: crossed when closed, one when open. */
+  summary::after { content: ""; flex: none; width: 18px; height: 18px; background: linear-gradient(var(--signal-soft) 0 0) center / 100% 3px no-repeat, linear-gradient(var(--signal-soft) 0 0) center / 3px 100% no-repeat; }
+  details[open] summary::after { background-size: 100% 3px, 0 0; }
+  summary:hover { color: var(--signal-soft); }
+  summary:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
+  details p { max-width: 36em; margin: 0; padding: 0 48px 28px 0; font-size: 17px; line-height: 1.6; color: var(--mist); }
+  @media (max-width: 860px) { .questions { grid-template-columns: minmax(0, 1fr); } details p { padding-right: 0; } }
+</style>
