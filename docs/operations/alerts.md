@@ -4,7 +4,15 @@ Configure these conditions in your OTLP backend or infrastructure monitoring sys
 
 ## ReplacementOutboxDeadLettered
 
-An outbox message exhausted ten delivery attempts. Query `operations.outbox_messages` for rows with `dead_lettered_at IS NOT NULL`, identify the topic and redacted error category, fix the provider or handler, then create a new idempotent outbox message. Do not clear the original row.
+An outbox message exhausted ten delivery attempts. Query `public.outbox_messages` for rows with `dead_lettered_at IS NOT NULL`, identify the topic and redacted error category, fix the provider or handler, then queue the same row again. Keep the row, because its `dedupe_key` stops the message from going out twice:
+
+```sql
+UPDATE public.outbox_messages
+SET dead_lettered_at = NULL, attempts = 0, available_at = now(), last_error = NULL
+WHERE id = '<message id>' AND dead_lettered_at IS NOT NULL AND published_at IS NULL;
+```
+
+The operations email also reports this as `outbox_dead_lettered`, and reports `outbox_delayed` when a message is more than five minutes late.
 
 ## ReplacementWorkerJobFailures
 

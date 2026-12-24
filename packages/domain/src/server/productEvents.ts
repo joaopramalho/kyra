@@ -197,6 +197,9 @@ export async function markProductEventsSent(
   });
 }
 
+const UNSENT_PRODUCT_EVENT_EXTRA_MS = 23 * 24 * 60 * 60_000;
+
+/** Unsent events, which pile up while analytics is off, go 23 days after sent ones. */
 export async function deleteSentProductEventsBefore(
   context: DomainContext,
   input: { businessId: string; before: Date; limit?: number },
@@ -208,8 +211,8 @@ export async function deleteSentProductEventsBefore(
         select ${productEvents.id}
         from ${productEvents}
         where ${productEvents.businessId} = ${input.businessId}
-          and ${productEvents.sentAt} is not null
-          and ${productEvents.sentAt} < ${input.before}
+          and (${productEvents.sentAt} < ${input.before}
+            or (${productEvents.sentAt} is null and ${productEvents.occurredAt} < ${new Date(input.before.getTime() - UNSENT_PRODUCT_EVENT_EXTRA_MS)}))
         order by ${productEvents.sentAt}, ${productEvents.id}
         for update skip locked
         limit ${limit}

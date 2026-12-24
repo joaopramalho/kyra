@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, outboxMessages, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
 import { isVoiceLimitReachedInTransaction, VOICE_LIMIT_REQUEST } from "./voiceLimit";
 
@@ -83,6 +83,46 @@ function clampThreshold(value: number, fallback: number, min: number, max: numbe
 
 const JOB_FAILURE_QUIET_MS = 6 * 60 * 60_000;
 
+const OUTBOX_DELAY_MS = 5 * 60_000;
+const OUTBOX_DEAD_LETTER_WINDOW_MS = 7 * 24 * 60 * 60_000;
+
+/** Emails, texts and calendar changes wait in the outbox. A stuck or abandoned one never reaches the customer. */
+async function scanOutbox(context: Context, now: Date, resolveIfOpen: (incident: Parameters<typeof resolveOperationalIncident>[1]) => Promise<void>) {
+  const [waiting] = await withDispatcherTransaction(context.db, async (tx) => await tx.select({
+    delayed: sql<number>`(count(*) filter (where ${outboxMessages.deadLetteredAt} is null and ${outboxMessages.availableAt} < ${new Date(now.getTime() - OUTBOX_DELAY_MS)}))::int`,
+    abandoned: sql<number>`(count(*) filter (where ${outboxMessages.deadLetteredAt} >= ${new Date(now.getTime() - OUTBOX_DEAD_LETTER_WINDOW_MS)}))::int`,
+    topics: sql<string | null>`string_agg(distinct ${outboxMessages.topic}, ', ') filter (where ${outboxMessages.deadLetteredAt} >= ${new Date(now.getTime() - OUTBOX_DEAD_LETTER_WINDOW_MS)})`,
+  }).from(outboxMessages).where(isNull(outboxMessages.publishedAt)));
+  const outbox = { service: "outbox", provider: "background_queue" };
+  const delayed = { ...outbox, category: "outbox_delayed", fingerprintKey: "delayed" };
+  if (waiting?.delayed) await recordOperationalIncident(context, { ...delayed, severity: "critical", description: `${waiting.delayed} queued message(s) are more than 5 minutes late. Check Redis and the worker.` });
+  else await resolveIfOpen(delayed);
+  const abandoned = { ...outbox, category: "outbox_dead_lettered", fingerprintKey: "dead-lettered" };
+  if (waiting?.abandoned) await recordOperationalIncident(context, { ...abandoned, severity: "critical", description: `${waiting.abandoned} queued message(s) failed every attempt in the last 7 days and were not delivered: ${waiting.topics}.` });
+  else await resolveIfOpen(abandoned);
+}
+
+const RETENTION_BATCH = 5_000;
+const HISTORY_RETENTION_MS = 365 * 24 * 60 * 60_000;
+/** Screen refreshes and snapshot rebuilds. Every other topic keeps its row, because its key prevents a second email, text or charge. */
+const DISPOSABLE_TOPICS = ["realtime.publish", "snapshot.refresh"];
+
+/** Clears one batch of history nobody reads any more. Call it regularly. */
+export async function pruneOperationalHistory(context: Context): Promise<{ outbox: number; alerts: number; incidents: number }> {
+  const now = context.now?.() ?? new Date();
+  const historyCutoff = new Date(now.getTime() - HISTORY_RETENTION_MS);
+  return await withDispatcherTransaction(context.db, async (tx) => {
+    const outbox = await tx.delete(outboxMessages).where(inArray(outboxMessages.id, tx.select({ id: outboxMessages.id }).from(outboxMessages)
+      .where(and(inArray(outboxMessages.topic, DISPOSABLE_TOPICS), lt(outboxMessages.publishedAt, new Date(now.getTime() - 7 * 24 * 60 * 60_000)))).limit(RETENTION_BATCH).for("update", { skipLocked: true })));
+    const alerts = await tx.delete(operationalAlertDeliveries).where(inArray(operationalAlertDeliveries.id, tx.select({ id: operationalAlertDeliveries.id }).from(operationalAlertDeliveries)
+      .where(and(lt(operationalAlertDeliveries.createdAt, historyCutoff), or(eq(operationalAlertDeliveries.status, "sent"), gte(operationalAlertDeliveries.attemptCount, 8)))).limit(RETENTION_BATCH).for("update", { skipLocked: true })));
+    const incidents = await tx.delete(operationalIncidents).where(inArray(operationalIncidents.id, tx.select({ id: operationalIncidents.id }).from(operationalIncidents)
+      .where(and(eq(operationalIncidents.status, "resolved"), lt(operationalIncidents.resolvedAt, historyCutoff),
+        sql`not exists (select 1 from ${operationalAlertDeliveries} where ${operationalAlertDeliveries.incidentId} = ${operationalIncidents.id})`)).limit(RETENTION_BATCH).for("update", { skipLocked: true })));
+    return { outbox: outbox.rowCount ?? 0, alerts: alerts.rowCount ?? 0, incidents: incidents.rowCount ?? 0 };
+  });
+}
+
 /** Periodic bounded sampler. It only records incidents; it never changes customer state. */
 export async function scanOperationalAlertTriggers(context: OperationalScannerContext, input: {
   businessIds: readonly string[];
@@ -107,6 +147,11 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       select * from app.dispatcher_stripe_revenue(array[${sql.join(businessIds.map((id) => sql`${id}`), sql`, `)}]::uuid[], ${monthStart}, ${monthEnd})`);
     return new Map(rows.map((row) => [row.business_id, row]));
   });
+  // Almost every check below finds nothing wrong, so only close what is open.
+  const openFingerprints = new Set((await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ fingerprint: operationalIncidents.fingerprint }).from(operationalIncidents).where(inArray(operationalIncidents.status, ["open", "acknowledged"])))).map((row) => row.fingerprint));
+  const resolveIfOpen = async (incident: Parameters<typeof resolveOperationalIncident>[1]) => {
+    if (openFingerprints.has(fingerprint(incident))) await resolveOperationalIncident(context.dispatcher, incident);
+  };
   let examined = 0;
   for (const businessId of businessIds) {
     const observed = await withBusinessTransaction(context.worker.db, { businessId, actorType: "worker" }, async (tx) => {
@@ -146,7 +191,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
     const report = async (category: string, key: string, severity: OperationalIncidentInput["severity"], description: string, active: boolean, provider = category.startsWith("calendar") ? "google_calendar" : category.startsWith("cost") ? "unit_economics" : "lmc") => {
       const incident = { businessId, service: "tenant_operations", provider, category, severity, description, fingerprintKey: key };
       if (active) await recordOperationalIncident(context.dispatcher, incident);
-      else await resolveOperationalIncident(context.dispatcher, incident);
+      else await resolveIfOpen(incident);
     };
     await report("repeated_call_failures", "recent", observed.failedCallCount >= thresholds.repeatedCallFailures ? "error" : "warning", `Repeated call failures: ${observed.failedCallCount} in the last ${thresholds.repeatedCallWindowMinutes} minutes.`, observed.failedCallCount >= thresholds.repeatedCallFailures);
     await report("stale_active_calls", "open_calls", observed.staleCallCount > 0 ? "critical" : "warning", `${observed.staleCallCount} active call record(s) are older than ${thresholds.staleCallMinutes} minutes and may be consuming concurrency slots.`, observed.staleCallCount > 0);
@@ -163,7 +208,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
     }
     // A raised limit or a new month answers the client's request.
-    if (!observed.voiceLimitReached) await resolveOperationalIncident(context.dispatcher, { businessId, ...VOICE_LIMIT_REQUEST });
+    if (!observed.voiceLimitReached) await resolveIfOpen({ businessId, ...VOICE_LIMIT_REQUEST });
     for (const calendar of observed.calendars) {
       // A calendar that another one replaced for the same staff member needs nothing from anyone.
       const replaced = calendar.status === "disconnected" && observed.calendars.some((other) => other.status !== "disconnected" && other.staffId === calendar.staffId);
@@ -184,7 +229,8 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
   const stripeFailureCount = Number(stripeWebhookFailures[0]?.count ?? 0);
   const stripeIncident = { service: "commercial_billing", provider: "stripe", category: "billing_webhook_failures", fingerprintKey: "stripe:last_day" };
   if (stripeFailureCount > 0) await recordOperationalIncident(context.dispatcher, { ...stripeIncident, severity: "error", description: `${stripeFailureCount} Stripe billing webhook event(s) are failed or have remained unprocessed for over 10 minutes in the last 24 hours.` });
-  else await resolveOperationalIncident(context.dispatcher, stripeIncident);
+  else await resolveIfOpen(stripeIncident);
+  await scanOutbox(context.dispatcher, now, resolveIfOpen);
   const repeatedJobs = await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, id: operationalIncidents.id, category: operationalIncidents.category, occurrenceCount: operationalIncidents.occurrenceCount }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), sql`${operationalIncidents.category} like 'job_failed:%'`, gte(operationalIncidents.lastSeenAt, new Date(now.getTime() - 60 * 60_000)))));
   const repeatedJobKeys = repeatedJobs.filter((row) => row.occurrenceCount >= thresholds.repeatedJobFailures);
   for (const incident of repeatedJobKeys) {

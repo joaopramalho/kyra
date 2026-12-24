@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, scrubPublishedOutboxContent, withDispatcherTransaction } from "@lobbystack/db";
 import { createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
-import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, loadScheduleNeeds, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, requeueStrandedNotifications, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, loadScheduleNeeds, pruneOperationalHistory, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, requeueStrandedNotifications, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
@@ -379,6 +379,7 @@ async function main(): Promise<void> {
     if (Date.now() - lastOutboxScrubAt >= 60 * 60_000) {
       lastOutboxScrubAt = Date.now();
       await scrubPublishedOutboxContent(dispatcherDatabase.db).catch((error) => console.error("outbox content cleanup failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+      await pruneOperationalHistory({ db: dispatcherDatabase.db }).catch((error) => console.error("operational history cleanup failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
     }
     let reconciledCallCount = 0;
     if (twilio?.getCallState) for (const business of businessesToScan) {
@@ -469,6 +470,8 @@ async function main(): Promise<void> {
 
 void main().catch(async (error) => {
   console.error(redactOtelExceptionText(error instanceof Error ? error.message : String(error)));
-  await shutdownTelemetry();
-  process.exitCode = 1;
+  await shutdownTelemetry().catch(() => undefined);
+  // Open connections and timers would keep a half-started worker alive and
+  // unready for ever. Exiting lets the platform start it again.
+  process.exit(1);
 });
