@@ -36,24 +36,30 @@ describe.skipIf(!url)("signing up again before verifying the email", () => {
     vi.unstubAllEnvs();
   });
 
-  it("signs in with the password of the newest sign-up that sent a code, and never changes a verified account's", async () => {
+  it("keeps the password of the browser that enters the code, whoever signed up first or last", async () => {
     const { POST } = await import("../../app/api/auth/[...all]/route");
+    const { getAuth } = await import("./auth");
     let visitor = 1;
-    const post = async (path: string, body: object) => (await POST(new Request(`http://localhost:3000/api/auth/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", origin: "http://localhost:3000", "x-real-ip": `198.51.100.${visitor++}` } }))).status;
-    const signUp = async (password: string) => await post("sign-up/email", { email, password, name: "Dana" });
-    const signIn = async (password: string) => await post("sign-in/email", { email, password });
-    expect(await signUp("First-Password-1")).toBe(200);
-    expect(await signUp("Second-Password-2")).toBe(200);
-    // Too soon for another code, so this password doesn't count either.
-    const { EmailVerificationRateLimitError } = await import("./email-verification-policy");
-    allowed.mockRejectedValueOnce(new EmailVerificationRateLimitError());
-    expect(await signUp("Third-Password-3")).toBe(200);
-    await admin.db.update(users).set({ emailVerified: true }).where(eq(users.email, email));
-    expect(await signIn("First-Password-1")).toBe(401);
-    expect(await signIn("Third-Password-3")).toBe(401);
-    expect(await signIn("Second-Password-2")).toBe(200);
-    expect(await signUp("Fourth-Password-4")).toBe(200);
-    expect(await signIn("Second-Password-2")).toBe(200);
-    expect(await signIn("Fourth-Password-4")).toBe(401);
+    const send = async (path: string, body: object, cookie = "") => await POST(new Request(`http://localhost:3000/api/auth/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json", origin: "http://localhost:3000", "x-real-ip": `198.51.100.${visitor++}`, cookie } }));
+    const signUp = async (password: string) => {
+      const response = await send("sign-up/email", { email, password, name: "Dana" });
+      expect(response.status).toBe(200);
+      return response.headers.getSetCookie().map((value) => value.split(";")[0]).join("; ");
+    };
+    const signIn = async (password: string) => (await send("sign-in/email", { email, password })).status;
+    await signUp("Earlier-Stranger-1");
+    const owner = await signUp("Mailbox-Owner-2");
+    const later = await signUp("Later-Stranger-3");
+    expect((await send("email-otp/verify-email", { email, otp: "000000" }, later)).status).not.toBe(200);
+    const otp = await getAuth().api.createVerificationOTP({ body: { email, type: "email-verification" } });
+    expect((await send("email-otp/verify-email", { email, otp }, owner)).status).toBe(200);
+    expect(await signIn("Mailbox-Owner-2")).toBe(200);
+    expect(await signIn("Earlier-Stranger-1")).toBe(401);
+    expect(await signIn("Later-Stranger-3")).toBe(401);
+    // Once verified, neither a sign-up nor an old cookie changes anything.
+    await signUp("Too-Late-4");
+    await send("email-otp/verify-email", { email, otp }, later);
+    expect(await signIn("Mailbox-Owner-2")).toBe(200);
+    expect(await signIn("Too-Late-4")).toBe(401);
   });
 });
