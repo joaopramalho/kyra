@@ -35,9 +35,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const body = (await readJson(request) ?? {}) as { label?: string; allowedOrigins?: string[]; config?: Record<string, unknown> };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       if (!isWidgetKeyIssuanceEnabled(process.env)) throw jsonError("New website chat widgets are not available yet.", 403, "widget_issuance_disabled");
-      const body = await readJson(request) as { label?: string; allowedOrigins?: string[]; config?: Record<string, unknown> };
       const allowedOrigins = parseAllowedOrigins(body.allowedOrigins ?? []);
       const config = parseConfig(body.config);
       const keyToken = `wk_live_${randomBytes(24).toString("base64url")}`;
@@ -56,11 +56,11 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const body = (await readJson(request) ?? {}) as { label?: string | null; allowedOrigins?: string[]; config?: Record<string, unknown>; status?: string };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const url = new URL(request.url);
       const id = url.searchParams.get("id");
       if (!id) throw new Error("A widget key id is required.");
-      const body = await readJson(request) as { label?: string | null; allowedOrigins?: string[]; config?: Record<string, unknown>; status?: string };
       const existing = (await tx.select({ id: widgetKeys.id }).from(widgetKeys).where(and(eq(widgetKeys.id, id), eq(widgetKeys.businessId, businessId))).limit(1))[0];
       if (!existing) throw new Error("The widget key was not found.");
       const allowedOrigins = body.allowedOrigins !== undefined ? parseAllowedOrigins(body.allowedOrigins) : undefined;

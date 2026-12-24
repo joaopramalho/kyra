@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { listCalls, startCall } from "@lobbystack/domain";
-import { asApiResponse, readJson, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, readJson, requireOperatorBusiness, withOperatorTransaction } from "@/lib/api-helpers";
 import { createDomainContext, createWorkerDomainContext } from "@/lib/domain-context";
 import { isPilotMode } from "@lobbystack/shared";
 
@@ -16,16 +16,17 @@ export function OPTIONS() {
 
 export async function GET(request: Request) {
   try {
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "voice" });
     const url = new URL(request.url);
     const limit = Number(url.searchParams.get("limit") ?? 50);
     const offset = Number(url.searchParams.get("offset") ?? 0);
-    return NextResponse.json(await withOperatorTransaction(request, async ({ session, businessId }) => await listCalls(createDomainContext(), {
+    return NextResponse.json(await listCalls(createDomainContext(), {
       userId: session.user.id,
       businessId,
       ...(url.searchParams.get("search") ? { search: url.searchParams.get("search")! } : {}),
       ...(Number.isFinite(limit) ? { limit } : {}),
       ...(Number.isFinite(offset) ? { offset } : {}),
-    }), { pilotCapability: "voice" }));
+    }));
   } catch (error) { return asApiResponse(error); }
 }
 
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
   try {
     const body = await readJson(request) as { providerCallId?: string; from?: string; to?: string; transport?: string };
     if (!body.providerCallId || !body.from || !body.to) return NextResponse.json({ error: "businessId, providerCallId, from, and to are required." }, { status: 400 });
-    return NextResponse.json(await withOperatorTransaction(request, async ({ businessId }) => await startCall(createWorkerDomainContext(), { businessId, provider: "twilio", providerCallId: body.providerCallId!, from: body.from!, to: body.to!, transport: body.transport ?? "voice" }), { minimumRole: "business_admin" }), { status: 201 });
+    // startCall runs as the worker and trusts its caller, so the role check stays here.
+    const businessId = await withOperatorTransaction(request, async ({ businessId }) => businessId, { minimumRole: "business_admin" });
+    return NextResponse.json(await startCall(createWorkerDomainContext(), { businessId, provider: "twilio", providerCallId: body.providerCallId, from: body.from, to: body.to, transport: body.transport ?? "voice" }), { status: 201 });
   } catch (error) { return asApiResponse(error); }
 }

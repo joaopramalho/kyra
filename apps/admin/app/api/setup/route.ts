@@ -41,8 +41,8 @@ const stepIds = ["fullScan", "sources", "testCall", "phoneNumber"] as const;
 
 export async function PATCH(request: Request) {
   try {
+    const body = await readJson(request) as { stepId?: string; skipped?: boolean };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
-      const body = await readJson(request) as { stepId?: string; skipped?: boolean };
       if (!body || !stepIds.includes(body.stepId as (typeof stepIds)[number]) || typeof body.skipped !== "boolean") throw jsonError("A valid stepId and skipped flag are required.");
       const current = (await tx.select({ skippedSteps: businesses.setupGuideSkippedSteps }).from(businesses).where(eq(businesses.id, businessId)).limit(1).for("update"))[0];
       if (!current) throw jsonError("Business not found.", 404);
