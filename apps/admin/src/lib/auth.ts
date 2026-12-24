@@ -6,6 +6,7 @@ import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { runWithAdapter } from "@better-auth/core/context";
 import Redis from "ioredis";
 import { z } from "zod";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 
@@ -209,6 +210,22 @@ export async function issueEmailVerificationCode(email: string, remoteIp?: strin
   });
 }
 
+/** The password of the sign-up being handled, which Better Auth doesn't pass on for an existing email. */
+export const signUpPassword = new AsyncLocalStorage<string>();
+
+/** Whoever enters the newest code should be able to sign in with the password they chose with it. */
+async function replaceUnverifiedPassword(userId: string, password: string): Promise<void> {
+  const hash = await hashReplacementPassword(password);
+  await getAuthDatabase().db.transaction(async (tx) => {
+    const [user] = await tx.select({ id: users.id }).from(users).where(and(eq(users.id, userId), eq(users.emailVerified, false))).limit(1).for("update");
+    if (!user) return;
+    const updated = await tx.update(accounts).set({ password: hash, updatedAt: new Date() }).where(and(eq(accounts.userId, userId), eq(accounts.providerId, "credential"))).returning({ id: accounts.id });
+    if (!updated.length) return;
+    await tx.update(users).set({ passwordHash: hash, passwordAlgorithm: "lobbystack-scrypt-v1", updatedAt: new Date() }).where(eq(users.id, userId));
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+  });
+}
+
 async function rehashLegacyPassword(userId: string, password: string): Promise<void> {
   const database = getAuthDatabase();
   const account = (await database.db.select({ id: accounts.id, password: accounts.password })
@@ -305,7 +322,8 @@ function createAuth(adapterDatabase?: Parameters<typeof drizzleAdapter>[0]) {
         try {
           const remoteIp = request ? trustedClientIp(request) : undefined;
           if (!user.emailVerified) {
-            await issueEmailVerificationCode(user.email, remoteIp);
+            const password = signUpPassword.getStore();
+            if (await issueEmailVerificationCode(user.email, remoteIp) && password) await replaceUnverifiedPassword(user.id, password);
             return;
           }
           await assertEmailVerificationSendAllowed({ email: user.email, ...(remoteIp ? { remoteIp } : {}) });
