@@ -330,7 +330,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         sessionConfirmedClosed: summary.sessionConfirmedClosed, providerCallDisconnected: summary.providerCallDisconnected,
         delegations: summary.delegations.length,
       }));
-      const completed = await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel });
+      const completed = await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel, closing: requestedEnd !== undefined });
       // Only the attach that finished the call keeps its recording and reports
       // its latency, so a late retry that re-attaches to an ended call doesn't
       // copy the recording or record the call's latency twice.

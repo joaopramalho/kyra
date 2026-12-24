@@ -16,7 +16,8 @@ export function resolveCallStatus(
     disposition.includes("no_answer") ||
     disposition.includes("missed") ||
     disposition.includes("stream_start_failed") ||
-    disposition.includes("openai_handshake_failed")
+    disposition.includes("openai_handshake_failed") ||
+    disposition === "connection_lost"
   ) {
     return "failed";
   }

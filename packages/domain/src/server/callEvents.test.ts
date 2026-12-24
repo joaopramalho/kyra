@@ -18,6 +18,11 @@ describe("resolveCallStatus", () => {
     expect(resolveCallStatus({ status: "completed", disposition: "call_no_answer" } as never)).toBe("failed");
   });
 
+  it("doesn't present a call that dropped as finished", () => {
+    expect(resolveCallStatus({ status: "completed", disposition: "connection_lost" } as never)).toBe("failed");
+    expect(resolveCallStatus({ status: "completed", disposition: "caller_hung_up" } as never)).toBe("completed");
+  });
+
   it("keeps normal completed calls as completed", () => {
     expect(resolveCallStatus({ status: "completed", disposition: "call_completed" } as never)).toBe("completed");
   });

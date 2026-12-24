@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, tenantOperationalLimits, users, withBusinessTransaction } from "@lobbystack/db";
 import { cancelAppointmentInTransaction } from "./booking";
-import { startLivePhoneCall } from "./liveCalls";
+import { finishLiveCall, startLivePhoneCall, type LiveCallEnd } from "./liveCalls";
 import { recordUnansweredCall, takeMessageForStaff } from "./receptionistActions";
 import { closeAbandonedLiveCalls } from "./voiceRecovery";
 
@@ -103,6 +103,67 @@ suite("nothing about a call gets lost", () => {
     expect(closed).toMatchObject({ disposition: "connection_lost" });
     expect(closed!.endedAt).not.toBeNull();
     expect((await admin.db.select().from(calls).where(eq(calls.id, recent!.callId)))[0]!.endedAt).toBeNull();
+  });
+
+  describe("a call that ends", () => {
+    const followUps = async (callId: string) => ({
+      items: await admin.db.select().from(inboxItems).where(eq(inboxItems.relatedCallId, callId)),
+      alerts: (await alerts()).filter((row) => row.body?.includes("cut off")),
+    });
+    const start = async (from: string) => await startLivePhoneCall(context(), { businessId, sessionId: `rtc_${randomUUID()}`, from, to: "+14155550199" });
+    const sentTo = async (callId: string, from: string) => (await followUps(callId)).alerts.filter((row) => row.body?.includes(from));
+
+    it.each([["connection_lost", "+14155550131"], ["session_expired", "+14155550132"]] as Array<[LiveCallEnd, string]>)("asks once for a callback after %s", async (end, from) => {
+      const { callId } = await start(from);
+      expect(await finishLiveCall(context(), { businessId, callId, seconds: 20, end })).toBe(true);
+      expect(await finishLiveCall(context(), { businessId, callId, seconds: 20, end })).toBe(false);
+      expect((await followUps(callId)).items).toHaveLength(1);
+      expect(await sentTo(callId, from)).toHaveLength(1);
+    });
+
+    it("asks once when closing the record failed the first time", async () => {
+      const { callId } = await start("+14155550133");
+      // The first attempt saves the request, then can't close the call.
+      await expect(finishLiveCall(context(), { businessId, callId, seconds: 20, end: "connection_lost", endedAt: new Date(Number.NaN) })).rejects.toThrow();
+      expect((await followUps(callId)).items).toHaveLength(1);
+      expect(await finishLiveCall(context(), { businessId, callId, seconds: 20, end: "connection_lost" })).toBe(true);
+      expect((await followUps(callId)).items).toHaveLength(1);
+      expect(await sentTo(callId, "+14155550133")).toHaveLength(1);
+    });
+
+    it("adds to a message the caller already left, without renaming it", async () => {
+      const { callId, conversationId } = await start("+14155550134");
+      await takeMessageForStaff(context(), { businessId, callId, conversationId, channel: "voice", message: "Leak under the sink.", callerName: "Dana Reed", callbackPhone: "+14155550135" });
+      await finishLiveCall(context(), { businessId, callId, seconds: 20, end: "connection_lost" });
+      const { items } = await followUps(callId);
+      expect(items).toHaveLength(1);
+      expect(items[0]).toMatchObject({ title: "Voice message from Dana Reed", metadata: { callerName: "Dana Reed", callbackPhone: "+14155550135" } });
+      expect(items[0]!.body).toContain("Leak under the sink.");
+      expect(items[0]!.body).toContain("cut off");
+    });
+
+    it("doesn't ask after a normal ending, a goodbye, a transfer or a browser call", async () => {
+      const [hungUp, goodbye, transferred, browser] = [await start("+14155550136"), await start("+14155550137"), await start("+14155550138"), await start("+14155550139")];
+      await finishLiveCall(context(), { businessId, callId: hungUp!.callId, seconds: 20, end: "caller_hung_up" });
+      await finishLiveCall(context(), { businessId, callId: goodbye!.callId, seconds: 20, end: "connection_lost", closing: true });
+      await admin.db.update(calls).set({ transferState: "submitted" }).where(eq(calls.id, transferred!.callId));
+      await finishLiveCall(context(), { businessId, callId: transferred!.callId, seconds: 20, end: "connection_lost" });
+      await finishLiveCall(context(), { businessId, callId: browser!.callId, seconds: 20, end: "connection_lost", channel: "web_voice" });
+      for (const { callId } of [hungUp!, goodbye!, transferred!, browser!]) expect((await followUps(callId)).items).toHaveLength(0);
+    });
+
+    it("asks once for a call whose worker died, but never for a blocked caller", async () => {
+      const [lost, blocked] = [await start("+14155550141"), await start("+14155550142")];
+      const old = new Date(Date.now() - 40 * 60_000);
+      await admin.db.update(calls).set({ startedAt: old }).where(eq(calls.id, lost.callId));
+      await admin.db.update(calls).set({ startedAt: old, status: "blocked", disposition: "blocked_contact" }).where(eq(calls.id, blocked.callId));
+      await closeAbandonedLiveCalls(context(), { businessId });
+      await closeAbandonedLiveCalls(context(), { businessId });
+      expect((await followUps(lost.callId)).items).toHaveLength(1);
+      expect(await sentTo(lost.callId, "+14155550141")).toHaveLength(1);
+      expect((await followUps(blocked.callId)).items).toHaveLength(0);
+      expect((await admin.db.select().from(calls).where(eq(calls.id, blocked.callId)))[0]).toMatchObject({ status: "blocked", disposition: "blocked_contact" });
+    });
   });
 
   it("tells the owner when a customer cancels, but not when the team does", async () => {

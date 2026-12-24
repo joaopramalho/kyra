@@ -41,7 +41,7 @@ export function formatCallDispositionSummary(
   if (normalized.includes("no_answer") || normalized.includes("missed")) {
     return t("outcome.noAnswer");
   }
-  if (normalized.includes("stream_start_failed") || normalized.includes("openai_handshake_failed")) {
+  if (normalized.includes("stream_start_failed") || normalized.includes("openai_handshake_failed") || normalized === "connection_lost") {
     return t("outcome.technicalIssue");
   }
   if (normalized.includes("failed")) {
@@ -117,7 +117,7 @@ export function classifyCall(call: { status: string; disposition: string | null;
   if (!disposition && !call.endedAt && ["started", "open", "in_progress"].includes(call.status)) return "live";
   if (call.outcome?.kind === "message_taking" || disposition === "message_taking" || disposition.includes("voicemail")) return "message";
   if (disposition === "transferred" || disposition.includes("transfer_completed")) return "transferred";
-  if (call.status === "failed" || ["failed", "busy", "no_answer", "missed", "canceled", "cancelled", "transfer_"].some((part) => disposition.includes(part))) return "failed";
+  if (call.status === "failed" || ["failed", "connection_lost", "busy", "no_answer", "missed", "canceled", "cancelled", "transfer_"].some((part) => disposition.includes(part))) return "failed";
   return "answered";
 }
 

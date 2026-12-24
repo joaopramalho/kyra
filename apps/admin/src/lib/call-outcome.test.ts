@@ -34,6 +34,8 @@ describe("classifyCall", () => {
     ["transferred", { disposition: "transfer_completed" }],
     ["failed", { disposition: "transfer_no_answer" }],
     ["failed", { status: "failed" }],
+    ["failed", { disposition: "connection_lost" }],
+    ["answered", { disposition: "caller_hung_up" }],
     ["blocked", { disposition: "contact_blocked" }],
     ["blocked", { disposition: "blocked_contact" }],
     ["live", { status: "started", endedAt: null }],

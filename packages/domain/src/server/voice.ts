@@ -604,7 +604,7 @@ export async function getCallDetail(
 
 export async function createVoiceFollowUpTask(
   context: DomainContext,
-  input: { businessId: string; callId?: string; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; message: string; channel?: string; requestKind?: "appointment_request" },
+  input: { businessId: string; callId?: string; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; message: string; channel?: string; requestKind?: "appointment_request"; automatic?: boolean },
 ): Promise<{ inboxItemId: string }> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     if (input.callId) {
@@ -625,17 +625,20 @@ export async function createVoiceFollowUpTask(
     const retentionPlan = isContentRetentionEnabled() ? await resolveBusinessBillingPlan(tx, input.businessId) : null;
     const metadata = Object.fromEntries(Object.entries({ callerName: input.callerName?.trim(), callbackPhone: input.callbackPhone?.trim(), urgency: input.urgency?.trim(), callbackWindow: input.callbackWindow?.trim(), channel: input.channel, requestKind: input.requestKind }).filter(([, value]) => value));
     const values = { businessId: input.businessId, kind: "voice_message", title, body, metadata, contentExpiresAt: retentionPlan ? contentExpiryForPlan(retentionPlan, "follow_ups") : null, ...(input.callId ? { relatedCallId: input.callId } : {}) };
-    const existing = input.callId ? (await tx.select({ id: inboxItems.id, body: inboxItems.body, metadata: inboxItems.metadata }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
+    const existing = input.callId ? (await tx.select({ id: inboxItems.id, body: inboxItems.body, metadata: inboxItems.metadata, title: inboxItems.title }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
     // A later message on the same call must not erase an earlier one, such as an
     // emergency. A retry of the same message changes nothing.
     const mergedBody = existing?.body && !existing.body.includes(input.message.trim()) ? `${body}\n\nEarlier in this call:\n${existing.body}`.slice(0, 8_000) : existing?.body && existing.body.includes("Earlier in this call:") ? existing.body : body;
-    const wasUrgent = (existing?.metadata as Record<string, unknown> | null | undefined)?.urgency === "urgent";
+    const earlier = existing?.metadata as Record<string, unknown> | null | undefined;
+    const wasUrgent = earlier?.urgency === "urgent";
+    // A note about the call adds to what the caller said; it never renames it.
+    const merged = input.automatic ? { title: existing?.title ?? title, metadata: { ...metadata, ...earlier } } : { title, metadata };
     const [item] = existing
-      ? await tx.update(inboxItems).set({ title, body: mergedBody, metadata: wasUrgent ? { ...metadata, urgency: "urgent" } : metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
+      ? await tx.update(inboxItems).set({ title: merged.title, body: mergedBody, metadata: wasUrgent ? { ...merged.metadata, urgency: "urgent" } : merged.metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
       : await tx.insert(inboxItems).values(values).returning({ id: inboxItems.id });
     if (!item) throw new Error("Voice follow-up task could not be saved.");
     if (!existing) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "message.taken", resourceId: item.id });
-    if (input.callId) await recordCallOutcomeInTransaction(tx, { businessId: input.businessId, callId: input.callId, outcome: { kind: "message_taking" } });
+    if (input.callId && !input.automatic) await recordCallOutcomeInTransaction(tx, { businessId: input.businessId, callId: input.callId, outcome: { kind: "message_taking" } });
     return { inboxItemId: item.id };
   });
 }

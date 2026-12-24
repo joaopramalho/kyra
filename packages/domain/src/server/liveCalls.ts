@@ -8,6 +8,7 @@ import { recordProspectDemoCallOutcome } from "./demos";
 import { recordUnitEconomicsEvent } from "./unitEconomics";
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { enqueueLiveTransferCheck } from "./liveTransferOutcome";
+import { takeMessageForStaff } from "./receptionistActions";
 import { completeCall, setTransferState, startCall, upsertTranscript } from "./voice";
 
 // Phone calls answered by GPT-Live over OpenAI SIP. OpenAI hosts the audio; we
@@ -165,6 +166,30 @@ export async function blockLiveCaller(context: DomainContext, input: { businessI
   });
 }
 
+// These transfers have a callback request already, a queued check that saves one, or somebody who answered.
+const HANDLED_TRANSFER_STATES = ["preparing", "submitted", "timed_out", "outcome_unknown", "unanswered", "unconfirmed", "completed"];
+
+/**
+ * Asks the team to call back someone whose phone call dropped. It runs before the
+ * call is closed, so a crash in between repeats it instead of losing the caller,
+ * and its key keeps it to one request and one alert.
+ */
+async function saveDroppedCallFollowUp(context: DomainContext, input: { businessId: string; callId: string }): Promise<void> {
+  const call = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => (await tx.select({ conversationId: calls.conversationId, transferState: calls.transferState, callerPhone: contacts.phone })
+    .from(calls).leftJoin(contacts, eq(contacts.id, calls.contactId))
+    .where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId), eq(calls.transport, "voice"), isNull(calls.endedAt))).limit(1))[0]);
+  if (!call || HANDLED_TRANSFER_STATES.includes(call.transferState ?? "")) return;
+  await takeMessageForStaff(context, {
+    ...input,
+    channel: "voice",
+    message: "This call was cut off before it finished. Please call them back.",
+    dedupeKey: `call:${input.callId}:dropped`,
+    automatic: true,
+    ...(call.callerPhone ? { callbackPhone: call.callerPhone } : {}),
+    ...(call.conversationId ? { conversationId: call.conversationId } : {}),
+  });
+}
+
 /**
  * Finalizes the call once: status, duration, billable minutes (calls under 10
  * seconds and spam aren't billed) and the GPT-Live cost. `seconds` is the
@@ -175,10 +200,11 @@ export async function blockLiveCaller(context: DomainContext, input: { businessI
  * is how long the call ran; the short-call exemption uses the shorter of the two,
  * so an abandoned call isn't charged OpenAI's minimum.
  */
-export async function finishLiveCall(context: DomainContext, input: { businessId: string; callId: string; seconds: number; measuredSeconds?: number; end: LiveCallEnd; endedAt?: Date; channel?: "voice" | "web_voice" }) {
+export async function finishLiveCall(context: DomainContext, input: { businessId: string; callId: string; seconds: number; measuredSeconds?: number; end: LiveCallEnd; endedAt?: Date; channel?: "voice" | "web_voice"; /** The conversation was already closing, so a lost connection cut nothing off. */ closing?: boolean }) {
   const seconds = Math.max(0, input.seconds);
   const status = input.end === "transferred" ? "transferred" : input.end === "blocked_contact" ? "blocked" : "completed";
   const costUsd = (seconds / 60) * LIVE_PRICING.usdPerMinute;
+  if ((input.end === "connection_lost" || input.end === "session_expired") && !input.closing && input.channel !== "web_voice") await saveDroppedCallFollowUp(context, { businessId: input.businessId, callId: input.callId });
   const completed = await completeCall(context, {
     businessId: input.businessId,
     callId: input.callId,
