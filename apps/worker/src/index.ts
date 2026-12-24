@@ -106,6 +106,7 @@ function createProductAnalytics(): WorkerDependencies["productAnalytics"] {
     capture: async (events) => {
       const response = await fetch(`${host.replace(/\/$/, "")}/batch/`, {
         method: "POST",
+        signal: AbortSignal.timeout(10_000),
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ api_key: apiKey, batch: events.map((event) => ({ event: event.event, distinct_id: event.distinctId, properties: event.properties, timestamp: event.timestamp })) }),
       });
