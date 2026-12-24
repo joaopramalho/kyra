@@ -111,6 +111,12 @@ export async function withHttpAudit(
     }
     return response;
   }
+  /** Names the route and status when an answer isn't JSON, which a parse error alone would hide. */
+  async function body(response: Response, route: string): Promise<unknown> {
+    return response.json().catch((error: unknown) => {
+      throw new Error(`HTTP_MUTATION_BODY_UNREADABLE:${route}:${response.status}:${error instanceof Error ? error.name : "unknown"}`);
+    });
+  }
   async function login(h: Harness) {
     const password = `Audit-${randomBytes(24).toString("hex")}!`;
     const hash = await hashReplacementPassword(password);
@@ -590,7 +596,7 @@ export async function probeEmailMutationContext({
       ownA.status === 200,
       `HTTP_MUTATION_OWN_A:${target.route}:${ownA.status}`,
     );
-    const ownData = (await ownA.json()) as {
+    const ownData = (await body(ownA, target.route)) as {
       id?: string;
       captureToken?: string;
     };
@@ -619,7 +625,7 @@ export async function probeEmailMutationContext({
     await confirm(
       b,
       other.id,
-      (await ownB.json()) as { id?: string; captureToken?: string },
+      (await body(ownB, target.route)) as { id?: string; captureToken?: string },
       "B",
     );
     check(
@@ -639,7 +645,7 @@ export async function probeEmailMutationContext({
           {},
           target.bodyA,
         ),
-        data = (await repeat.json()) as { id?: string };
+        data = (await body(repeat, target.route)) as { id?: string };
       check(
         repeat.status === 200 &&
           !!ownData.id &&
