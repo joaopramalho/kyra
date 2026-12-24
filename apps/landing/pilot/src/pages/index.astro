@@ -6,6 +6,8 @@ import Calculator from "../components/Calculator.astro"
 import Trades from "../components/Trades.astro"
 import Steps from "../components/Steps.astro"
 import Questions from "../components/Questions.astro"
+import WatchFilm from "../components/WatchFilm.astro"
+import FilmPlayer from "../components/FilmPlayer.astro"
 import { bookingUrl, demoPhone } from "../../site.config.mjs"
 
 // [speaker, line]. scene.ts owns when each line is on screen.
@@ -13,9 +15,7 @@ const lines = [
   ["Caller", "Hi, our AC just stopped working."],
   ["Lead My Company", "I can help. What’s it doing?"],
   ["Caller", "It’s blowing warm air."],
-  ["Lead My Company", "Got it. What’s your name and number?"],
-  ["Caller", "It’s Mike. 555-0142."],
-  ["Caller", "Tomorrow morning’s best."],
+  ["Caller", "It’s Mike, 555-0142. Tomorrow morning’s best."],
 ] as const
 const fields = [
   ["Service", "AC repair"],
@@ -34,7 +34,8 @@ const fields = [
         <h1><span class="missed" data-missed>Every missed call</span> <span class="next" data-next><span class="lead-in">could be your</span> <span class="payoff">next job.</span></span></h1>
         <div class="pitch" data-pitch>
           <p>You’re on a job and the phone rings. We answer it, get the details and send you the lead.</p>
-          <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
+          <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><WatchFilm label="Watch the film" /></div>
+          <div class="actions"><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
         </div>
         <div class="dial" data-ring aria-hidden="true">
           <svg data-handset viewBox="0 0 24 24"><path d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
@@ -72,12 +73,14 @@ const fields = [
 
   <section class="close">
     <h2><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
-    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
+    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><WatchFilm label="Watch the 30-second film" /><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
   </section>
+  <FilmPlayer />
 </Layout>
 <script>
   import "../scripts/scene.ts"
   import "../scripts/calculator.ts"
+  import "../scripts/film.ts"
 </script>
 <style>
   /* Base styles are the still version: no script or reduced motion. The
@@ -120,7 +123,7 @@ const fields = [
   .close h2 span { display: block; }
   .close .serif { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; }
 
-  .playing { height: 1050svh; }
+  .playing { height: 610svh; }
   .playing .stage { position: sticky; top: 0; height: 100svh; overflow: hidden; background: radial-gradient(70% 80% at 60% 40%, #0b1840, transparent); }
   .playing canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
   .playing .beat { position: absolute; inset: 0; padding: 88px var(--gutter) 40px; }

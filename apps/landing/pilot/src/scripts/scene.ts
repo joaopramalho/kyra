@@ -7,7 +7,7 @@
  */
 const COUNT = 88
 /** Film length in beats; scroll progress 0..1 maps onto it. */
-const LENGTH = 14.4
+const LENGTH = 7.7
 
 type Bar = { x: number; y: number; w: number; h: number; rot: number; r: number; g: number; b: number; a: number; depth: number; mirror: number }
 type Rect = { x: number; y: number; w: number; h: number }
@@ -43,10 +43,10 @@ const slices = (() => {
 
 /** When each transcript line enters and leaves, and how the voice sounds. */
 const LINES = [
-  [6.8, 7.7], [7.7, 8.6], [8.6, 9.5], [10.3, 11.1], [11.1, 12.0], [12.0, 12.8],
+  [3.45, 4.15], [4.15, 4.85], [4.85, 5.55], [5.95, 6.95],
 ] as const
 /** When each lead-card field is filled. */
-const FIELDS = [10.35, 10.5, 11.6, 12.4, 12.75] as const
+const FIELDS = [5.95, 6.05, 6.3, 6.6, 6.8] as const
 
 function start(film: HTMLElement) {
   const pick = <T extends Element = HTMLElement>(name: string) => film.querySelector<T>(`[data-${name}]`)!
@@ -72,6 +72,7 @@ function start(film: HTMLElement) {
     p.replaceChildren(...parts.flatMap((word, i) => {
       const s = document.createElement("span")
       s.textContent = word
+      s.style.whiteSpace = "nowrap" // Keep the phone number on one line.
       return i ? [" ", s] : [s]
     }))
     return [...p.querySelectorAll("span")]
@@ -105,7 +106,7 @@ function start(film: HTMLElement) {
 
   const ringPose: Pose = (i, o) => {
     const theta = ((i + 0.5) / COUNT) * Math.PI * 2
-    const missed = smooth(span(playhead, 1.0, 1.5))
+    const missed = smooth(span(playhead, 0.55, 0.9))
     const pulse = 0.5 + 0.5 * Math.sin(clock * 5.2)
     const ringing = (1 - missed) * (0.35 + 0.65 * pulse * (0.5 + 0.5 * Math.sin(clock * 1.3)))
     const shape = 0.5 + 0.5 * Math.sin(theta * 5 + clock * 2.2) * Math.cos(theta * 3 - clock * 1.4)
@@ -129,7 +130,7 @@ function start(film: HTMLElement) {
   /** Bars standing in space, seen at an angle that swings to face the viewer. */
   const standing = (i: number, o: Bar, height: number, lift: number) => {
     const u = (order(i) / (COUNT - 1)) * 2 - 1
-    const yaw = mix(0.95, 0.12, smooth(span(playhead, 2.4, 4.5)))
+    const yaw = mix(0.95, 0.12, smooth(span(playhead, 1.3, 2.5)))
     const z = u * Math.sin(yaw)
     const scale = 1 / (1.25 + z * 0.75)
     const spread = Math.max(W * 0.62, H * 0.42)
@@ -151,7 +152,7 @@ function start(film: HTMLElement) {
     const u = order(i) / (COUNT - 1)
     const swell = Math.abs(Math.sin(u * Math.PI * 2.1 + playhead * 1.1 + 0.4)) ** 1.3
     const grain = 0.88 + 0.12 * Math.sin(i * 7.3 + clock * 2)
-    standing(i, o, H * (0.05 + 0.4 * swell * grain * Math.sin(u * Math.PI) ** 0.5), smooth(span(playhead, 3.7, 4.7)))
+    standing(i, o, H * (0.05 + 0.4 * swell * grain * Math.sin(u * Math.PI) ** 0.5), smooth(span(playhead, 2.0, 2.5)))
     paint(o, 77, 112, 255)
   }
   const logoPose: Pose = (i, o) => {
@@ -171,10 +172,10 @@ function start(film: HTMLElement) {
   const voicePose: Pose = (i, o) => {
     const u = order(i) / (COUNT - 1)
     // The caller speaks from the left in white, we answer from the right in blue.
-    const ours = smooth(span(playhead, 7.6, 7.85)) * (1 - smooth(span(playhead, 8.5, 8.75)))
+    const ours = smooth(span(playhead, 4.1, 4.25)) * (1 - smooth(span(playhead, 4.8, 4.95)))
     const reach = mix(1 - u, u, ours)
     let level = 0
-    for (let k = 0; k < 3; k++) level = Math.max(level, window4(playhead, LINES[k]![0], LINES[k]![0] + 0.15, LINES[k]![1] - 0.3, LINES[k]![1]))
+    for (let k = 0; k < 3; k++) level = Math.max(level, window4(playhead, LINES[k]![0], LINES[k]![0] + 0.12, LINES[k]![1] - 0.22, LINES[k]![1]))
     const syllable = 0.35 + 0.65 * Math.abs(Math.sin(i * 1.7 + clock * 7) * Math.sin(i * 0.53 + clock * 3.1 + playhead * 9))
     o.x = voice.x + u * voice.w
     o.h = 4 + voice.h * 0.9 * syllable * reach ** 1.6 * mix(0.18, 1, level)
@@ -204,7 +205,7 @@ function start(film: HTMLElement) {
   const poses = [ringPose, linePose, wavePose, logoPose, voicePose, cardPose]
   /** Hand-over between poses: from beat, to beat, how staggered. */
   const cuts = [
-    [1.5, 3.6, 0.6], [3.3, 4.2, 0.35], [4.7, 5.6, 0.35], [6.2, 6.9, 0.35], [9.4, 10.2, 0.4],
+    [0.95, 2.1, 0.6], [1.9, 2.3, 0.35], [2.25, 2.75, 0.35], [3.1, 3.5, 0.35], [5.4, 5.85, 0.4],
   ] as const
 
   const from = blank(), to = blank()
@@ -269,7 +270,7 @@ function start(film: HTMLElement) {
     ctx.globalCompositeOperation = "lighter"
     ctx.imageSmoothingQuality = "high"
     // Dimmer while the bars stand in for the logo or card, so the hand-over keeps their colour.
-    ctx.globalAlpha = 0.5 - 0.42 * Math.max(window4(playhead, 4.9, 5.5, 6.2, 6.7), smooth(span(playhead, 9.6, 10.1)))
+    ctx.globalAlpha = 0.5 - 0.42 * Math.max(window4(playhead, 2.4, 2.75, 3.1, 3.35), smooth(span(playhead, 5.5, 5.85)))
     ctx.drawImage(bloom, 0, 0, W, H)
     ctx.restore()
   }
@@ -281,37 +282,37 @@ function start(film: HTMLElement) {
 
   function drawText() {
     const t = playhead
-    const missed = smooth(span(t, 1.0, 1.4))
-    show(el.missed, 1 - smooth(span(t, 1.4, 1.6)))
-    show(el.pitch, 1 - smooth(span(t, 0.8, 1.2)))
-    show(el.next, window4(t, 1.6, 1.95, 2.65, 2.95))
-    show(el.handset, 1 - smooth(span(t, 1.7, 2.0)))
+    const missed = smooth(span(t, 0.55, 0.85))
+    show(el.missed, 1 - smooth(span(t, 0.9, 1.03)))
+    show(el.pitch, 1 - smooth(span(t, 0.45, 0.75)))
+    show(el.next, window4(t, 1.03, 1.22, 1.75, 1.95))
+    show(el.handset, 1 - smooth(span(t, 1.05, 1.25)))
     show(el.incoming, 1 - missed)
-    show(el.gone, missed * (1 - smooth(span(t, 1.7, 2.0))))
+    show(el.gone, missed * (1 - smooth(span(t, 1.05, 1.25))))
     const shake = (1 - missed) * Math.sin(clock * 34) * 7 * Math.max(0, Math.sin(clock * 2.6))
     el.handset.style.transform = `rotate(${(missed * 135 + shake).toFixed(2)}deg)`
     el.handset.style.fill = missed > 0.5 ? "#8b93a8" : "#fff"
 
-    show(el.symbol, t >= 5.6 && t < 6.2 ? 1 : 0)
-    show(el.name, window4(t, 5.35, 5.7, 6.15, 6.4))
+    show(el.symbol, t >= 2.75 && t < 3.1 ? 1 : 0)
+    show(el.name, window4(t, 2.6, 2.78, 3.08, 3.22))
 
     lines.forEach((line, i) => {
       const [a, b] = LINES[i]!
-      show(line, window4(t, a, a + 0.05, b - 0.12, b))
+      show(line, window4(t, a, a + 0.04, b - 0.08, b))
       const list = words[i]!
-      list.forEach((word, k) => { word.style.opacity = (0.16 + 0.84 * span(t, a + (k / list.length) * 0.42, a + (k / list.length) * 0.42 + 0.12)).toFixed(3) })
+      list.forEach((word, k) => { word.style.opacity = (0.16 + 0.84 * span(t, a + (k / list.length) * 0.3, a + (k / list.length) * 0.3 + 0.1)).toFixed(3) })
     })
-    show(el.card, smooth(span(t, 10.1, 10.4)))
+    show(el.card, smooth(span(t, 5.8, 6.0)))
     fields.forEach((field, i) => {
-      const filled = smooth(span(t, FIELDS[i]!, FIELDS[i]! + 0.3))
+      const filled = smooth(span(t, FIELDS[i]!, FIELDS[i]! + 0.18))
       show(field, filled)
       field.style.transform = `translateX(${((1 - filled) * -24).toFixed(1)}px)`
     })
-    show(el.callback, smooth(span(t, 13.0, 13.4)))
+    show(el.callback, smooth(span(t, 6.95, 7.2)))
   }
 
   /** Bars hand over to the crisp logo and card once they have formed them. */
-  const barsVisible = (t: number) => (t >= 5.6 && t < 6.2 ? 0 : 1 - smooth(span(t, 10.2, 10.55)))
+  const barsVisible = (t: number) => (t >= 2.75 && t < 3.1 ? 0 : 1 - smooth(span(t, 5.85, 6.1)))
 
   const target = () => {
     const box = film.getBoundingClientRect()
@@ -322,6 +323,7 @@ function start(film: HTMLElement) {
   function tick(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
     last = now
+    if (document.documentElement.hasAttribute("data-watching")) { frame = requestAnimationFrame(tick); return }
     clock += dt
     playhead += (target() - playhead) * (1 - Math.exp(-dt * 11))
     drawBars(barsVisible(playhead))

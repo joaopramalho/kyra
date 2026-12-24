@@ -1,0 +1,14 @@
+---
+// Opens FilmPlayer. Without a script the link opens the film file itself.
+interface Props { label: string }
+const { label } = Astro.props
+---
+<a class="watch" href="/film/lmc-film-wide.mp4" data-watch data-tall="/film/lmc-film-tall.mp4">
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 4.500v15l12-7.500Z" fill="currentColor" /></svg>
+  <span>{label}</span>
+</a>
+<style>
+  .watch { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: #fff; font-size: 16px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+  .watch svg { color: var(--signal-soft); }
+  .watch:hover span { text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 5px; }
+</style>

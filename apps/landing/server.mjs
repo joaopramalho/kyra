@@ -17,6 +17,7 @@ const types = {
   ".svg": "image/svg+xml",
   ".png": "image/png",
   ".woff2": "font/woff2",
+  ".mp4": "video/mp4",
 }
 const compressible = new Set([".html", ".css", ".js", ".txt", ".xml", ".svg"])
 
@@ -82,8 +83,23 @@ export async function createSiteServer(directory) {
       const encoding = /\bbr\b/.test(accepted) ? "br" : /\bgzip\b/.test(accepted) ? "gzip" : null
       if (encoding) { body = file[encoding]; headers["content-encoding"] = encoding }
     }
+    let status = found ? 200 : 404
+    // Safari plays video only from a server that answers byte ranges.
+    if (file.type === "video/mp4") {
+      headers["accept-ranges"] = "bytes"
+      const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "")
+      if (range && (range[1] || range[2])) {
+        const size = body.length
+        const start = range[1] ? Number(range[1]) : Math.max(0, size - Number(range[2]))
+        const end = range[1] && range[2] ? Math.min(Number(range[2]), size - 1) : size - 1
+        if (start > end) { response.writeHead(416, { ...headers, "content-range": `bytes */${size}` }).end(); return }
+        status = 206
+        headers["content-range"] = `bytes ${start}-${end}/${size}`
+        body = body.subarray(start, end + 1)
+      }
+    }
     headers["content-length"] = body.length
-    response.writeHead(found ? 200 : 404, headers)
+    response.writeHead(status, headers)
     response.end(request.method === "HEAD" ? undefined : body)
   })
 }
