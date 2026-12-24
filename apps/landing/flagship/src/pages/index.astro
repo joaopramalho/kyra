@@ -1,0 +1,212 @@
+---
+import {
+  ArrowDown,
+  ArrowUpRight,
+  CalendarCheck,
+  ChevronDown,
+  PhoneForwarded,
+  PhoneIncoming,
+} from "lucide-react"
+import Flagship from "../layouts/Flagship.astro"
+import LeadJourney from "../components/LeadJourney.astro"
+import OpportunityCalculator from "../components/OpportunityCalculator.astro"
+import Walkthrough from "../components/Walkthrough.astro"
+import { brand, defaultMarket } from "../lib/config"
+import fieldWide from "../media/field-1560.webp?url"
+import fieldMedium from "../media/field-960.webp?url"
+import fieldMobile from "../media/field-mobile.webp?url"
+import workspace from "../media/workspace.webp?url"
+
+const market = defaultMarket
+const workflows = [
+  {
+    icon: PhoneIncoming,
+    title: "Answer and qualify",
+    text: "Give callers a way to explain what they need. The receptionist can ask for the service, location, and details your team needs to follow up.",
+  },
+  {
+    icon: CalendarCheck,
+    title: "Book or take a request",
+    text: "Offer times from a connected calendar when live booking is enabled, or collect a request for your team to confirm.",
+  },
+  {
+    icon: PhoneForwarded,
+    title: "Get a person on the line",
+    text: "Route eligible calls to your team under your transfer rules. When a transfer is unavailable, the receptionist can take a message.",
+  },
+]
+const questions = [
+  {
+    question: "Can I keep my existing business number?",
+    answer:
+      "We’ll check whether your carrier and number support forwarding, then agree on when calls should go to the receptionist.",
+  },
+  {
+    question: "Can I choose which calls reach my team?",
+    answer:
+      "Yes. Transfers depend on your settings, team number, and applicable business hours and closures. When transfers are unavailable, the receptionist can offer to take a message.",
+  },
+  {
+    question: "What if I want to approve appointments myself?",
+    answer:
+      "Use appointment requests. The receptionist collects the caller’s details and preferred time so your team can review and confirm.",
+  },
+  {
+    question: "How are call recordings handled?",
+    answer:
+      "We’ll review whether recording fits your workflow and discuss the notices and consent your business needs before using it.",
+  },
+]
+---
+
+<Flagship
+  title={`AI Phone Receptionist for Service Businesses | ${brand.name}`}
+  description={market.metaDescription}
+  home
+>
+  <section class="hero" aria-labelledby="hero-title">
+    <picture class="hero-image">
+      <source media="(max-width: 620px)" srcset={fieldMobile} />
+      <img
+        src={fieldWide}
+        srcset={`${fieldMedium} 960w, ${fieldWide} 1536w`}
+        sizes="(max-width: 960px) 100vw, 82vw"
+        width="1536"
+        height="1024"
+        alt=""
+        fetchpriority="high"
+        decoding="async"
+      />
+    </picture>
+    <div class="wrap hero-inner">
+      <p class="eyebrow hero-eyebrow">
+        <span class="status-dot" aria-hidden="true"></span> For {
+          market.industry
+        }
+      </p>
+      <h1 id="hero-title">
+        {market.hero[0]}<br /><span>{market.hero[1]}</span>
+      </h1>
+      <p class="hero-description">{market.description}</p>
+      <div class="hero-actions">
+        <a
+          class="button button-signal"
+          href="#walkthrough"
+          data-primary-cta="hero"
+          >Request a walkthrough <ArrowUpRight
+            size={18}
+            aria-hidden="true"
+          /></a
+        >
+        <a class="demo-link" href="#journey"
+          >Hear an example <ArrowDown size={16} aria-hidden="true" /></a
+        >
+      </div>
+    </div>
+  </section>
+  <LeadJourney />
+  <OpportunityCalculator />
+  <section
+    class="workflow paper section-pad"
+    id="workflow"
+    aria-labelledby="workflow-title"
+  >
+    <div class="wrap">
+      <div class="section-intro workflow-intro">
+        <h2 id="workflow-title">
+          Give every caller<br class="desktop-br" /> a clear next step.
+        </h2>
+        <p>
+          Keep your team focused on the job in front of them while new callers
+          find out what happens next.
+        </p>
+      </div>
+      <div class="workflow-body">
+        <dl class="workflow-list">
+          {
+            workflows.map((item) => (
+              <div>
+                <dt>
+                  <item.icon size={24} strokeWidth={1.7} aria-hidden="true" />
+                  {item.title}
+                </dt>
+                <dd>{item.text}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <figure class="product-proof">
+          <div class="proof-mat">
+            <img
+              src={workspace}
+              alt="Lead My Company workspace with Calls, Appointments, and Action required sections"
+              width="1100"
+              height="578"
+              loading="lazy"
+              decoding="async"
+            />
+          </div>
+          <figcaption>
+            The Lead My Company workspace, shown with a test account.
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+  <section class="setup section-pad" id="setup" aria-labelledby="setup-title">
+    <div class="wrap setup-grid">
+      <h2 id="setup-title">
+        Set it up around<br class="desktop-br" /> the way you work.
+      </h2>
+      <ol class="setup-list">
+        <li>
+          <div>
+            <h3>Choose when we answer.</h3><p>
+              Start by reviewing how to route calls from your business number
+              and when you want the receptionist to pick up.
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Set your booking and transfer rules.</h3><p>
+              Review your services, business hours, and handoff number. Connect
+              a calendar for live booking, or have your team confirm requests.
+            </p>
+          </div>
+        </li>
+        <li>
+          <div>
+            <h3>Try the calls your team gets.</h3><p>
+              Test a new lead, a scheduling request, and a human handoff before
+              routing customer calls.
+            </p>
+          </div>
+        </li>
+      </ol>
+    </div>
+  </section>
+  <section class="faq paper section-pad" aria-labelledby="faq-title">
+    <div class="wrap faq-grid">
+      <h2 id="faq-title">
+        Good questions<br class="desktop-br" /> to ask first.
+      </h2>
+      <div class="faq-list">
+        {
+          questions.map(({ question, answer }) => (
+            <details>
+              <>
+                <summary>
+                  {question}
+                  <ChevronDown size={19} aria-hidden="true" />
+                </summary>
+                <p>{answer}</p>
+              </>
+            </details>
+          ))
+        }
+      </div>
+    </div>
+  </section>
+  <Walkthrough />
+</Flagship>

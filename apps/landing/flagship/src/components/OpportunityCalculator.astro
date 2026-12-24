@@ -1,0 +1,84 @@
+---
+import { ArrowUpRight } from "lucide-react"
+import {
+  calculatorFields,
+  calculateOpportunity,
+  formatDollars,
+} from "../lib/calculator"
+const example = calculateOpportunity(
+  calculatorFields.map(({ defaultValue }) => defaultValue)
+)
+---
+
+<section
+  id="calculator"
+  class="calculator section-pad paper"
+  aria-labelledby="calculator-title"
+  data-calculator
+>
+  <div class="wrap calculator-grid">
+    <div class="calculator-intro">
+      <p class="eyebrow">Missed revenue calculator</p>
+      <h2 id="calculator-title">
+        What do missed<br class="desktop-br" /> calls cost you?
+      </h2>
+      <p>
+        Start with an estimate, then use your own numbers to see what those
+        leads could be worth.
+      </p>
+    </div>
+    <div class="calculator-controls" data-calculator-controls>
+      {
+        calculatorFields.map((field) => (
+          <div class="calculator-row">
+            <label for={`calc-${field.name}`}>{field.label}</label>
+            <div class="quantity">
+              {field.modifier === "$" && <span aria-hidden="true">$</span>}
+              <input
+                id={`calc-${field.name}`}
+                type="number"
+                aria-describedby="calculator-disclosure"
+                min={field.min}
+                max={field.max}
+                step={field.step}
+                value={field.defaultValue}
+                inputmode="numeric"
+                data-calculator-input
+                readonly
+              />
+              {field.modifier === "%" && <span aria-hidden="true">%</span>}
+            </div>
+          </div>
+        ))
+      }
+      <div class="calculator-meta">
+        <p id="calculator-disclosure">
+          Monthly leads × missed lead rate × close rate × average customer
+          value. This estimate expresses potential revenue.
+        </p>
+        <button type="button" data-reset-calculator disabled>Reset</button>
+      </div>
+    </div>
+    <div class="estimate-amount">
+      <div class="opportunity">
+        <output
+          for={calculatorFields.map(({ name }) => `calc-${name}`).join(" ")}
+          aria-live="polite"
+          aria-atomic="true"
+          data-result>{formatDollars(example.revenue)}</output
+        >
+        <span>Estimated missed revenue per month</span>
+      </div>
+      <a class="text-link" href="#walkthrough" data-primary-cta="calculator"
+        >Talk through your numbers <ArrowUpRight
+          size={16}
+          aria-hidden="true"
+        /></a
+      >
+    </div>
+  </div>
+</section>
+<script>
+  import { initCalculator } from "../lib/calculator-ui"
+  initCalculator()
+</script>

@@ -1,0 +1,31 @@
+[
+  {
+    "id": "booking",
+    "label": "Book an appointment",
+    "outcome": "Appointment booked",
+    "detail": "Tuesday at 10:00 a.m. · Sample calendar",
+    "lines": [
+      { "speaker": "Receptionist", "stage": 0, "text": "Thanks for calling. How can I help?" },
+      { "speaker": "Caller", "stage": 1, "text": "Hi. My air conditioner is running, but the house isn't cooling down." },
+      { "speaker": "Receptionist", "stage": 2, "text": "I can help you schedule a visit. What's your ZIP code?" },
+      { "speaker": "Caller", "stage": 2, "text": "Seven eight seven zero four." },
+      { "speaker": "Receptionist", "stage": 2, "text": "I have Tuesday at ten a.m. Would that work?" },
+      { "speaker": "Caller", "stage": 2, "text": "Yes, Tuesday at ten works." },
+      { "speaker": "Receptionist", "stage": 3, "text": "You're booked for Tuesday at ten a.m." }
+    ],
+    "facts": [["Service", "AC repair"], ["Service area", "78704 · Austin, TX"]]
+  },
+  {
+    "id": "handoff",
+    "label": "Request a handoff",
+    "outcome": "Transfer submitted",
+    "detail": "Office line · Connection unconfirmed",
+    "lines": [
+      { "speaker": "Receptionist", "stage": 0, "text": "Thanks for calling. How can I help?" },
+      { "speaker": "Caller", "stage": 1, "text": "I'm calling about a repair and I'd like to talk to someone in the office." },
+      { "speaker": "Receptionist", "stage": 2, "text": "Of course. Let me check if I can transfer you." },
+      { "speaker": "Receptionist", "stage": 3, "text": "I'll put you through to the office now." }
+    ],
+    "facts": [["Caller request", "Speak to a team member"], ["Routing policy", "Office transfer enabled"]]
+  }
+]
