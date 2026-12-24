@@ -118,7 +118,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const { t } = useTranslation("common");
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
-  const contentScrollRef = useRef<HTMLElement>(null);
+  const contentScrollRef = useRef<HTMLDivElement>(null);
   const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean }; actionRequired?: unknown[] }>({
     queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
   });
