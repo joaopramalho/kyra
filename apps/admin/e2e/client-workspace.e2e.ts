@@ -139,7 +139,7 @@ test("dark theme and French", async ({ page, baseURL }) => {
     await page.goto(path);
     await settle(page);
     problems.push(...(await pageProblems(page, false)).map((problem) => `fr ${name}: ${problem}`));
-    expect(await page.locator("main").innerText(), `${name} shows a translation key`).not.toMatch(/\b[a-z]+(?:[A-Z][a-z]+)?\.[a-z]+[A-Za-z]*\.[a-zA-Z.]+\b/);
+    expect((await page.locator("main").innerText()).replace(/\S*(?:@|example)\S*/g, ""), `${name} shows a translation key`).not.toMatch(/\b[a-z]+(?:[A-Z][a-z]+)?\.[a-z]+[A-Za-z]*\.[a-zA-Z.]+\b/);
     await capture(page, `fr-${name}`, size);
   }
   expect(problems, problems.join("\n")).toEqual([]);

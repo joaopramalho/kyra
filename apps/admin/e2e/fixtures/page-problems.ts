@@ -68,6 +68,8 @@ export async function pageProblems(page: Page, touch: boolean): Promise<string[]
     for (const id of new Set(ids.filter((id, index) => ids.indexOf(id) !== index))) problems.add(`id used twice: ${id}`);
     const headings = document.querySelectorAll("h1").length;
     if (headings !== 1) problems.add(`${headings} main headings`);
+    const landmarks = document.querySelectorAll("main").length;
+    if (landmarks !== 1) problems.add(`${landmarks} main landmarks`);
     return [...problems];
   }, touch);
 }
