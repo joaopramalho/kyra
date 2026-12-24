@@ -3,7 +3,7 @@ import { sql } from "drizzle-orm";
 import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, scrubPublishedOutboxContent, withDispatcherTransaction } from "@lobbystack/db";
 import { createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
-import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, requeueStrandedNotifications, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
@@ -425,7 +425,23 @@ async function main(): Promise<void> {
   operationalAlertRefresh.unref();
   void runOperationalAlertCycle().catch((error) => console.error("initial operations alert cycle failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
 
+  const sweepNotifications = async () => {
+    const businessRows = await withDispatcherTransaction(dispatcherDatabase.db, async (tx) => await tx.select({ id: businesses.id }).from(businesses).where(sql`${businesses.status} <> 'deleted'`));
+    for (const business of businessRows) {
+      const requeued = await requeueStrandedNotifications({ db: database.db }, { businessId: business.id }).catch((error) => {
+        console.error("notification sweep failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)));
+        return 0;
+      });
+      if (requeued) console.warn(JSON.stringify({ event: "notifications.requeued", businessId: business.id, count: requeued }));
+    }
+  };
+  const runNotificationSweep = () => void sweepNotifications().catch((error) => console.error("notification sweep failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
+  const notificationSweep = setInterval(runNotificationSweep, 5 * 60_000);
+  notificationSweep.unref();
+  runNotificationSweep();
+
   const shutdown = async () => {
+    clearInterval(notificationSweep);
     clearInterval(schedulerRefresh);
     clearInterval(healthRefresh);
     clearInterval(heartbeatRefresh);

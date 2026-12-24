@@ -82,7 +82,9 @@ export type NotificationDeliveryResolution =
   | { kind: "ready"; delivery: NotificationDelivery }
   | { kind: "skipped"; notificationId: string };
 
-const notificationLeaseMs = 5 * 60_000;
+// Longer than one send, whose email request gives up after 10 seconds and
+// whose text request gives up after 30.
+const notificationLeaseMs = 60_000;
 
 export async function claimNotificationDelivery(
   context: DomainContext,
@@ -104,6 +106,11 @@ export async function claimNotificationDelivery(
       .returning({ id: notifications.id });
     return rows.length > 0;
   });
+}
+
+/** True while the message still has to go out. Only a delivery that ended can be skipped for good. */
+export async function isNotificationDeliveryUnsettled(context: DomainContext, input: { businessId: string; notificationId: string }): Promise<boolean> {
+  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => (await tx.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.id, input.notificationId), eq(notifications.businessId, input.businessId), inArray(notifications.status, ["pending", "processing"]), lte(notifications.scheduledFor, new Date()))).limit(1)).length > 0);
 }
 
 function localeFor(value: string | null | undefined): "en" | "fr" {
@@ -175,7 +182,8 @@ export async function resolveNotificationDelivery(
     if (!row) {
       return null;
     }
-    if (row.appointmentStatus === "canceled" || !row.relatedId) {
+    // A delayed send must not confirm or remind about an appointment that already began.
+    if (row.appointmentStatus === "canceled" || row.startsAt <= new Date() || !row.relatedId) {
       return { kind: "skipped", notificationId: row.notificationId };
     }
     if (row.channel !== "sms" && row.channel !== "email") {
@@ -468,6 +476,11 @@ export async function queueOperatorAlertInTransaction(tx: DatabaseTransaction, i
 
 export async function claimOperatorNotificationDelivery(context: DomainContext, input: { businessId: string; deliveryId: string }): Promise<boolean> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => (await tx.update(operatorNotificationDeliveries).set({ status: "processing", updatedAt: new Date() }).where(and(eq(operatorNotificationDeliveries.id, input.deliveryId), eq(operatorNotificationDeliveries.businessId, input.businessId), or(eq(operatorNotificationDeliveries.status, "pending"), and(eq(operatorNotificationDeliveries.status, "processing"), lt(operatorNotificationDeliveries.updatedAt, new Date(Date.now() - notificationLeaseMs)))))).returning({ id: operatorNotificationDeliveries.id })).length > 0);
+}
+
+/** True while the alert still has to go out. Only a delivery that ended can be skipped for good. */
+export async function isOperatorNotificationDeliveryUnsettled(context: DomainContext, input: { businessId: string; deliveryId: string }): Promise<boolean> {
+  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => (await tx.select({ id: operatorNotificationDeliveries.id }).from(operatorNotificationDeliveries).where(and(eq(operatorNotificationDeliveries.id, input.deliveryId), eq(operatorNotificationDeliveries.businessId, input.businessId), inArray(operatorNotificationDeliveries.status, ["pending", "processing"]))).limit(1)).length > 0);
 }
 
 export async function loadOperatorNotificationDelivery(context: DomainContext, input: { businessId: string; deliveryId: string }) {

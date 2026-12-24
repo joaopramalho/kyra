@@ -7,7 +7,7 @@ import { realtimeEventSchema, type JobEnvelope } from "@lobbystack/contracts";
 import { getPolarMeteredUsagePayload, type BillingUsageKind } from "@lobbystack/shared";
 import { appointments, calls, contacts, enqueueOutbox, knowledgeChunks, knowledgeDocuments, messages, notifications, phoneNumbers, storageObjects, websiteIngestionJobs, withBusinessTransaction, type Database } from "@lobbystack/db";
 import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, claimSmsDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteExpiredObjectsForBusiness, deleteSentProductEventsBefore, deleteTranscriptForRetention, enqueueBillingUsageSync, expireProspectDemos, finalizeConversationSession, loadCallSummaryInput, generateAffiliatePayoutRun, indexCrawledWebsitePage, indexDocumentText, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, loadSmsDeliveryTarget, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markCalendarConnectionSync, markKnowledgeDocumentFailed, markNotificationSent, markNotificationSkipped, cancelRetiredPhoneVerificationSend, markProductEventsSent, reconcileBillingProviderEvent, reconcileResendProviderEvent, recordAiGenerationEvent, recordCallProviderPricing, loadLiveCallForPricing, recordProductEvent, recordSmsProviderPricing, refreshBusinessSnapshot, releaseAppointmentChangeOtp, releaseNotificationDelivery, releaseSmsDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, setTransferState, updateAppointmentSyncState, updateNotificationDeliveryStatus, updateOperatorNotificationDeliveryStatus, upsertBusyBlocks, markSmsSent, chunkText, upsertWebsiteDocument, queueOnboardingFollowupEmail, type DurableAiUsage, type GeneratedCallSummary, type OnboardingFollowupSender } from "@lobbystack/domain";
-import { claimOperatorNotificationDelivery, correctAlertSmsUsage, estimateSmsSegments, loadOperatorNotificationDelivery, markFeedbackEmailFailed, markFeedbackEmailSent, markOperatorNotificationSent, markOperatorNotificationSkipped, queueDailyOperatorSummaries, refreshUnitEconomicsMonth, releaseOperatorNotificationDelivery, reserveAlertSmsUsage } from "@lobbystack/domain";
+import { claimOperatorNotificationDelivery, isNotificationDeliveryUnsettled, isOperatorNotificationDeliveryUnsettled, correctAlertSmsUsage, estimateSmsSegments, loadOperatorNotificationDelivery, markFeedbackEmailFailed, markFeedbackEmailSent, markOperatorNotificationSent, markOperatorNotificationSkipped, queueDailyOperatorSummaries, refreshUnitEconomicsMonth, releaseOperatorNotificationDelivery, reserveAlertSmsUsage } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
 import { createWebhookSender, processWebhookDelivery, pruneApiHistory, type WebhookSender } from "@lobbystack/domain";
 import type { CallRouting } from "@lobbystack/domain";
@@ -623,7 +623,10 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const operatorDeliveryId = String(job.payload.operatorDeliveryId ?? "");
       if (operatorDeliveryId) {
         const businessId = businessIdOrThrow(job);
-        if (!await claimOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) return { status: "skipped", entityId: operatorDeliveryId };
+        if (!await claimOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) {
+          if (await isOperatorNotificationDeliveryUnsettled(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) throw deliveryInProgress(operatorDeliveryId);
+          return { status: "skipped", entityId: operatorDeliveryId };
+        }
         const delivery = await loadOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId });
         if (!delivery) {
           await markOperatorNotificationSkipped(dependencies.domain, { businessId, deliveryId: operatorDeliveryId, error: "SMS consent or destination changed before delivery." });
@@ -663,6 +666,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       if (!notificationId) return { status: "skipped" };
       const businessId = businessIdOrThrow(job);
       if (!await claimNotificationDelivery(dependencies.domain, { businessId, notificationId })) {
+        if (await isNotificationDeliveryUnsettled(dependencies.domain, { businessId, notificationId })) throw deliveryInProgress(notificationId);
         return { status: "skipped", entityId: notificationId };
       }
       const resolution = await resolveNotificationDelivery(dependencies.domain, { businessId, notificationId });
@@ -928,10 +932,6 @@ async function updateWebsiteIngestion(db: Database, input: { businessId: string;
   });
 }
 
-const terminalSmsStatuses = new Set(["sent", "delivered", "undelivered", "failed", "canceled"]);
-const terminalCallStatuses = new Set(["busy", "canceled", "completed", "failed", "no-answer"]);
-
-function isTerminalSmsStatus(status: string): boolean {
 // The other run may have died mid-send. Its lease ends within a minute, and
 // then a retry of this job takes the delivery over.
 function deliveryInProgress(id: string): RetryLaterError {
@@ -949,6 +949,10 @@ function authEmailExpired(job: JobEnvelope, queuedAtMs: number | undefined): boo
   return Date.now() - queuedAtMs >= (isCode ? AUTH_CODE_LIFETIME_MS : AUTH_LINK_LIFETIME_MS);
 }
 
+const terminalSmsStatuses = new Set(["sent", "delivered", "undelivered", "failed", "canceled"]);
+const terminalCallStatuses = new Set(["busy", "canceled", "completed", "failed", "no-answer"]);
+
+function isTerminalSmsStatus(status: string): boolean {
   return terminalSmsStatuses.has(status.toLowerCase());
 }
 
@@ -1014,6 +1018,14 @@ async function generateCallSummary(
   }
 }
 
+/** Shown to the owner next to the document, so it never carries a parser's own message. */
+function extractionFailureReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message.startsWith("Scanned PDF OCR is limited") || message.startsWith("Knowledge embedding provider")) return message;
+  if (message.startsWith("Unsupported knowledge document content type")) return "This file type isn't supported.";
+  return "This file couldn't be read. It may be damaged or password protected.";
+}
+
 async function indexWebsitePage(
   dependencies: WorkerDependencies,
   businessId: string,
@@ -1038,14 +1050,6 @@ async function indexKnowledgeText(
   dependencies: WorkerDependencies,
   input: { businessId: string; documentId: string; text: string; websitePage?: { sourceUrl: string; title: string; sourceRevision: number }; deferFailure?: boolean },
 ): Promise<{ chunkCount: number }> {
-/** Shown to the owner next to the document, so it never carries a parser's own message. */
-function extractionFailureReason(error: unknown): string {
-  const message = error instanceof Error ? error.message : "";
-  if (message.startsWith("Scanned PDF OCR is limited") || message.startsWith("Knowledge embedding provider")) return message;
-  if (message.startsWith("Unsupported knowledge document content type")) return "This file type isn't supported.";
-  return "This file couldn't be read. It may be damaged or password protected.";
-}
-
   const chunks = chunkText(input.text);
   chunkCount.record(chunks.length, { operation: "knowledge.index" });
   if (!dependencies.embeddings) {

@@ -20,6 +20,7 @@ export * from "./email";
 export * from "./knowledge";
 export * from "./liveCalls";
 export * from "./notifications";
+export * from "./notificationSweep";
 export * from "./onboarding";
 export * from "./outbox";
 export * from "./phoneVerification";
