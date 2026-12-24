@@ -17,6 +17,10 @@ tenant member or changes the administrator's active workspace.
   `app.superadmin_client_board` (migration 0099).
 - A client page has five sections: Setup, Business details, Phone and limits,
   Activity, and Revenue and costs.
+- Every client starts at 500 minutes a month and 3 calls at the same time
+  (`DEFAULT_CLIENT_LIMITS`; migration 0113 for earlier clients). Going over
+  warns the operator and callers are still answered. Change it, or have it turn
+  callers away, under Phone and limits.
 - "New client from this one" copies the trade, services, hours, time zone and
   emergency wording. It never copies prices, questions or anything that
   identifies the other business.

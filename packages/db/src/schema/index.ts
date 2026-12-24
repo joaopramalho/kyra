@@ -1997,7 +1997,8 @@ export const tenantOperationalLimits = pgTable("tenant_operational_limits", {
   unlimitedVoiceCalls: boolean("unlimited_voice_calls").default(false).notNull(),
   warningThresholdPercent: integer("warning_threshold_percent").default(80).notNull(),
   limitBehavior: varchar("limit_behavior", { length: 32 }).default("warn_only").notNull(),
-  updatedByUserId: uuid("updated_by_user_id").notNull().references(() => users.id),
+  /** Empty while the client still has the default limits. */
+  updatedByUserId: uuid("updated_by_user_id").references(() => users.id),
   ...timestamps,
 });
 

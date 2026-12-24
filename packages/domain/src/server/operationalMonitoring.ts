@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { and,desc,eq,gte,inArray,isNull,lt,lte,ne,or,sql } from "drizzle-orm";
 import { billingTransactions,calendarConnections,calls,operationalAlertDeliveries,operationalIncidents,outboxMessages,platformAdminAuditEvents,providerEvents,stripeWebhookEvents,tenantOperationalLimits,unitEconomicsEvents,workerHeartbeats,withBusinessTransaction,withDispatcherTransaction,type Database,type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
+import { MAX_CALL_RESERVATION_SECONDS } from "./usage";
 import { isVoiceLimitReachedInTransaction,VOICE_LIMIT_REQUEST } from "./voiceLimit";
 
 type Context = { db: Database; now?: () => Date };
@@ -93,6 +94,7 @@ async function scanOutbox(context: Context, now: Date, resolveIfOpen: (incident:
   else await resolveIfOpen(abandoned);
 }
 
+const CONCURRENCY_WINDOW_MS = 24 * 60 * 60_000;
 const RETENTION_BATCH = 5_000;
 const HISTORY_RETENTION_MS = 365 * 24 * 60 * 60_000;
 /** Screen refreshes and snapshot rebuilds. Every other topic keeps its row, because its key prevents a second email, text or charge. */
@@ -114,6 +116,21 @@ export async function pruneOperationalHistory(context: Context): Promise<{ outbo
   });
 }
 
+/** The most calls that were in progress together since `since`. A record nobody closed counts for one call's longest length. */
+async function peakSimultaneousCalls(tx: DatabaseTransaction, input: { businessId: string; since: Date }) {
+  const { rows } = await tx.execute<{ peak: number }>(sql`
+    select coalesce(max(together.total), 0)::int as peak
+    from public.calls c
+    cross join lateral (
+      select count(*) as total from public.calls other
+      where other.business_id = c.business_id and other.status <> 'blocked'
+        and other.started_at <= c.started_at and other.started_at > c.started_at - make_interval(secs => ${MAX_CALL_RESERVATION_SECONDS})
+        and (other.id = c.id or other.ended_at is null or other.ended_at > c.started_at)
+    ) together
+    where c.business_id = ${input.businessId} and c.status <> 'blocked' and c.started_at >= ${input.since}`);
+  return Number(rows[0]?.peak ?? 0);
+}
+
 /** Periodic bounded sampler. It only records incidents; it never changes customer state. */
 export async function scanOperationalAlertTriggers(context: OperationalScannerContext, input: {
   businessIds: readonly string[];
@@ -130,6 +147,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
   };
   const now = context.now?.() ?? context.worker.now?.() ?? context.dispatcher.now?.() ?? new Date();
   const period = now.toISOString().slice(0, 7);
+  const lastPeriod = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1)).toISOString().slice(0, 7);
   const businessIds = [...new Set(input.businessIds)].slice(0, 1000);
   const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1));
@@ -166,6 +184,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
       return {
         limit,
+        peakCalls: limit?.maxConcurrentCalls ? await peakSimultaneousCalls(tx, { businessId, since: new Date(now.getTime() - CONCURRENCY_WINDOW_MS) }) : 0,
         voiceLimitReached: await isVoiceLimitReachedInTransaction(tx, { businessId, now }),
         callCount: Number(callsMonth[0]?.count ?? 0),
         voiceMinutes: Number(callsMonth[0]?.minutes ?? 0),
@@ -197,7 +216,11 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const amount = allowance === null || allowance === undefined ? "no customer-specific allowance" : `${metric.used.toFixed(1)} of ${allowance}`;
       await report("usage_limit_approaching", `${metric.name}:${period}`, "warning", `${metric.name.replaceAll("_", " ")} usage is ${amount} (${pct.toFixed(0)}%).`, hasAllowance && pct >= (observed.limit?.warningThresholdPercent ?? 80) && pct < 100);
       await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
+      // A new month starts from zero, so last month's warning has nothing left to act on.
+      for (const category of ["usage_limit_approaching", "usage_limit_exceeded"]) await resolveIfOpen({ businessId, service: "tenant_operations", provider: "lmc", category, fingerprintKey: `${metric.name}:${lastPeriod}` });
     }
+    const maxCalls = observed.limit?.maxConcurrentCalls ?? null;
+    await report("concurrent_calls_exceeded", "last_day", "warning", `${observed.peakCalls} calls at the same time in the last 24 hours, over the limit of ${maxCalls ?? "none"}.`, maxCalls !== null && observed.peakCalls > maxCalls);
     // A raised limit or a new month answers the client's request.
     if (!observed.voiceLimitReached) await resolveIfOpen({ businessId, ...VOICE_LIMIT_REQUEST });
     for (const calendar of observed.calendars) {

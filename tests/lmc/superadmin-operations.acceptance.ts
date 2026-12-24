@@ -101,6 +101,10 @@ it("walks one client through every step and says who has to act", async () => {
 
     const e164 = `+1555${String(Date.now()).slice(-7)}`;
     await db.admin.db.insert(phoneNumbers).values({ businessId: tenantId, e164, providerPhoneId: `PN${randomUUID().replaceAll("-", "").toUpperCase()}`, voiceEnabled: true, smsEnabled: false, status: "active" });
+    // A new client already has the default limits, so there is nothing to set.
+    expect(await row()).toMatchObject({ limitsConfigured: true, minutesLimit: 500, callsLimit: null, warningPercent: 80, limitBehavior: "warn_only" });
+    expect(await step()).toBe("turn_on_calls:operator");
+    await db.admin.db.delete(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, tenantId));
     expect(await step()).toBe("set_limits:operator");
     await updateManagedOperationalLimits(context, { actorUserId: actor, tenantId, requestId: randomUUID(), settings: { voiceMinutesLimit: 10, voiceCallCountLimit: null, maxConcurrentCalls: 2, unlimitedVoiceMinutes: false, unlimitedVoiceCalls: false, warningThresholdPercent: 80, limitBehavior: "block_new_calls" } });
     expect(await step()).toBe("turn_on_calls:operator");

@@ -6,7 +6,7 @@ import { billingErrorCodes, billingPlanCatalog, billingPlanSlugs, type BillingPl
 import { withoutFreeTierForLmc } from "./lmcManagedPlan";
 
 /** A phone call ends after 30 minutes, so one call never needs to hold more than this. */
-const MAX_CALL_RESERVATION_SECONDS = 30 * 60;
+export const MAX_CALL_RESERVATION_SECONDS = 30 * 60;
 
 export type NonAiBillingUsageKind = "voice_seconds" | "alert_sms_segments" | "outbound_call_attempts" | "chat_ai_tokens";
 
