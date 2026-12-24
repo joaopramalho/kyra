@@ -1,14 +1,14 @@
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and,eq,lt,or,sql } from "drizzle-orm";
 
-import { billingAccounts, billingCheckoutRequests, billingTransactions, billingUsageEvents, businesses, enqueueOutbox, providerEvents, users, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { billingErrorCodes, billingPlanCatalog, billingPlanSlugs, isPaidSubscription, type BillingPlanSlug } from "@lobbystack/shared";
+import { billingAccounts,billingCheckoutRequests,billingTransactions,billingUsageEvents,businesses,enqueueOutbox,providerEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { billingErrorCodes,billingPlanCatalog,isPaidSubscription,type BillingPlanSlug } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import type { DomainContext } from "./context";
 import { recordAffiliateCommissionInTransaction } from "./affiliates";
 import { recordProductEventInTransaction } from "./productEvents";
 import { requireBusinessAdmin } from "../authz";
-import { correctUsageInTransaction, enqueueUsageSyncInTransaction, getUsageStatusInTransaction, reserveUsageInTransaction, type NonAiBillingUsageKind, type UsageReservationResult } from "./usage";
+import { correctUsageInTransaction,enqueueUsageSyncInTransaction,getUsageStatusInTransaction,reserveUsageInTransaction,type NonAiBillingUsageKind,type UsageReservationResult } from "./usage";
 import { requireTenantCapability } from "./tenant-capabilities";
 
 export type BillingCheckoutTarget = "starter" | "pro";
@@ -36,35 +36,6 @@ export type WebVoiceBillingAllowance = {
 export function normalizeWebCallMaxDurationMs(value: number | undefined): number {
   if (value === undefined || !Number.isFinite(value) || value <= 0) return defaultWebCallMaxDurationMs;
   return Math.min(Math.floor(value), maximumWebCallMaxDurationMs);
-}
-
-function isBillingPlan(value: string | null): value is BillingPlanSlug {
-  return value !== null && billingPlanSlugs.includes(value as BillingPlanSlug);
-}
-
-export function calculateWebVoiceBillingAllowance(input: {
-  deploymentMode: string;
-  accountPlan: string | null;
-  subscriptionState: string | null;
-  voiceSecondsUsed: number;
-  maxDurationMs?: number;
-}): WebVoiceBillingAllowance {
-  const paidState = input.subscriptionState === "active" || input.subscriptionState === "trialing" || input.subscriptionState === "past_due";
-  const plan: BillingPlanSlug = input.deploymentMode !== "cloud"
-    ? "self_host"
-    : isBillingPlan(input.accountPlan) && (input.accountPlan === "free_cloud" || paidState)
-      ? input.accountPlan
-      : "free_cloud";
-  const requested = normalizeWebCallMaxDurationMs(input.maxDurationMs);
-  const entitlement = billingPlanCatalog[plan];
-  if (entitlement.voiceSecondsIncluded === null || entitlement.overagesBillable) {
-    return { allowed: true, errorCode: null, maxDurationMs: requested, plan };
-  }
-  const remainingSeconds = Math.max(0, entitlement.voiceSecondsIncluded - input.voiceSecondsUsed);
-  if (remainingSeconds < 1) {
-    return { allowed: false, errorCode: billingErrorCodes.voiceLimitReached, maxDurationMs: 0, plan };
-  }
-  return { allowed: true, errorCode: null, maxDurationMs: Math.min(requested, Math.floor(remainingSeconds * 1_000)), plan };
 }
 
 async function loadWebVoiceBillingAllowance(
@@ -297,47 +268,6 @@ function isBillingInterval(value: string): value is BillingInterval {
   return value === "monthly" || value === "annual";
 }
 
-export async function ensureBillingAccount(
-  context: DomainContext,
-  input: { businessId: string; billingKey: string; plan?: string },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const [account] = await tx.insert(billingAccounts).values({ businessId: input.businessId, billingKey: input.billingKey, ...(input.plan !== undefined ? { plan: input.plan } : {}) }).onConflictDoUpdate({ target: billingAccounts.businessId, set: { billingKey: input.billingKey, ...(input.plan !== undefined ? { plan: input.plan } : {}), updatedAt: new Date() } }).returning({ id: billingAccounts.id });
-    if (!account) {
-      throw new Error("Billing account could not be created.");
-    }
-    return account.id;
-  });
-}
-
-export async function recordUsage(
-  context: DomainContext,
-  input: { businessId: string; periodKey: string; sourceKey: string; usageKind: string; quantity: number; sync?: boolean },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const { sync = true, ...values } = input;
-    const [event] = await tx.insert(billingUsageEvents).values({ ...values, syncStatus: sync ? "pending" : "skipped" }).onConflictDoNothing().returning({ id: billingUsageEvents.id });
-    if (!event) {
-      const existing = await tx.select({ id: billingUsageEvents.id }).from(billingUsageEvents).where(and(eq(billingUsageEvents.businessId, input.businessId), eq(billingUsageEvents.sourceKey, input.sourceKey))).limit(1);
-      if (!existing[0]) {
-        throw new Error("Usage event could not be recorded.");
-      }
-      return existing[0].id;
-    }
-    if (sync) {
-      await enqueueOutbox(tx, {
-        topic: "billing.syncUsage",
-        businessId: input.businessId,
-        aggregateType: "billing_usage_event",
-        aggregateId: event.id,
-        dedupeKey: `billing-usage:${event.id}:sync`,
-        payload: { usageEventId: event.id },
-      });
-    }
-    return event.id;
-  });
-}
-
 export async function getBillingUsageStatus(
   context: DomainContext,
   input: { businessId: string; periodKey?: string },
@@ -352,17 +282,17 @@ export async function setOverageSpendingCap(
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     if (input.capCents !== null && (!Number.isSafeInteger(input.capCents) || input.capCents < 0)) {
-      throw new Error("Overage spending cap must be a non-negative whole number of cents.");
+      throw Object.assign(new Error("Overage spending cap must be a non-negative whole number of cents."), { status: 400 });
     }
     const current = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
     if (current.plan !== "starter" && current.plan !== "pro") {
-      throw new Error("Overage spending caps are available on Starter and Pro plans.");
+      throw Object.assign(new Error("Overage spending caps are available on Starter and Pro plans."), { status: 409 });
     }
     const rows = await tx.update(billingAccounts)
       .set({ overageSpendingCapCents: input.capCents, updatedAt: new Date() })
       .where(eq(billingAccounts.businessId, input.businessId))
       .returning({ id: billingAccounts.id });
-    if (!rows[0]) throw new Error("A billing account is required to set an overage spending cap.");
+    if (!rows[0]) throw Object.assign(new Error("A billing account is required to set an overage spending cap."), { status: 409 });
     const status = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
     return { overageSpendingCapCents: input.capCents, overageSpendCents: status.overageSpendCents, overageSpendingCapReached: status.overageSpendingCapReached };
   });

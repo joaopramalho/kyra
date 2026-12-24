@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, ilike, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, sql } from "drizzle-orm";
 
 import { agentRules, businessContextSnapshots, businessHours, businesses, closures, enqueueOutbox, knowledgeChunks, knowledgeDocuments, knowledgeSnippets, phoneNumbers, receptionistProfiles, services, storageObjects, websiteIngestionJobs, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 import { normalizeAppointmentChangePolicy, normalizeBookingMode, normalizeTransferMode, type BusinessContextSnapshot } from "@lobbystack/shared";
@@ -80,10 +80,10 @@ export async function createKnowledgeDocument(
     await requireBusinessAdmin(tx, input);
     const isWebsite = input.sourceType === "website";
     if (isWebsite && !input.sourceUrl) {
-      throw new Error("A website source URL is required.");
+      throw Object.assign(new Error("A website source URL is required."), { status: 400 });
     }
     if (!isWebsite && !input.storageObjectId) {
-      throw new Error("A storage object is required for uploaded knowledge.");
+      throw Object.assign(new Error("A storage object is required for uploaded knowledge."), { status: 400 });
     }
     const sourceUrl = isWebsite ? normalizeWebsiteSourceUrl(input.sourceUrl!) : input.sourceUrl;
     // Serialize website submissions so retries/revisited forms reuse the same import.
@@ -433,11 +433,13 @@ export async function searchKnowledgeEvidence(
     return (await tx.execute<KnowledgePassage>(statement)).rows;
   });
   const { any: lexicalQuery, all: allTermsQuery } = knowledgeLexicalQueries(terms);
-  const lexical = terms.length ? execute(sql`${select} WHERE ${filters}
-    AND (to_tsvector('simple', c.content) @@ to_tsquery('simple', ${lexicalQuery})
-      OR to_tsvector('simple', d.title) @@ to_tsquery('simple', ${lexicalQuery}))
-    ORDER BY ts_rank_cd(to_tsvector('simple', d.title || ' ' || c.content), to_tsquery('simple', ${allTermsQuery})) DESC,
-      ts_rank_cd(to_tsvector('simple', d.title || ' ' || c.content), to_tsquery('simple', ${lexicalQuery})) DESC, c.id LIMIT 12`) : Promise.resolve([]);
+  // The search terms are joined with OR, so one text vector per passage decides both the match and its rank.
+  const lexical = terms.length ? execute(sql`WITH searched AS MATERIALIZED (
+      SELECT ${fields}, to_tsvector('simple', d.title || ' ' || c.content) AS words ${from} WHERE ${filters})
+    SELECT "chunkId", "documentId", title, content, "sourceUrl", "sourceRevision", sequence FROM searched
+    WHERE words @@ to_tsquery('simple', ${lexicalQuery})
+    ORDER BY ts_rank_cd(words, to_tsquery('simple', ${allTermsQuery})) DESC,
+      ts_rank_cd(words, to_tsquery('simple', ${lexicalQuery})) DESC, "chunkId" LIMIT 12`) : Promise.resolve([]);
   const semantic = (async () => {
     if (!query || !context.embeddings) throw new Error("embedding_unavailable");
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -480,6 +482,7 @@ export async function searchKnowledgeEvidence(
   searchResultCount.record(matches.length, { operation: "knowledge.search", mode, outcome });
   await recordProductEvent(context, {
     name: "knowledge.search_executed",
+    actorType: "worker",
     businessId: input.businessId,
     distinctId: getPostHogDistinctIdForBusinessSystem(input.businessId),
     properties: { mode, outcome, resultCount: matches.length, durationMs, fallbackUsed: mode === "keyword", ...(input.callId ? { callId: input.callId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) },
@@ -506,6 +509,8 @@ export async function loadLatestBusinessSnapshot(
     return row.snapshot as BusinessContextSnapshot;
   });
 }
+
+const SNAPSHOTS_KEPT_PER_BUSINESS = 20;
 
 export async function refreshBusinessSnapshot(
   context: DomainContext,
@@ -568,6 +573,9 @@ export async function refreshBusinessSnapshot(
       transferPolicy: { mode: normalizeTransferMode(currentProfile?.transferMode), ...(currentProfile?.transferNumber ? { transferNumber: currentProfile.transferNumber } : {}) },
     });
     await tx.insert(businessContextSnapshots).values({ businessId: input.businessId, version, snapshot: builtSnapshot as unknown as Record<string, unknown> });
+    // Only the latest is read; a few more help when looking into a recent call.
+    const outdated = await tx.select({ id: businessContextSnapshots.id }).from(businessContextSnapshots).where(eq(businessContextSnapshots.businessId, input.businessId)).orderBy(desc(businessContextSnapshots.generatedAt), desc(businessContextSnapshots.version)).limit(1_000).offset(SNAPSHOTS_KEPT_PER_BUSINESS);
+    if (outdated.length) await tx.delete(businessContextSnapshots).where(and(eq(businessContextSnapshots.businessId, input.businessId), inArray(businessContextSnapshots.id, outdated.map((row) => row.id))));
     await enqueueOutbox(tx, {
       topic: "realtime.publish",
       businessId: input.businessId,

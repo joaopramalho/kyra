@@ -8,7 +8,7 @@ export function formatCallDispositionSummary(
 ): string {
   const normalized = disposition.trim().toLowerCase();
 
-  if (normalized.includes("contact_blocked")) {
+  if (normalized.includes("contact_blocked") || normalized.includes("blocked_contact")) {
     return t("outcome.contactBlocked");
   }
   if (normalized.includes("abuse")) {
@@ -41,7 +41,7 @@ export function formatCallDispositionSummary(
   if (normalized.includes("no_answer") || normalized.includes("missed")) {
     return t("outcome.noAnswer");
   }
-  if (normalized.includes("stream_start_failed") || normalized.includes("openai_handshake_failed")) {
+  if (normalized.includes("stream_start_failed") || normalized.includes("openai_handshake_failed") || normalized === "connection_lost") {
     return t("outcome.technicalIssue");
   }
   if (normalized.includes("failed")) {
@@ -113,11 +113,11 @@ export type CallResult = "live" | "booked" | "message" | "transferred" | "failed
 export function classifyCall(call: { status: string; disposition: string | null; endedAt?: string | null; outcome?: CallOutcome | undefined }): CallResult {
   const disposition = call.disposition?.trim().toLowerCase() ?? "";
   if (call.outcome?.kind === "booked" || disposition === "booked") return "booked";
-  if (["contact_blocked", "abuse", "spam"].some((part) => disposition.includes(part))) return "blocked";
+  if (["contact_blocked", "blocked_contact", "abuse", "spam"].some((part) => disposition.includes(part))) return "blocked";
   if (!disposition && !call.endedAt && ["started", "open", "in_progress"].includes(call.status)) return "live";
   if (call.outcome?.kind === "message_taking" || disposition === "message_taking" || disposition.includes("voicemail")) return "message";
   if (disposition === "transferred" || disposition.includes("transfer_completed")) return "transferred";
-  if (call.status === "failed" || ["failed", "busy", "no_answer", "missed", "canceled", "cancelled", "transfer_"].some((part) => disposition.includes(part))) return "failed";
+  if (call.status === "failed" || ["failed", "connection_lost", "busy", "no_answer", "missed", "canceled", "cancelled", "transfer_"].some((part) => disposition.includes(part))) return "failed";
   return "answered";
 }
 

@@ -20,8 +20,6 @@ export const lmcRawEmailSchema = z.object({
   authentication: lmcAuthenticationSchema.optional(),
   attachments: z.array(z.unknown()).max(100).default([]),
 });
-export type LmcRawEmail = z.infer<typeof lmcRawEmailSchema>;
-
 export const lmcQualificationSchema = z.object({
   serviceType: z.string().max(120).optional(),
   zip: z.string().regex(/^\d{5}$/).optional(),

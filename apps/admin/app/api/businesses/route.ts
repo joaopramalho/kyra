@@ -28,8 +28,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
-    const body = await readJson(request) as { name?: string; slug?: string; timezone?: string; businessType?: string; referralCode?: unknown };
-    if (!body.name || !body.timezone || !body.businessType) {
+    const body = (await readJson(request) ?? {}) as { name?: unknown; slug?: unknown; timezone?: unknown; businessType?: unknown; referralCode?: unknown };
+    const filled = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+    if (!filled(body.name) || !filled(body.timezone) || !filled(body.businessType)) {
       return NextResponse.json({ error: "name, timezone, and businessType are required." }, { status: 400 });
     }
     if (body.slug !== undefined && (typeof body.slug !== "string" || !body.slug.trim())) {

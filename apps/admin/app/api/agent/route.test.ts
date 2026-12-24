@@ -36,6 +36,11 @@ describe("agent settings validation", () => {
     expect((await patch({ appointmentChangePolicy: { ...policy, arbitrary: "discard" } })).status).toBe(200);
     expect(fixture.insert).toHaveBeenCalledWith(expect.objectContaining({ appointmentChangePolicy: policy }));
   });
+  it("reads the whole body before it opens a transaction", async () => {
+    const response = await PATCH(new Request("http://localhost:3000/api/agent", { method: "PATCH", body: "{" }));
+    expect(response.status).toBe(400);
+    expect(fixture.transaction).not.toHaveBeenCalled();
+  });
   it("requires administrator access before any mutation", async () => {
     fixture.denied = true;
     expect((await patch({ transferMode: "always" })).status).toBe(403);

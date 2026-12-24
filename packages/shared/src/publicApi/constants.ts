@@ -2,8 +2,6 @@
 // Changing a value here changes a published contract: add, never rename or remove.
 
 export const PUBLIC_API_VERSION = "v1" as const;
-export type PublicApiVersion = typeof PUBLIC_API_VERSION;
-
 /** Every API key starts with this prefix, followed by a short id and the secret. */
 export const API_KEY_PREFIX = "lsk_";
 
@@ -79,4 +77,3 @@ export const WEBHOOK_HISTORY_RETENTION_DAYS = 30;
 export const WEBHOOK_MAX_ENDPOINTS_PER_BUSINESS = 20;
 
 export const weekdays = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"] as const;
-export type Weekday = (typeof weekdays)[number];

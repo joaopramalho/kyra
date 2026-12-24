@@ -16,7 +16,8 @@ export function resolveCallStatus(
     disposition.includes("no_answer") ||
     disposition.includes("missed") ||
     disposition.includes("stream_start_failed") ||
-    disposition.includes("openai_handshake_failed")
+    disposition.includes("openai_handshake_failed") ||
+    disposition === "connection_lost"
   ) {
     return "failed";
   }
@@ -24,8 +25,9 @@ export function resolveCallStatus(
   return "completed";
 }
 
+/** GPT-Live calls end as `blocked_contact`; older records say `contact_blocked`. */
 export function isContactBlockedCall(call: { disposition?: string | null }): boolean {
-  return call.disposition?.trim().toLowerCase().includes("contact_blocked") ?? false;
+  return /contact_blocked|blocked_contact/.test(call.disposition?.toLowerCase() ?? "");
 }
 
 export function callReachedConnectedStep(call: CallRow): boolean {

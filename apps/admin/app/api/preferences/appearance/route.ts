@@ -20,8 +20,8 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const body = await readJson(request) as { telemetryEnabled?: boolean };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
-      const body = await readJson(request) as { telemetryEnabled?: boolean };
       if (!body || typeof body.telemetryEnabled !== "boolean") throw jsonError("telemetryEnabled must be a boolean.");
       await tx.update(businesses).set({ telemetryEnabled: body.telemetryEnabled, updatedAt: new Date() }).where(eq(businesses.id, businessId));
       return { telemetryEnabled: body.telemetryEnabled };

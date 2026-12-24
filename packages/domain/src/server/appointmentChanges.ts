@@ -1,8 +1,8 @@
-import { createHash, randomInt, timingSafeEqual } from "node:crypto";
+import { createHash,randomInt,timingSafeEqual } from "node:crypto";
 
-import { and, eq, gt, inArray, lt, or } from "drizzle-orm";
+import { and,eq,gt,inArray,lt,or } from "drizzle-orm";
 
-import { appointmentChangeVerifications, appointments, auditLogs, contacts, enqueueOutbox, phoneNumbers, receptionistProfiles, services, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { appointmentChangeVerifications,appointments,auditLogs,contacts,enqueueOutbox,phoneNumbers,receptionistProfiles,services,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
 import { normalizeAppointmentChangePolicy } from "@lobbystack/shared";
 
 import { contactPhoneMatchesCallerValue } from "./contactPhone";
@@ -197,13 +197,6 @@ export async function verifyAppointmentChangeOtp(
     const summary = await verifiedAppointmentSummary(tx, input.businessId, current.appointmentId);
     return { ok: true, status: "otp_verified", verificationId: current.id, ...(summary ? { appointment: summary } : {}) };
   });
-}
-
-export async function consumeAppointmentChangeVerification(
-  context: DomainContext,
-  input: { businessId: string; verificationId: string; appointmentId: string; callerPhone: string; action: "cancel" | "reschedule" },
-): Promise<boolean> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => await consumeAppointmentChangeVerificationInTransaction(tx, input));
 }
 
 export async function consumeAppointmentChangeVerificationInTransaction(

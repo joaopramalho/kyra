@@ -51,6 +51,7 @@ describe("POST /api/webhooks/openai/live", () => {
   it.each([
     ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "voice_limit_reached" }))],
     ["usage_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "operational_call_limit_reached" }))],
+    ["concurrent_limit", 486, () => mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("limit"), { code: "concurrent_call_limit_reached" }))],
     ["technical_problem", 503, () => mocks.startLivePhoneCall.mockRejectedValue(new Error("database down"))],
     ["technical_problem", 503, () => mocks.snapshot.mockResolvedValue(null)],
   ])("tells the owner about a call it couldn't answer: %s", async (reason, status, arrange) => {
@@ -122,6 +123,26 @@ describe("POST /api/webhooks/openai/live", () => {
     expect(logged).not.toContain("provider response");
     expect(logged).not.toContain("secret");
     expect(logged).not.toContain("+14165550134");
+  });
+
+  it("closes the record without an alert when the caller hangs up during the greeting", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.execute.mockResolvedValue({ rows: [{ business_id: "biz_1" }] });
+    mocks.snapshot.mockResolvedValue({ businessId: "biz_1", greeting: "Hi" });
+    mocks.startLivePhoneCall.mockResolvedValue({ callId: "call_1", conversationId: "conv_1", duplicate: false, blocked: false, ended: false });
+    mocks.accept.mockResolvedValue(undefined);
+    mocks.finishLiveCall.mockResolvedValue(true);
+    mocks.attach.mockRejectedValue(Object.assign(new Error("Worker attach failed."), { status: 503, reason: "caller_hung_up" }));
+    mocks.unwrap.mockResolvedValue({ type: "live.transport.incoming", data: { session_id: "live_1", sip_headers: [{ name: "Diversion", value: "<sip:+15815550100@example.com>" }, { name: "From", value: "<sip:+14165550134@example.com>" }] } });
+
+    const response = await POST(new Request("https://admin.lobbystack.test/api/webhooks/openai/live", { method: "POST", body: "{}" }));
+
+    expect(response.status).toBe(200);
+    expect(mocks.finishLiveCall).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ callId: "call_1", seconds: 0, end: "caller_hung_up" }));
+    expect(mocks.unanswered).not.toHaveBeenCalled();
+    expect(mocks.reject).not.toHaveBeenCalled();
+    expect(errorLog).not.toHaveBeenCalled();
   });
 
   it("records OpenAI acceptance failure as a zero-duration setup failure", async () => {

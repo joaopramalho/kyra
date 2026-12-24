@@ -356,13 +356,13 @@ export async function probePublicApiContext({
     );
   const serviceA = (
     await db.admin.pool.query<{ id: string }>(
-      "select id from services where business_id=$1",
+      "select id from services where business_id=$1 and active",
       [a.tenantId],
     )
   ).rows[0]!.id;
   const serviceB = (
     await db.admin.pool.query<{ id: string }>(
-      "select id from services where business_id=$1",
+      "select id from services where business_id=$1 and active",
       [b.tenantId],
     )
   ).rows[0]!.id;
@@ -556,8 +556,14 @@ export async function probePublicApiContext({
     [ka, a.tenantId, b.tenantId],
     [kb, b.tenantId, a.tenantId],
   ] as const) {
+    const refreshes = () => db.admin.pool.query(
+      "select 1 from outbox_messages where business_id=$1 and topic='snapshot.refresh' and payload->>'businessId'=$1::text and payload->>'reason'='business_updated'",
+      [tenant],
+    );
     const stableOther = await snapshot(otherTenant, key.apiKey.id),
       name = `API business ${tenant}`;
+    // The dashboard's own business update queues the same refresh earlier in this run.
+    const queued = (await refreshes()).rowCount ?? 0;
     const response = await api(
       `/api/v1/business?businessId=${otherTenant}&business_id=${otherTenant}`,
       key.key,
@@ -571,13 +577,10 @@ export async function probePublicApiContext({
       "select name from businesses where id=$1",
       [tenant],
     );
-    const queue = await db.admin.pool.query(
-      "select 1 from outbox_messages where business_id=$1 and topic='snapshot.refresh' and payload->>'businessId'=$1::text and payload->>'reason'='business_updated'",
-      [tenant],
-    );
+    const queue = await refreshes();
     check(
       row.rows[0]?.name === name &&
-        queue.rowCount === 1 &&
+        queue.rowCount === queued + 1 &&
         (await snapshot(otherTenant, key.apiKey.id)) === stableOther,
       "PUBLIC_BUSINESS_PATCH_STORAGE",
     );

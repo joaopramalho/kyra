@@ -20,6 +20,8 @@ export * from "./email";
 export * from "./knowledge";
 export * from "./liveCalls";
 export * from "./notifications";
+export * from "./notificationSweep";
+export * from "./scheduleNeeds";
 export * from "./onboarding";
 export * from "./outbox";
 export * from "./phoneVerification";
@@ -46,6 +48,7 @@ export * from "./voiceRecovery";
 export * from "./usage";
 export * from "./voiceLimit";
 export * from "./liveTransferOutcome";
+export * from "./liveRecording";
 export * from "./unitEconomics";
 export { recordCallSchedulingProgress, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 

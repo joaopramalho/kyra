@@ -6,7 +6,8 @@ import { enqueueOutbox, tenantCapabilityOverrides, withBusinessTransaction, type
 import { businessInvitations, businessMemberships, businesses, receptionistProfiles, staff, users } from "@lobbystack/db";
 import { defaultAppointmentChangePolicy, normalizeAuthEmail } from "@lobbystack/shared";
 
-import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
+import type { AuthzRole } from "@lobbystack/contracts";
+import { AuthorizationError, hasMinimumRole, requireBusinessAdmin, requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 
 export type BusinessRole = "business_owner" | "business_admin" | "scheduler" | "viewer";
@@ -75,7 +76,7 @@ export async function createBusiness(
       businessId,
       greeting: `Thanks for calling ${input.name.trim()}.`,
       tone: "warm and direct",
-      summary: `${input.name.trim()} uses Kyra to answer calls.`,
+      summary: `${input.name.trim()} answers calls with a virtual receptionist.`,
       bookingPolicy: "Only confirm a booking after availability is checked.",
       voiceInstructions: "Sound calm, confident, and concise. Escalate urgent requests to a human when policy requires it.",
       smsInstructions: "Keep replies concise and friendly. Ask one follow-up question at a time.",
@@ -129,7 +130,17 @@ export async function updateBusiness(
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     await updateBusinessInTransaction(tx, input);
+    // The receptionist reads the business from its published snapshot.
+    await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.businessId, aggregateType: "business", aggregateId: input.businessId, dedupeKey: `snapshot:${input.businessId}:business:${randomUUID()}`, payload: { businessId: input.businessId, reason: "business_updated" } });
   });
+}
+
+function isTimeZone(value: string): boolean {
+  try {
+    return Boolean(new Intl.DateTimeFormat("en-US", { timeZone: value }));
+  } catch {
+    return false;
+  }
 }
 
 /** Updates basic business fields. Callers authorize first. */
@@ -137,10 +148,11 @@ export async function updateBusinessInTransaction(
   tx: DatabaseTransaction,
   input: { businessId: string; name?: string; timezone?: string; businessType?: string; defaultLocale?: string; websiteUrl?: string | null },
 ): Promise<void> {
+  if (input.timezone !== undefined && !isTimeZone(input.timezone.trim())) throw Object.assign(new Error("Choose a valid time zone."), { status: 400 });
   const values = { ...(input.name !== undefined ? { name: input.name.trim() } : {}), ...(input.timezone !== undefined ? { timezone: input.timezone.trim() } : {}), ...(input.businessType !== undefined ? { businessType: input.businessType.trim() } : {}), ...(input.defaultLocale !== undefined ? { defaultLocale: input.defaultLocale.trim() } : {}), ...(input.websiteUrl !== undefined ? { websiteUrl: input.websiteUrl } : {}), updatedAt: new Date() };
-  if (Object.keys(values).length === 1) throw new Error("At least one business field is required.");
+  if (Object.keys(values).length === 1) throw Object.assign(new Error("At least one business field is required."), { status: 400 });
   const [business] = await tx.update(businesses).set(values).where(eq(businesses.id, input.businessId)).returning({ id: businesses.id });
-  if (!business) throw new Error("Business not found.");
+  if (!business) throw Object.assign(new Error("Business not found."), { status: 404 });
 }
 
 export async function switchWorkspace(
@@ -208,29 +220,32 @@ export async function acceptInvitation(
   const resolved = await context.db.execute<{ business_id: string }>(sql`select app.resolve_business_by_invitation(${input.tokenHash}) as business_id`);
   const businessId = resolved.rows[0]?.business_id;
   if (!businessId) {
-    throw new Error("Invitation is invalid or expired.");
+    throw Object.assign(new Error("Invitation is invalid or expired."), { status: 410, code: "invitation_expired" });
   }
   return await withBusinessTransaction(context.db, { userId: input.userId, actorType: "system", businessId }, async (tx) => {
     const rows = await tx.select().from(businessInvitations).where(and(eq(businessInvitations.tokenHash, input.tokenHash), eq(businessInvitations.status, "pending"))).limit(1).for("update");
     const invitation = rows[0];
     if (!invitation || invitation.expiresAt <= new Date()) {
-      throw new Error("Invitation is invalid or expired.");
+      throw Object.assign(new Error("Invitation is invalid or expired."), { status: 410, code: "invitation_expired" });
     }
     if (normalizeAuthEmail(input.verifiedEmail) !== invitation.normalizedEmail) {
       throw Object.assign(new Error("This invitation belongs to another verified email address."), { status: 403, code: "invitation_email_mismatch" });
     }
+    const [current] = await tx.select({ role: businessMemberships.role }).from(businessMemberships).where(and(eq(businessMemberships.businessId, invitation.businessId), eq(businessMemberships.userId, input.userId), eq(businessMemberships.status, "active"))).limit(1).for("update");
+    // An invitation adds access. It never takes away what a member already has.
+    const role = current && hasMinimumRole(current.role, invitation.role as AuthzRole) ? current.role : invitation.role;
     await tx.insert(businessMemberships).values({
       businessId: invitation.businessId,
       userId: input.userId,
-      role: invitation.role,
+      role,
       status: "active",
     }).onConflictDoUpdate({
       target: [businessMemberships.businessId, businessMemberships.userId],
-      set: { role: invitation.role, status: "active", updatedAt: new Date() },
+      set: { role, status: "active", updatedAt: new Date() },
     });
     await tx.update(businessInvitations).set({ status: "accepted", acceptedByUserId: input.userId, acceptedAt: new Date(), updatedAt: new Date() }).where(eq(businessInvitations.id, invitation.id));
     await tx.update(users).set({ activeBusinessId: invitation.businessId, updatedAt: new Date() }).where(eq(users.id, input.userId));
-    return { businessId: invitation.businessId, role: invitation.role };
+    return { businessId: invitation.businessId, role };
   });
 }
 
@@ -258,12 +273,14 @@ export async function updateMemberRole(
   input: { userId: string; businessId: string; membershipId: string; role: Exclude<BusinessRole, "business_owner"> },
 ): Promise<void> {
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
+    const actor = await requireBusinessAdmin(tx, input);
     const membership = (await tx.select({ userId: businessMemberships.userId, role: businessMemberships.role }).from(businessMemberships).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active"))).limit(1))[0];
-    if (!membership) throw new Error("Membership not found.");
+    if (!membership) throw Object.assign(new Error("Membership not found."), { status: 404 });
     if (membership.role === "business_owner") {
-      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active")));
-      if (owners.length <= 1) throw new Error("The final owner cannot be changed.");
+      if (!hasMinimumRole(actor.role, "business_owner")) throw new AuthorizationError("Only an owner can change another owner.");
+      // Locked, so two owners can't remove each other at the same moment.
+      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active"))).orderBy(businessMemberships.id).for("update");
+      if (owners.length <= 1) throw Object.assign(new Error("The final owner cannot be changed."), { status: 409 });
     }
     await tx.update(businessMemberships).set({ role: input.role, updatedAt: new Date() }).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active")));
   });
@@ -274,12 +291,14 @@ export async function removeMember(
   input: { userId: string; businessId: string; membershipId: string },
 ): Promise<void> {
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
+    const actor = await requireBusinessAdmin(tx, input);
     const membership = (await tx.select({ role: businessMemberships.role }).from(businessMemberships).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active"))).limit(1))[0];
-    if (!membership) throw new Error("Membership not found.");
+    if (!membership) throw Object.assign(new Error("Membership not found."), { status: 404 });
     if (membership.role === "business_owner") {
-      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active")));
-      if (owners.length <= 1) throw new Error("The final owner cannot be removed.");
+      if (!hasMinimumRole(actor.role, "business_owner")) throw new AuthorizationError("Only an owner can change another owner.");
+      // Locked, so two owners can't remove each other at the same moment.
+      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active"))).orderBy(businessMemberships.id).for("update");
+      if (owners.length <= 1) throw Object.assign(new Error("The final owner cannot be removed."), { status: 409 });
     }
     await tx.update(businessMemberships).set({ status: "removed", updatedAt: new Date() }).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active")));
   });
@@ -292,6 +311,6 @@ export async function revokeInvitation(
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     const changed = await tx.update(businessInvitations).set({ status: "revoked", updatedAt: new Date() }).where(and(eq(businessInvitations.id, input.invitationId), eq(businessInvitations.businessId, input.businessId), eq(businessInvitations.status, "pending"))).returning({ id: businessInvitations.id });
-    if (!changed.length) throw new Error("Invitation not found or already resolved.");
+    if (!changed.length) throw Object.assign(new Error("Invitation not found or already resolved."), { status: 404 });
   });
 }

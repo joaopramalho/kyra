@@ -45,8 +45,8 @@ export async function GET(request: Request) {
       if (googleConnection) {
         try {
           calendarOptions = await calendarDiscovery(session.user.id, businessId, googleConnection.id);
-        } catch (error) {
-          discoveryError = error instanceof Error ? error.message : "Calendar discovery failed.";
+        } catch {
+          discoveryError = "Calendars could not be loaded. Reconnect Google Calendar if this continues.";
         }
       }
       return NextResponse.json({
@@ -89,13 +89,16 @@ export async function PATCH(request: Request) {
     }
     if (!businessId || !body.connectionId || (!body.calendarId && body.staffId === undefined)) return NextResponse.json({ error: "businessId, connectionId, and calendarId or staffId are required." }, { status: 400 });
     await withOperatorTransaction(request, async () => undefined, { minimumRole: "business_admin", pilotCapability: "integrations" });
+    let calendarId: string | undefined;
     if (body.calendarId) {
       const options = await calendarDiscovery(session.user.id, businessId, body.connectionId);
       const selected = options.find((option) => option.id === body.calendarId?.trim());
       if (!selected || !["owner", "writer"].includes(selected.accessRole ?? "")) return NextResponse.json({ error: "Select a calendar you can write to." }, { status: 400 });
-      await selectCalendar(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, calendarId: selected.id });
+      calendarId = selected.id;
     }
+    // Before the calendar, which replaces the one chosen for the same staff member.
     if (body.staffId !== undefined) await assignCalendarStaff(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, staffId: body.staffId });
+    if (calendarId) await selectCalendar(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, calendarId });
     return NextResponse.json({ ok: true });
   } catch (error) { return asApiResponse(error); }
 }
@@ -104,7 +107,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { connectionId?: string };
+    const body = (await readJson(request) ?? {}) as { connectionId?: string };
     if (!businessId || !body.connectionId) return NextResponse.json({ error: "businessId and connectionId are required." }, { status: 400 });
     await withOperatorTransaction(request, async () => undefined, { minimumRole: "business_admin", pilotCapability: "integrations" });
     await refreshCalendar(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId });

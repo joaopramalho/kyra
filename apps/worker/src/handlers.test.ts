@@ -7,7 +7,7 @@ import { vi } from "vitest";
 import type { JobEnvelope } from "@lobbystack/contracts";
 import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteSentProductEventsBefore, expireProspectDemos, generateAffiliatePayoutRun, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markNotificationSent, loadLiveCallForPricing, recordCallProviderPricing, recordProductEvent, recordSmsProviderPricing, reconcileBillingProviderEvent, releaseNotificationDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, loadUnsettledLiveTransfer, settleLiveTransfer, getCachedBusinessSnapshot } from "@lobbystack/domain";
 import { claimOperatorNotificationDelivery, loadOperatorNotificationDelivery, markOperatorNotificationSent, queueDailyOperatorSummaries } from "@lobbystack/domain";
-import { cancelRetiredPhoneVerificationSend, queueOnboardingFollowupEmail } from "@lobbystack/domain";
+import { cancelRetiredPhoneVerificationSend, isNotificationDeliveryUnsettled, isOperatorNotificationDeliveryUnsettled, markKnowledgeDocumentFailed, queueOnboardingFollowupEmail } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
 
 vi.mock("@lobbystack/domain", async (importOriginal) => {
@@ -27,7 +27,11 @@ vi.mock("@lobbystack/domain", async (importOriginal) => {
     markBillingCheckoutFailed: vi.fn(),
     markAppointmentChangeOtpSent: vi.fn(),
     claimNotificationDelivery: vi.fn(),
+    markNotificationSkipped: vi.fn(),
     claimOperatorNotificationDelivery: vi.fn(),
+    isNotificationDeliveryUnsettled: vi.fn(),
+    isOperatorNotificationDeliveryUnsettled: vi.fn(),
+    markKnowledgeDocumentFailed: vi.fn(),
     cancelRetiredPhoneVerificationSend: vi.fn(),
     queueOnboardingFollowupEmail: vi.fn(),
     claimNumberProvisioning: vi.fn(),
@@ -62,6 +66,7 @@ afterEach(() => {
 });
 
 import { handleJob } from "./handlers";
+import { RetryLaterError } from "./jobFailure";
 
 function billingJob(payload: Record<string, unknown>): JobEnvelope {
   return {
@@ -115,7 +120,7 @@ describe("worker handlers", () => {
   it("queues the onboarding follow-up through the domain with the configured sender", async () => {
     const businessId = randomUUID(); const domain = { db: undefined as never };
     const completedAt = "2026-09-24T10:00:00.000Z";
-    const sender = { from: "Raphael from Kyra <raphael@lobbystack.com>", name: "Raphael" };
+    const sender = { from: "Raphael from Lead My Company <raphael@lobbystack.com>", name: "Raphael" };
     vi.mocked(queueOnboardingFollowupEmail).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const job = { jobId: randomUUID(), type: "onboarding.sendFollowup" as const, queue: "default" as const, businessId, payload: { completedAt }, trace: {}, idempotencyKey: `onboarding-followup:${businessId}`, scheduled: false };
     await expect(handleJob(job, { domain, email: { sendTemplate: vi.fn() }, onboardingFollowupSender: sender })).resolves.toEqual({ status: "completed", entityId: businessId });
@@ -125,7 +130,7 @@ describe("worker handlers", () => {
   });
   it("sends onboarding follow-up email from the founder sender", async () => {
     const sendTemplate = vi.fn().mockResolvedValue({ messageId: "provider-id" });
-    const payload = { template: "onboarding_followup", to: "owner@example.test", from: "Raphael <raphael@lobbystack.com>", subject: "How'd you like Kyra?", variables: { businessName: "Acme" } };
+    const payload = { template: "onboarding_followup", to: "owner@example.test", from: "Raphael <raphael@lobbystack.com>", subject: "How'd you like Lead My Company?", variables: { businessName: "Acme" } };
     await handleJob({ jobId: randomUUID(), businessId: randomUUID(), type: "email.send", queue: "default", payload, trace: {}, idempotencyKey: "onboarding-followup:x:email", scheduled: false }, { domain: { db: undefined as never }, email: { sendTemplate } });
     expect(sendTemplate).toHaveBeenCalledWith(expect.objectContaining({ template: "onboarding_followup", to: "owner@example.test", from: "Raphael <raphael@lobbystack.com>" }));
   });
@@ -167,7 +172,7 @@ describe("worker handlers", () => {
 
     expect(purchasePhoneNumber).toHaveBeenCalledWith({
       e164: "+14165550199",
-      friendlyName: `Kyra ${businessId}`,
+      friendlyName: `Lead My Company ${businessId}`,
       smsUrl: "https://app.example.test/api/webhooks/twilio/sms",
       statusCallbackUrl: "https://app.example.test/api/webhooks/twilio/status",
     });
@@ -439,7 +444,7 @@ describe("worker handlers", () => {
     }, { domain, twilio: { sendSms } });
 
     expect(result).toEqual({ status: "completed", entityId: verificationId });
-    expect(sendSms).toHaveBeenCalledWith({ to: "+15555550123", from: "+15555550124", body: "Kyra verification code: 123456. It expires in 10 minutes." });
+    expect(sendSms).toHaveBeenCalledWith({ to: "+15555550123", from: "+15555550124", body: "Lead My Company verification code: 123456. It expires in 10 minutes." });
     expect(markAppointmentChangeOtpSent).toHaveBeenCalledWith(domain, { businessId, verificationId });
   });
 
@@ -631,20 +636,90 @@ describe("worker handlers", () => {
     expect(queueDailyOperatorSummaries).toHaveBeenCalledWith(domain, { businessId });
   });
 
-  it("does not call a provider when another worker owns the notification lease", async () => {
+  it("retries later without calling a provider while another worker owns the notification lease", async () => {
     const businessId = randomUUID();
     const notificationId = randomUUID();
     vi.mocked(claimNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isNotificationDeliveryUnsettled).mockResolvedValue(true);
     const sendSms = vi.fn();
 
-    const result = await handleJob({ ...notificationJob({ notificationId }), businessId }, {
+    await expect(handleJob({ ...notificationJob({ notificationId }), businessId }, {
       domain: { db: undefined as never },
       twilio: { sendSms },
-    });
+    })).rejects.toThrow(RetryLaterError);
+
+    expect(sendSms).not.toHaveBeenCalled();
+    expect(resolveNotificationDelivery).not.toHaveBeenCalled();
+    expect(recordProductEvent).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: "workflow.failed" }));
+  });
+
+  it("skips a notification only once its delivery ended", async () => {
+    const businessId = randomUUID();
+    const notificationId = randomUUID();
+    vi.mocked(claimNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isNotificationDeliveryUnsettled).mockResolvedValue(false);
+    const sendSms = vi.fn();
+
+    const result = await handleJob({ ...notificationJob({ notificationId }), businessId }, { domain: { db: undefined as never }, twilio: { sendSms } });
 
     expect(result).toEqual({ status: "skipped", entityId: notificationId });
     expect(sendSms).not.toHaveBeenCalled();
-    expect(resolveNotificationDelivery).not.toHaveBeenCalled();
+  });
+
+  it("retries an owner alert that a dead run left claimed", async () => {
+    const businessId = randomUUID();
+    const deliveryId = randomUUID();
+    vi.mocked(claimOperatorNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isOperatorNotificationDeliveryUnsettled).mockResolvedValue(true);
+    const sendTemplate = vi.fn();
+    const job = { ...notificationJob({ operatorDeliveryId: deliveryId }), businessId };
+
+    await expect(handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } })).rejects.toThrow(RetryLaterError);
+    vi.mocked(isOperatorNotificationDeliveryUnsettled).mockResolvedValue(false);
+    await expect(handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } })).resolves.toEqual({ status: "skipped", entityId: deliveryId });
+    expect(sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ code: "123456" }, 11 * 60_000, false],
+    [{ code: "123456" }, 9 * 60_000, true],
+    [{ url: "https://example.test/reset" }, 11 * 60_000, true],
+    [{ url: "https://example.test/reset" }, 61 * 60_000, false],
+  ])("sends a sign-in email only while it still works (%o after %i ms)", async (variables, age, sent) => {
+    const sendTemplate = vi.fn().mockResolvedValue({ messageId: "email-1" });
+    const job = { ...notificationJob({ template: "password_reset", to: "a@example.test", subject: "Reset", variables }), type: "email.send" as const, businessId: null };
+    await handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } }, { queuedAtMs: Date.now() - age });
+    expect(sendTemplate).toHaveBeenCalledTimes(sent ? 1 : 0);
+  });
+
+  it("does not record a workflow event for every live update", async () => {
+    const publish = vi.fn().mockResolvedValue(1);
+    await handleJob({ ...notificationJob({ type: "message.upserted" }), type: "realtime.publish" }, { domain: { db: undefined as never }, realtime: { publish } as never });
+    expect(publish).toHaveBeenCalledOnce();
+    expect(recordProductEvent).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing Twilio price as not ready yet", async () => {
+    const twilio = { sendSms: vi.fn(), getCallPricing: vi.fn().mockResolvedValue({}), getMessagePricing: vi.fn().mockResolvedValue({ providerNumSegments: 1 }) };
+    await expect(handleJob(pricingJob("call.syncPrice", { providerCallId: "CA123", providerCallStatus: "completed" }), { domain: { db: undefined as never }, twilio })).rejects.toThrow(RetryLaterError);
+    await expect(handleJob(pricingJob("sms.syncPrice", { providerMessageId: "SM123", providerStatus: "delivered" }), { domain: { db: undefined as never }, twilio })).rejects.toThrow(RetryLaterError);
+  });
+
+  it("marks an unreadable document failed on the last attempt only", async () => {
+    const businessId = randomUUID();
+    const rows = Object.assign(Promise.resolve([{ objectKey: "key", contentType: "application/zip" }]), {});
+    const chain: Record<string, unknown> = {};
+    for (const method of ["select", "from", "innerJoin", "where"]) chain[method] = () => chain;
+    chain.limit = () => rows;
+    chain.execute = async () => undefined;
+    const domain = { db: { transaction: async (run: (tx: unknown) => Promise<unknown>) => await run(chain) } as never };
+    const job = { ...notificationJob({ documentId: "document-1" }), type: "knowledge.extractDocument" as const, queue: "bulk" as const, businessId };
+    const storage = { getObject: vi.fn().mockResolvedValue(new Uint8Array([1])) } as never;
+
+    await expect(handleJob(job, { domain, storage }, { isFinalAttempt: false })).rejects.toThrow("Unsupported");
+    expect(markKnowledgeDocumentFailed).not.toHaveBeenCalled();
+    await expect(handleJob(job, { domain, storage }, { isFinalAttempt: true })).rejects.toThrow("Unsupported");
+    expect(markKnowledgeDocumentFailed).toHaveBeenCalledWith(domain, { businessId, documentId: "document-1", error: "This file type isn't supported." });
   });
 
   it("releases the notification lease when provider delivery fails", async () => {
@@ -673,6 +748,22 @@ describe("worker handlers", () => {
       twilio: { sendSms },
     })).rejects.toThrow(error);
     expect(releaseNotificationDelivery).toHaveBeenCalledWith({ db: undefined as never }, { businessId, notificationId });
+  });
+
+  it.each([
+    ["a number the provider refuses", Object.assign(new Error("not a mobile number"), { status: 400, code: 21614 }), true],
+    ["a text the provider never confirmed", Object.assign(new Error("timeout"), { name: "AxiosError", code: "ECONNABORTED" }), true],
+    ["a provider outage", Object.assign(new Error("try later"), { status: 503 }), false],
+    ["a connection that never opened", Object.assign(new Error("connect"), { name: "AxiosError", code: "ECONNREFUSED" }), false],
+  ])("decides once whether to try again after %s", async (_label, error, final) => {
+    const businessId = randomUUID();
+    const notificationId = randomUUID();
+    vi.mocked(claimNotificationDelivery).mockResolvedValue(true);
+    vi.mocked(releaseNotificationDelivery).mockClear();
+    vi.mocked(resolveNotificationDelivery).mockResolvedValue({ kind: "ready", delivery: { notificationId, businessId, channel: "sms", kind: "appointment_confirmation", to: "+15555550123", from: "+15555550124", subject: "s", body: "b" } });
+    const failure = await handleJob({ ...notificationJob({ notificationId }), businessId }, { domain: { db: undefined as never }, twilio: { sendSms: vi.fn().mockRejectedValue(error) } }).catch((reason: unknown) => reason as Error);
+    expect((failure as Error).constructor.name).toBe(final ? "UnrecoverableError" : "Error");
+    expect(vi.mocked(releaseNotificationDelivery).mock.calls.length).toBe(final ? 0 : 1);
   });
 
   it("emits workflow.started for an event-driven business-scoped job", async () => {

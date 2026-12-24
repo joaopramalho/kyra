@@ -38,3 +38,20 @@ it("removes only durably completed presence before calculating the summary", asy
   expect(mocks.update).toHaveBeenCalledExactlyOnceWith({ businessId: "authorized-business", callId: "completed-call" });
   expect(mocks.update.mock.invocationCallOrder[0]).toBeLessThan(mocks.count.mock.invocationCallOrder[0]!);
 });
+
+it("never waits on Redis while a database transaction is open", async () => {
+  let open = false;
+  const outsideTransaction = <T>(value: T) => async () => { expect(open).toBe(false); return value; };
+  mocks.withOperatorTransaction.mockImplementation(async (_request, callback) => {
+    open = true;
+    try { return await callback({ businessId: "authorized-business", tx: { select: () => ({ from: () => ({ where: mocks.completed }) }) } }); }
+    finally { open = false; }
+  });
+  mocks.ids.mockImplementation(outsideTransaction(["completed-call"]));
+  mocks.completed.mockResolvedValue([{ id: "completed-call" }]);
+  mocks.update.mockImplementation(outsideTransaction(undefined));
+  mocks.count.mockImplementation(outsideTransaction(0));
+  const response = await GET(new Request("https://app.example/api/calls/active"));
+  expect(await response.json()).toEqual({ active: 0 });
+  expect(mocks.withOperatorTransaction.mock.calls.map((call) => call[2])).toEqual([{ pilotCapability: "voice" }, { pilotCapability: "voice" }]);
+});

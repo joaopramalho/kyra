@@ -1,15 +1,15 @@
-import { and, asc, eq, ilike, or } from "drizzle-orm";
+import { and,eq,gt,ilike,or } from "drizzle-orm";
 import { DateTime } from "luxon";
 
-import { receptionistProfiles, services, withBusinessTransaction } from "@lobbystack/db";
-import { normalizeAppointmentChangePolicy, type HoursWindow } from "@lobbystack/shared";
+import { appointments,receptionistProfiles,services,withBusinessTransaction } from "@lobbystack/db";
+import { normalizeAppointmentChangePolicy,type HoursWindow } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import { createAppointmentChangeVerification } from "./appointmentChanges";
-import { bookAppointment, cancelAppointmentForCaller, findAvailability, rescheduleAppointmentForCaller } from "./booking";
+import { bookAppointment,cancelAppointmentForCaller,findAvailability,rescheduleAppointmentForCaller } from "./booking";
 import { recordCallSchedulingProgress } from "./callOutcome";
 import type { DomainContext } from "./context";
-import { appendMessage, getOrCreateConversation } from "./conversations";
+import { appendMessage,getOrCreateConversation } from "./conversations";
 import { queueOperatorAlert } from "./notifications";
 import { recordProductEvent } from "./productEvents";
 import { staffMessageAlert } from "./staffAlerts";
@@ -27,6 +27,12 @@ async function resolveActiveService(context: DomainContext, businessId: string, 
     const normalized = serviceName.trim().toLowerCase();
     return (await tx.select({ id: services.id, name: services.name, durationMinutes: services.durationMinutes }).from(services).where(and(eq(services.businessId, businessId), eq(services.active, true), or(eq(services.slug, normalized), ilike(services.name, serviceName.trim())))).limit(1))[0];
   });
+}
+
+async function resolveAppointmentToMove(context: DomainContext, businessId: string, appointmentId: string) {
+  return await withBusinessTransaction(context.db, { businessId, actorType: "worker" }, async (tx) => (await tx.select({ id: appointments.id, staffId: appointments.staffId, service: { id: services.id, name: services.name, durationMinutes: services.durationMinutes } }).from(appointments)
+    .innerJoin(services, and(eq(services.id, appointments.serviceId), eq(services.businessId, businessId)))
+    .where(and(eq(appointments.id, appointmentId), eq(appointments.businessId, businessId), eq(appointments.status, "confirmed"), gt(appointments.endsAt, new Date()))).limit(1))[0]);
 }
 
 async function safeRecordProductEvent(context: DomainContext, input: Parameters<typeof recordProductEvent>[1]): Promise<void> {
@@ -47,6 +53,12 @@ export function bookingFailureReason(error: unknown): string {
   if (message.includes("Appointment could not be created")) return "appointment_create_failed";
   if (message.includes("Booking confirmation notification")) return "notification_create_failed";
   return "unknown";
+}
+
+const SLOT_TAKEN = { ok: false as const, reasonCode: "slot_unavailable" as const, reason: "That time is no longer available. Check availability again and offer another time." };
+
+function isSlotTaken(failureReason: string): boolean {
+  return failureReason === "slot_unavailable" || failureReason === "no_staff_available";
 }
 
 const OPENING_STEP_MINUTES = 30;
@@ -76,9 +88,12 @@ export function candidateStartTimes(input: { date: string; timezone: string; hou
 
 export async function findOpenings(
   context: DomainContext,
-  input: { businessId: string; serviceName: string; date: string; timezone: string; hours: HoursWindow[]; preferredHour24?: number; preferredMinute?: number; limit?: number; callId?: string },
+  input: { businessId: string; serviceName: string; date: string; timezone: string; hours: HoursWindow[]; preferredHour24?: number; preferredMinute?: number; limit?: number; callId?: string; reschedulingAppointmentId?: string },
 ) {
-  const service = await resolveActiveService(context, input.businessId, input.serviceName);
+  // A moved appointment keeps its service and staff member, and its own time doesn't count as taken.
+  const moving = input.reschedulingAppointmentId ? await resolveAppointmentToMove(context, input.businessId, input.reschedulingAppointmentId) : undefined;
+  if (input.reschedulingAppointmentId && !moving) return { ok: false as const, reason: "That appointment could not be found." };
+  const service = moving?.service ?? await resolveActiveService(context, input.businessId, input.serviceName);
   if (!service) return { ok: false as const, reason: "Service is not available." };
   const candidates = candidateStartTimes({
     date: input.date,
@@ -92,7 +107,7 @@ export async function findOpenings(
   // Scan the whole day, nearest first, and stop once there are enough openings.
   for (let index = 0; index < candidates.length && openings.length < limit; index += OPENING_CHECK_BATCH) {
     const batch = candidates.slice(index, index + OPENING_CHECK_BATCH);
-    const available = await Promise.all(batch.map(async (startsAt) => (await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt, timezone: input.timezone })).length > 0));
+    const available = await Promise.all(batch.map(async (startsAt) => (await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt, timezone: input.timezone, ...(moving ? { staffIds: [moving.staffId], ignoreAppointmentId: moving.id } : {}) })).length > 0));
     for (const [position, startsAt] of batch.entries()) if (available[position] && openings.length < limit) openings.push(startsAt);
   }
   if (input.callId) await recordCallSchedulingProgress(context, { businessId: input.businessId, callId: input.callId, serviceName: service.name });
@@ -103,17 +118,6 @@ export async function findOpenings(
     timezone: input.timezone,
     openings: openings.sort().map((startsAt) => ({ startsAt, displayTime: DateTime.fromISO(startsAt).setZone(input.timezone).toFormat("cccc LLL d, h:mm a") })),
   };
-}
-
-export async function checkOpening(
-  context: DomainContext,
-  input: { businessId: string; serviceName: string; startsAt: string; timezone: string; callId?: string },
-) {
-  const service = await resolveActiveService(context, input.businessId, input.serviceName);
-  if (!service) return { ok: false as const, reason: "Service is not available." };
-  const slots = await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt: input.startsAt, timezone: input.timezone });
-  if (input.callId) await recordCallSchedulingProgress(context, { businessId: input.businessId, callId: input.callId, serviceName: service.name, startsAt: input.startsAt });
-  return { ok: true as const, serviceName: service.name, available: slots.length > 0 };
 }
 
 export async function bookForCaller(
@@ -162,7 +166,7 @@ export async function bookForCaller(
     const reason = bookingFailureReason(error);
     operationalLog("voice.booking.failed", reason);
     await safeRecordProductEvent(context, { name: "appointment.booking_failed", businessId: input.businessId, distinctId, properties: { reason, requestedServiceName: input.serviceName, channel: input.channel, sourceChannel: input.channel } });
-    return { ok: false as const, reason: reason === "slot_unavailable" ? "That time is no longer available." : "The booking could not be completed." };
+    return isSlotTaken(reason) ? SLOT_TAKEN : { ok: false as const, reason: "The booking could not be completed." };
   }
 }
 
@@ -205,14 +209,24 @@ export async function rescheduleForCaller(
 ) {
   if (!input.finalConfirmation) return { ok: false as const, reason: "Final confirmation is required." };
   if (!input.verificationId) return { ok: false as const, reason: "The appointment change verification is required." };
-  const result = await rescheduleAppointmentForCaller(context, { businessId: input.businessId, appointmentId: input.appointmentId, callerPhone: input.callerPhone, startsAt: input.startsAt, verificationId: input.verificationId });
+  let result: Awaited<ReturnType<typeof rescheduleAppointmentForCaller>>;
+  try {
+    result = await rescheduleAppointmentForCaller(context, { businessId: input.businessId, appointmentId: input.appointmentId, callerPhone: input.callerPhone, startsAt: input.startsAt, verificationId: input.verificationId });
+  } catch (error) {
+    if (isSlotTaken(bookingFailureReason(error))) return SLOT_TAKEN;
+    throw error;
+  }
   if (!result) return { ok: false as const, reason: "The appointment could not be verified." };
   return { ok: true as const, appointmentId: input.appointmentId, startsAt: result.startsAt.toISOString(), status: "confirmed" };
 }
 
 export async function takeMessageForStaff(
   context: DomainContext,
-  input: { businessId: string; message: string; channel: ReceptionistChannel; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; requestKind?: "appointment_request"; callId?: string; conversationId?: string },
+  input: { businessId: string; message: string; channel: ReceptionistChannel; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; requestKind?: "appointment_request"; callId?: string; conversationId?: string;
+    /** Repeating a call with the same key saves and alerts once. */
+    dedupeKey?: string;
+    /** Written by the system about the call, so it must not read as a message the caller left. */
+    automatic?: boolean },
 ) {
   // Emergencies use their own alert, which reaches the owner's phone by default.
   const alert = { eventKind: input.urgency === "urgent" ? "emergency" as const : "voiceMessage" as const, ...staffMessageAlert(input) };
@@ -228,6 +242,7 @@ export async function takeMessageForStaff(
       direction: "inbound",
       channel: "dashboard",
       operatorAlert: alert,
+      ...(input.dedupeKey ? { providerMessageId: input.dedupeKey } : {}),
     });
   }
   const task = await createVoiceFollowUpTask(context, {
@@ -240,6 +255,7 @@ export async function takeMessageForStaff(
     ...(input.urgency ? { urgency: input.urgency } : {}),
     ...(input.callbackWindow ? { callbackWindow: input.callbackWindow } : {}),
     ...(input.requestKind ? { requestKind: input.requestKind } : {}),
+    ...(input.automatic ? { automatic: true } : {}),
   });
   if (inVisitorThread) await queueOperatorAlert(context, { businessId: input.businessId, eventKey: `${alert.eventKind}:${task.inboxItemId}`, ...alert });
   return { ok: true as const, inboxItemId: task.inboxItemId };
@@ -247,6 +263,7 @@ export async function takeMessageForStaff(
 
 const UNANSWERED_REASONS = {
   usage_limit: "The monthly call limit was reached, so the call wasn't answered.",
+  concurrent_limit: "As many calls as your plan allows at once were already in progress, so the call wasn't answered.",
   technical_problem: "A technical problem stopped the call from being answered.",
 } as const;
 

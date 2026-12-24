@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { selection?: Partial<NumberSelection>; limit?: number };
+    const body = (await readJson(request) ?? {}) as { selection?: Partial<NumberSelection>; limit?: number };
     if (!businessId) return NextResponse.json({ error: "businessId is required." }, { status: 400 });
     await assertPhoneNumberSearchAllowed({ userId: session.user.id, initial: false });
     const result = await searchBusinessNumberInventory(createDomainContext(), { userId: session.user.id, businessId, purpose: "replacement", ...(body.selection ? { selection: body.selection } : {}), ...(body.limit !== undefined ? { limit: body.limit } : {}), claimTokenSecret: getNumberClaimTokenSecret() }, getTwilioProvider());

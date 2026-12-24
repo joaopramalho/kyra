@@ -1,11 +1,11 @@
-import { and, asc, count, desc, eq, gte } from "drizzle-orm";
+import { and,count,desc,eq,gte } from "drizzle-orm";
 
-import { contacts, conversations, enqueueOutbox, messages, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { EMERGENCY_REPLY, detectEmergency, guessLanguage, isAffirmativeReply, tierAllows, type AssistantLanguage, type EmergencyKind } from "@lobbystack/shared";
+import { contacts,conversations,enqueueOutbox,messages,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { EMERGENCY_REPLY,detectEmergency,guessLanguage,isAffirmativeReply,tierAllows,type AssistantLanguage,type EmergencyKind } from "@lobbystack/shared";
 
 import type { DomainContext } from "../context";
 import { queueOperatorAlertInTransaction } from "../notifications";
-import { grantCallbackConsentInTransaction, queueAssistantSmsInTransaction } from "./missedCalls";
+import { grantCallbackConsentInTransaction,queueAssistantSmsInTransaction } from "./missedCalls";
 import { loadAssistantSettings } from "./settings";
 import { isTenantCapabilityEnabled } from "../tenant-capabilities";
 
@@ -14,8 +14,8 @@ export const MAX_AI_SMS_REPLIES_PER_DAY = 25;
 const HISTORY_LIMIT = 20;
 
 const CALLING_NOW: Record<AssistantLanguage, string> = {
-  en: "Great, Kyra is calling you now.",
-  es: "Perfecto, Kyra le está llamando ahora.",
+  en: "Great, we're calling you now.",
+  es: "Perfecto, le estamos llamando ahora.",
 };
 
 export type SmsReplyPlan =
@@ -113,7 +113,3 @@ export async function queueAssistantSmsReply(context: DomainContext, input: { bu
   });
 }
 
-export async function loadConversationTranscript(context: DomainContext, input: { businessId: string; conversationId: string }): Promise<Array<{ direction: string; body: string; createdAt: Date }>> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) =>
-    await tx.select({ direction: messages.direction, body: messages.body, createdAt: messages.createdAt }).from(messages).where(and(eq(messages.businessId, input.businessId), eq(messages.conversationId, input.conversationId))).orderBy(asc(messages.createdAt)));
-}

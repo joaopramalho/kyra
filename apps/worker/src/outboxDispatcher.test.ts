@@ -51,7 +51,7 @@ describe("OutboxDispatcher", () => {
   it("passes the claim fence to completion while preserving the consumer idempotency key", async () => {
     mocks.claimOutboxBatch.mockResolvedValue([row]);
     mocks.markOutboxPublished.mockResolvedValue(true);
-    const queues = new Map(["critical", "default", "bulk", "maintenance"].map((name) => [name, {} as never]));
+    const queues = new Map(["critical", "default", "calendar", "bulk", "maintenance"].map((name) => [name, {} as never]));
     const db = {} as Database;
     await new OutboxDispatcher(db, queues).dispatchOnce();
     expect(mocks.enqueueJob).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ idempotencyKey: row.dedupeKey }));
@@ -63,7 +63,7 @@ describe("OutboxDispatcher", () => {
     mocks.claimOutboxBatch.mockResolvedValue([row]);
     const error = new Error("queue unavailable");
     mocks.enqueueJob.mockRejectedValue(error);
-    const queues = new Map(["critical", "default", "bulk", "maintenance"].map((name) => [name, {} as never]));
+    const queues = new Map(["critical", "default", "calendar", "bulk", "maintenance"].map((name) => [name, {} as never]));
     const db = {} as Database;
     await new OutboxDispatcher(db, queues).dispatchOnce();
     expect(mocks.markOutboxFailed).toHaveBeenCalledWith(db, row, error, expect.any(Date));
@@ -73,7 +73,7 @@ describe("OutboxDispatcher", () => {
   it("does not report a fenced claim as published", async () => {
     mocks.claimOutboxBatch.mockResolvedValue([row]);
     mocks.markOutboxPublished.mockResolvedValue(false);
-    const queues = new Map(["critical", "default", "bulk", "maintenance"].map((name) => [name, {} as never]));
+    const queues = new Map(["critical", "default", "calendar", "bulk", "maintenance"].map((name) => [name, {} as never]));
     await new OutboxDispatcher({} as Database, queues).dispatchOnce();
     expect(mocks.markOutboxPublished).toHaveBeenCalledWith(expect.anything(), row);
     expect(mocks.counterAdds.some((entry) => entry.name === "lobbystack.outbox.published")).toBe(false);

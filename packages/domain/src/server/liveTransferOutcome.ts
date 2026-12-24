@@ -89,6 +89,7 @@ export async function settleLiveTransfer(context: DomainContext, input: { busine
     await takeMessageForStaff(context, {
       ...call,
       channel: "voice",
+      dedupeKey: `call:${input.callId}:transfer-unanswered`,
       message: UNANSWERED_MESSAGES[settlement.kind === "unanswered" ? settlement.reason : "unconfirmed"],
       ...(settlement.kind === "unanswered" ? { urgency: "urgent" } : {}),
       ...(open.callerPhone ? { callbackPhone: open.callerPhone } : {}),

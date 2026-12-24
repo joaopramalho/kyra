@@ -1,9 +1,8 @@
-import { and, eq, isNotNull, lt } from "drizzle-orm";
+import { and,eq,isNotNull,lt } from "drizzle-orm";
 
-import { calls, enqueueOutbox, inboxItems, messages, operatorNotificationDeliveries, storageObjects, transcripts, withBusinessTransaction } from "@lobbystack/db";
+import { calls,enqueueOutbox,inboxItems,messages,operatorNotificationDeliveries,storageObjects,transcripts,withBusinessTransaction } from "@lobbystack/db";
 
-import { EXPIRED_FOLLOW_UP_BODY, EXPIRED_FOLLOW_UP_TITLE } from "./followUpRetention";
-import { requireBusinessAdmin } from "../authz";
+import { EXPIRED_FOLLOW_UP_BODY,EXPIRED_FOLLOW_UP_TITLE } from "./followUpRetention";
 import type { DomainContext } from "./context";
 import { isContentRetentionEnabled } from "./contentRetentionPolicy";
 
@@ -82,18 +81,6 @@ export async function runPrivacyRetentionSweep(
   });
 }
 
-export async function deleteTranscript(
-  context: DomainContext,
-  input: { userId: string; businessId: string; callId: string },
-): Promise<number> {
-  return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
-    const rows = await tx.delete(transcripts).where(and(eq(transcripts.businessId, input.businessId), eq(transcripts.callId, input.callId))).returning({ id: transcripts.id });
-    await enqueueOutbox(tx, { topic: "realtime.publish", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `privacy:transcript:${input.callId}:${Date.now()}`, payload: { type: "transcript.upserted", entityId: input.callId, deleted: true } });
-    return rows.length;
-  });
-}
-
 export async function deleteTranscriptForRetention(
   context: DomainContext,
   input: { businessId: string; callId: string },
@@ -117,15 +104,3 @@ export async function deleteTranscriptForRetention(
   });
 }
 
-export async function markRecordingForDeletion(
-  context: DomainContext,
-  input: { userId: string; businessId: string; callId: string },
-): Promise<void> {
-  await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
-    const call = (await tx.select({ objectId: calls.recordingObjectId }).from(calls).where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId))).limit(1))[0];
-    if (call?.objectId) {
-      await enqueueOutbox(tx, { topic: "privacy.deleteRecording", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `privacy:recording:${input.callId}`, payload: { callId: input.callId, objectId: call.objectId, source: "manual" } });
-    }
-  });
-}

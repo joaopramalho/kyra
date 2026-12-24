@@ -1,10 +1,10 @@
-import { and, asc, count, eq, ilike, inArray } from "drizzle-orm";
-import { defaultAppointmentChangePolicy, serviceIntakePolicySchema, type ServiceIntakePolicy } from "@lobbystack/shared";
+import { and,asc,count,eq,ilike,inArray } from "drizzle-orm";
+import { defaultAppointmentChangePolicy,serviceIntakePolicySchema,type ServiceIntakePolicy } from "@lobbystack/shared";
 
-import { enqueueOutbox, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { agentRules, businesses, businessHours, closures, phoneNumbers, receptionistProfiles, services, staff, staffServiceAssignments } from "@lobbystack/db";
+import { enqueueOutbox,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { agentRules,businesses,businessHours,closures,phoneNumbers,receptionistProfiles,services,staff,staffServiceAssignments } from "@lobbystack/db";
 
-import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
+import { requireBusinessAdmin,requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 
 export async function listCatalog(
@@ -39,7 +39,7 @@ export async function updateBusinessIntakePolicy(context: DomainContext, input: 
       await tx.update(receptionistProfiles).set({ intakePolicy: policy, updatedAt: new Date() }).where(eq(receptionistProfiles.businessId, input.businessId));
     } else {
       const [business] = await tx.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
-      if (!business) throw new Error("Business not found.");
+      if (!business) throw Object.assign(new Error("Business not found."), { status: 404 });
       await tx.insert(receptionistProfiles).values({ businessId: input.businessId, greeting: `Thank you for calling ${business.name}.`, tone: "professional", summary: business.name, bookingPolicy: "Confirm availability before booking.", transferMode: "on_request", appointmentChangePolicy: defaultAppointmentChangePolicy, intakePolicy: policy });
     }
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.businessId, aggregateType: "receptionist_profile", dedupeKey: `snapshot:${input.businessId}:intake:${Date.now()}`, payload: { businessId: input.businessId } });
@@ -163,22 +163,3 @@ export async function replaceBusinessHoursInTransaction(
   });
 }
 
-export async function saveHours(
-  context: DomainContext,
-  input: { userId: string; businessId: string; dayOfWeek: number; openMinutes: number; closeMinutes: number },
-): Promise<void> {
-  await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
-    await tx.insert(businessHours).values(input).onConflictDoUpdate({
-      target: [businessHours.businessId, businessHours.dayOfWeek],
-      set: { openMinutes: input.openMinutes, closeMinutes: input.closeMinutes, updatedAt: new Date() },
-    });
-    await enqueueOutbox(tx, {
-      topic: "snapshot.refresh",
-      businessId: input.businessId,
-      aggregateType: "business_hours",
-      dedupeKey: `hours:${input.businessId}:${input.dayOfWeek}:${Date.now()}`,
-      payload: { businessId: input.businessId, reason: "hours_updated" },
-    });
-  });
-}

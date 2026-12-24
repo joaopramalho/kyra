@@ -1,4 +1,3 @@
-import type { DeploymentMode } from "@lobbystack/shared";
 
 export * from "./trusted-client-ip";
 
@@ -35,6 +34,3 @@ export function assertProductionSecrets(
   }
 }
 
-export function isTelemetryExportEnabled(mode: DeploymentMode): boolean {
-  return mode === "cloud";
-}

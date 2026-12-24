@@ -14,7 +14,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const body = await readJson(request) as { conversationId?: string; body?: string; channel?: "sms" | "dashboard" | "web_chat" };
+    const body = (await readJson(request) ?? {}) as { conversationId?: string; body?: string; channel?: "sms" | "dashboard" | "web_chat" };
     const businessId = businessIdFromRequest(request);
     if (!businessId || !body.conversationId || !body.body) return NextResponse.json({ error: "businessId, conversationId, and body are required." }, { status: 400 });
     const session = await (await import("@/lib/api-helpers")).requireApiSession(request);
@@ -24,7 +24,7 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
-    const body = await readJson(request) as { conversationId?: string; automationState?: "ai_active" | "human_handoff" };
+    const body = (await readJson(request) ?? {}) as { conversationId?: string; automationState?: "ai_active" | "human_handoff" };
     const businessId = businessIdFromRequest(request);
     if (!businessId || !body.conversationId || (body.automationState !== "ai_active" && body.automationState !== "human_handoff")) return NextResponse.json({ error: "conversationId and a valid automationState are required." }, { status: 400 });
     const session = await (await import("@/lib/api-helpers")).requireApiSession(request);

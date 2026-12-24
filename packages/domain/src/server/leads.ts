@@ -211,6 +211,26 @@ type Identity = Pick<typeof contacts.$inferSelect, "id" | "name" | "phone" | "em
 export type SamePerson = { id: string; name: string | null; phone: string | null; email: string | null; reason: "phone" | "name" };
 const phoneDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 
+/** Contacts whose email holds this number. The emails are read once, not once per contact. */
+function wroteThisNumber(businessId: string, digits: string): SQL<boolean> {
+  if (digits.length !== 10) return sql<boolean>`false`;
+  return sql<boolean>`"contacts"."id" in (
+    select l.contact_id from lmc_messages m join lmc_leads l on l.id = m.lead_id and l.tenant_id = m.tenant_id
+    where m.tenant_id = ${businessId}::uuid and m.direction = 'lead' and l.contact_id is not null
+      and m.body ~ ${digits.split("").join("\\D*")})`;
+}
+
+/** Contacts whose number is written in this contact's emails. */
+async function ownsWrittenNumber(tx: DatabaseTransaction, input: { businessId: string; contactId: string }): Promise<SQL<boolean>> {
+  const { rows: [written] } = await tx.execute<{ digits: string | null }>(sql`
+    select string_agg(regexp_replace(m.body, '\\D', '', 'g'), ' ') as digits
+    from lmc_messages m join lmc_leads l on l.id = m.lead_id and l.tenant_id = m.tenant_id
+    where m.tenant_id = ${input.businessId}::uuid and m.direction = 'lead' and l.contact_id = ${input.contactId}::uuid`);
+  if (!written?.digits || !/\d{10}/.test(written.digits)) return sql<boolean>`false`;
+  const phone = sql`right(regexp_replace("contacts"."phone", '\\D', '', 'g'), 10)`;
+  return sql<boolean>`(length(${phone}) = 10 and strpos(${written.digits}::text, ${phone}) > 0)`;
+}
+
 /**
  * Finds a caller who also emailed, or the reverse. This is only ever a
  * suggestion: an address said on a call proves nothing, and combining records
@@ -219,14 +239,7 @@ const phoneDigits = (phone: string) => phone.replace(/\D/g, "").slice(-10);
 export async function findSamePerson(tx: DatabaseTransaction, input: { businessId: string; contact: Identity }): Promise<SamePerson | null> {
   const { contact, businessId } = input;
   if (contact.operatorBlockedAt || Boolean(contact.phone) === Boolean(contact.email)) return null;
-  const wroteNumber = (contactId: SQL, digits: SQL) => sql<boolean>`(length(${digits}) = 10 and exists (
-    select 1 from lmc_messages m join lmc_leads l on l.id = m.lead_id and l.tenant_id = m.tenant_id
-    where m.tenant_id = ${businessId}::uuid and m.direction = 'lead' and l.contact_id = ${contactId}
-      and regexp_replace(m.body, '\\D', '', 'g') like '%' || ${digits} || '%'))`;
-  const byPhone = contact.phone
-    // Written out in full: a bare "id" would mean the email's id inside the subquery.
-    ? wroteNumber(sql`"contacts"."id"`, sql`${phoneDigits(contact.phone)}::text`)
-    : wroteNumber(sql`${contact.id}::uuid`, sql`right(regexp_replace("contacts"."phone", '\\D', '', 'g'), 10)`);
+  const byPhone = contact.phone ? wroteThisNumber(businessId, phoneDigits(contact.phone)) : await ownsWrittenNumber(tx, { businessId, contactId: contact.id });
   // A first name alone matches too many people.
   const name = contact.name?.trim().replace(/\s+/g, " ") ?? "";
   const byName = name.includes(" ") ? sql<boolean>`lower(regexp_replace(trim("contacts"."name"), '\\s+', ' ', 'g')) = lower(${name})` : sql<boolean>`false`;
@@ -237,7 +250,7 @@ export async function findSamePerson(tx: DatabaseTransaction, input: { businessI
       ...(contact.phone ? [isNull(contacts.phone), isNotNull(contacts.email)] : [isNotNull(contacts.phone), isNull(contacts.email)]),
       sql`(${byPhone} or ${byName})`,
     ))
-    .orderBy(sql`${byPhone} desc`, contacts.id)
+    .orderBy(sql`(${byPhone}) is true desc`, contacts.id)
     .limit(1);
   return match ? { id: match.id, name: match.name, phone: match.phone, email: match.email, reason: match.byPhone ? "phone" : "name" } : null;
 }

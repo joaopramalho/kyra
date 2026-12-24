@@ -11,12 +11,14 @@ import type { PoolClient } from "pg";
 import { initializeTelemetry, shutdownTelemetry } from "@lobbystack/telemetry/node";
 
 import { createDatabaseClient, databaseHealthCheck } from "./client";
+import { withLockRetry } from "./migrations/lock-retry";
 import {
   concurrentIndexName,
   MIGRATION_JOURNAL_TABLE,
   LEGACY_BASELINE_MIGRATIONS,
   ROLE_MIGRATION,
   SCHEMA_MIGRATIONS,
+  separateStatements,
 } from "./migrations/raw-migrations";
 import { businesses, schema } from "./schema";
 
@@ -24,6 +26,10 @@ const repositoryRoot = fileURLToPath(new URL("../../..", import.meta.url));
 if (process.env.LOBBYSTACK_SKIP_ENV_FILES !== "true") {
   loadEnv({ path: [resolve(repositoryRoot, ".env.local"), resolve(repositoryRoot, ".env")], quiet: true });
 }
+
+const DDL_LOCK_TIMEOUT = "2s";
+// Building or dropping an index concurrently waits for older transactions without blocking anyone.
+const CONCURRENT_LOCK_TIMEOUT = "5min";
 
 async function main(): Promise<void> {
   await initializeTelemetry({ serviceName: "lobbystack-migrator" });
@@ -39,6 +45,8 @@ async function main(): Promise<void> {
         // second migrator must not mistake an active build for a failed one.
         migrationLockClient = await migrator.pool.connect();
         await migrationLockClient.query("select pg_advisory_lock(hashtext('lobbystack:migrations'))");
+        // Set only now: the wait for another migrator above has no limit.
+        await migrationLockClient.query(`set lock_timeout = '${DDL_LOCK_TIMEOUT}'`);
         const lockedMigrator = { ...migrator, db: drizzle(migrationLockClient, { schema }) };
         const applied = await prepareMigrationJournal(lockedMigrator);
         if (applied.size === 0 && (await appSchemaExists(lockedMigrator))) {
@@ -295,12 +303,35 @@ async function applyRawMigration(
     // does not block writes for the duration of a production index build. A
     // failed concurrent build can leave an invalid index behind; remove only
     // that invalid artifact before retrying the idempotent migration.
-    if ((await readConcurrentIndexValidity(client, indexName)) === false) {
-      await client.db.execute(sql.raw(`drop index concurrently if exists public."${indexName}"`));
+    await client.db.execute(sql.raw(`set lock_timeout = '${CONCURRENT_LOCK_TIMEOUT}'`));
+    try {
+      await withLockRetry(`Migration ${fileName}`, async () => {
+        if ((await readConcurrentIndexValidity(client, indexName)) === false) {
+          await client.db.execute(sql.raw(`drop index concurrently if exists public."${indexName}"`));
+        }
+        await client.db.execute(sql.raw(contents));
+      }, { attempts: 2 });
+    } finally {
+      await client.db.execute(sql.raw(`set lock_timeout = '${DDL_LOCK_TIMEOUT}'`));
     }
-    await client.db.execute(sql.raw(contents));
     if ((await readConcurrentIndexValidity(client, indexName)) !== true) {
       throw new Error(`Concurrent index migration ${fileName} did not create a valid ${indexName} index.`);
+    }
+    await client.db.execute(sql`
+      insert into public.__lobbystack_migrations (name, checksum)
+      values (${fileName}, ${checksum})
+      on conflict (name) do update set checksum = excluded.checksum, applied_at = now()
+    `);
+    applied.set(fileName, checksum);
+    console.log(`Applied migration ${fileName}.`);
+    return;
+  }
+  const statements = separateStatements(contents);
+  if (statements) {
+    for (const [index, statement] of statements.entries()) {
+      await withLockRetry(`Migration ${fileName}, statement ${index + 1} of ${statements.length},`, async () => {
+        await client.db.execute(sql.raw(statement));
+      });
     }
     await client.db.execute(sql`
       insert into public.__lobbystack_migrations (name, checksum)
@@ -315,13 +346,15 @@ async function applyRawMigration(
   // migration as done. Postgres treats a multi-statement simple query as a
   // single implicit transaction, so this preserves the previous atomicity while
   // making it explicit for the journal write.
-  await client.db.transaction(async (tx) => {
-    await tx.execute(sql.raw(contents));
-    await tx.execute(sql`
-      insert into public.__lobbystack_migrations (name, checksum)
-      values (${fileName}, ${checksum})
-      on conflict (name) do update set checksum = excluded.checksum, applied_at = now()
-    `);
+  await withLockRetry(`Migration ${fileName}`, async () => {
+    await client.db.transaction(async (tx) => {
+      await tx.execute(sql.raw(contents));
+      await tx.execute(sql`
+        insert into public.__lobbystack_migrations (name, checksum)
+        values (${fileName}, ${checksum})
+        on conflict (name) do update set checksum = excluded.checksum, applied_at = now()
+      `);
+    });
   });
   applied.set(fileName, checksum);
   console.log(`Applied migration ${fileName}.`);

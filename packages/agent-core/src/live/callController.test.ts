@@ -954,3 +954,73 @@ describe("emergencies", () => {
     state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });
+
+describe("transcript turns the caller adds to late", () => {
+  it("reports a turn again, under the same number, once the added words settle", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "My address is 12 Oak Street", start_ms: 5_000, end_ms: 7_000 });
+    state.socket.emit("session.output_transcript.delta", { delta: "Mm-hm.", start_ms: 6_800, end_ms: 7_100 });
+    expect(state.turns).toEqual([{ sequence: 1, speaker: "caller", text: "My address is 12 Oak Street" }]);
+    state.socket.emit("session.input_transcript.delta", { delta: " apartment 4,", start_ms: 7_050, end_ms: 8_000 });
+    state.socket.emit("session.input_transcript.delta", { delta: " and my number is 415 555 0100.", start_ms: 8_000, end_ms: 9_500 });
+    expect(state.turns).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(state.turns.slice(1)).toEqual([{ sequence: 1, speaker: "caller", text: "My address is 12 Oak Street apartment 4, and my number is 415 555 0100." }]);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    expect(state.turns.slice(2)).toEqual([{ sequence: 2, speaker: "assistant", text: "Mm-hm." }]);
+  });
+
+  it("reports added words that were still settling when the call ended", async () => {
+    const state = await setup();
+    state.socket.emit("session.input_transcript.delta", { delta: "My number is 415 555", start_ms: 5_000, end_ms: 7_000 });
+    state.socket.emit("session.output_transcript.delta", { delta: "Okay,", start_ms: 7_300, end_ms: 7_600 });
+    state.socket.emit("session.input_transcript.delta", { delta: " 0100.", start_ms: 7_000, end_ms: 7_250 });
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    expect(state.turns.filter((turn) => turn.sequence === 1).at(-1)).toEqual({ sequence: 1, speaker: "caller", text: "My number is 415 555 0100." });
+  });
+});
+
+describe("a caller who hangs up during the greeting", () => {
+  it.each([
+    ["remote_hangup", "caller_hung_up"],
+    ["connection_lost", "greeting_start_failed"],
+  ])("reports %s as %s", async (reason, expected) => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ reason: expected });
+    state.socket.emit("session.closed", { reason });
+    state.socket.emit("close");
+    await failure;
+    expect(state.closed).toHaveLength(0);
+  });
+
+  it("doesn't start a call that closed in the same instant as its first audio", async () => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ reason: "caller_hung_up" });
+    state.socket.emit("session.commentary.appended", { client_event_id: "kyra_initial_greeting" });
+    state.socket.emit("session.output_audio.delta", { delta: "audio" });
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    await failure;
+  });
+});
+
+describe("closing for a shutdown", () => {
+  it("hands back a call that is still starting instead of ending it", async () => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ errorCode: "worker_shutting_down" });
+    await state.controller.close();
+    await failure;
+    expect(state.onHangup).not.toHaveBeenCalled();
+    expect(state.closed).toHaveLength(0);
+  });
+
+  it("ends a running call and reports the lost connection", async () => {
+    const state = await setup({ channel: "voice" });
+    await state.controller.close();
+    expect(state.onHangup).toHaveBeenCalledExactlyOnceWith("connection_lost");
+    expect(state.closed).toEqual([expect.objectContaining({ closeReason: "sideband_closed", sessionConfirmedClosed: false })]);
+  });
+});

@@ -1,8 +1,8 @@
-import { eq, and } from "drizzle-orm";
+import { eq,and } from "drizzle-orm";
 
 import type { AuthzRole } from "@lobbystack/contracts";
 import type { DatabaseTransaction } from "@lobbystack/db";
-import { businessMemberships, users } from "@lobbystack/db";
+import { businessMemberships,users } from "@lobbystack/db";
 
 export class AuthorizationError extends Error {
   readonly status = 403;
@@ -25,13 +25,6 @@ const roleRank: Record<AuthzRole, number> = {
 export function hasMinimumRole(role: string, minimum: AuthzRole): boolean {
   const current = roleRank[role as AuthzRole];
   return current !== undefined && current >= roleRank[minimum];
-}
-
-export function requireBusinessId(businessId: string | undefined): string {
-  if (!businessId) {
-    throw new AuthorizationError("A business workspace is required.");
-  }
-  return businessId;
 }
 
 export async function requireBusinessMembership(
@@ -60,6 +53,5 @@ export async function requirePlatformAdmin(
   }
 }
 
-export const requireOperator = requireBusinessMembership;
 export const requireBusinessAdmin = (tx: DatabaseTransaction, input: { userId: string; businessId: string }) =>
   requireBusinessMembership(tx, { ...input, minimumRole: "business_admin" });

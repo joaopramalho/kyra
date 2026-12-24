@@ -11,8 +11,8 @@ export const dynamic = "force-dynamic";
 // Strict, so a request can never name the user, business or service it acts on.
 const updateSchema = z.object({
   name: z.string().trim().min(1).exactOptional(),
-  slug: z.string().trim().min(1).exactOptional(),
-  durationMinutes: z.number().int().positive().exactOptional(),
+  slug: z.string().trim().min(1).max(120).exactOptional(),
+  durationMinutes: z.number().int().positive().max(1_440).exactOptional(),
   description: z.string().nullable().exactOptional(),
   active: z.boolean().exactOptional(),
   staffId: z.string().uuid().exactOptional(),

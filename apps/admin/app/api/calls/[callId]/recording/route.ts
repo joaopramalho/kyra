@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { createObjectDownload, getCallDetail } from "@lobbystack/domain";
-import { asApiResponse, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 import { getStorageProvider } from "@/lib/storage";
 
@@ -9,13 +9,9 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, { params }: { params: Promise<{ callId: string }> }) {
   try {
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "voice" });
     const { callId } = await params;
-    const resolved = await withOperatorTransaction(request, async ({ session, businessId }) => ({
-      session,
-      businessId,
-      detail: await getCallDetail(createDomainContext(), { userId: session.user.id, businessId, callId }),
-    }), { pilotCapability: "voice" });
-    const { session, businessId, detail } = resolved;
+    const detail = await getCallDetail(createDomainContext(), { userId: session.user.id, businessId, callId });
     if (!detail) return NextResponse.json({ error: "Call not found.", code: "not_found" }, { status: 404 });
     if (detail.recording.state !== "available" || !detail.recording.objectId) {
       const status = detail.recording.state === "expired" ? 410 : 409;

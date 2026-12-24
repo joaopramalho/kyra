@@ -63,6 +63,7 @@ export function createOpenAiSipCallbackDialer(environment: NodeJS.ProcessEnv = p
       });
       const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${accountSid}/Calls.json`, {
         method: "POST",
+        signal: AbortSignal.timeout(15_000),
         headers: { authorization: basicAuth(accountSid, authToken), "content-type": "application/x-www-form-urlencoded" },
         body: form,
       });
@@ -84,7 +85,7 @@ export function createTwilioMediaClient(environment: NodeJS.ProcessEnv = process
     async download(url, maxBytes) {
       if (!ownedBy(url)) throw new Error("media_host_rejected");
       // Twilio redirects to a short-lived storage URL; fetch drops the auth header on that cross-origin hop.
-      const response = await fetch(url, { headers: { authorization: basicAuth(accountSid, authToken) }, redirect: "follow" });
+      const response = await fetch(url, { headers: { authorization: basicAuth(accountSid, authToken) }, redirect: "follow", signal: AbortSignal.timeout(30_000) });
       if (!response.ok || !response.body) throw new Error(`media_http_${response.status}`);
       const declared = Number(response.headers.get("content-length") ?? "0");
       if (declared > maxBytes) throw new Error("media_too_large");
@@ -99,7 +100,7 @@ export function createTwilioMediaClient(environment: NodeJS.ProcessEnv = process
     },
     async remove(url) {
       if (!ownedBy(url)) return;
-      await fetch(url, { method: "DELETE", headers: { authorization: basicAuth(accountSid, authToken) } });
+      await fetch(url, { method: "DELETE", signal: AbortSignal.timeout(10_000), headers: { authorization: basicAuth(accountSid, authToken) } });
     },
   };
 }

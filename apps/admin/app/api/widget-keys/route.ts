@@ -12,7 +12,7 @@ import { hashWidgetKey, normalizeOrigin, serializeWidgetKeyConfig } from "@/lib/
 export const dynamic = "force-dynamic";
 
 function parseAllowedOrigins(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new Error("allowedOrigins must be an array of origin strings.");
+  if (!Array.isArray(value)) throw jsonError("allowedOrigins must be an array of origin strings.");
   const origins = value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => normalizeOrigin(item.trim()));
   return [...new Set(origins)];
 }
@@ -20,7 +20,7 @@ function parseAllowedOrigins(value: unknown): string[] {
 function parseConfig(value: unknown): Record<string, unknown> {
   if (value === undefined) return {};
   const parsed = widgetConfigSchema.safeParse(value);
-  if (!parsed.success) throw new Error("The widget configuration is invalid.");
+  if (!parsed.success) throw jsonError("The widget configuration is invalid.");
   return parsed.data as unknown as Record<string, unknown>;
 }
 
@@ -35,9 +35,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
+    const body = (await readJson(request) ?? {}) as { label?: string; allowedOrigins?: string[]; config?: Record<string, unknown> };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       if (!isWidgetKeyIssuanceEnabled(process.env)) throw jsonError("New website chat widgets are not available yet.", 403, "widget_issuance_disabled");
-      const body = await readJson(request) as { label?: string; allowedOrigins?: string[]; config?: Record<string, unknown> };
       const allowedOrigins = parseAllowedOrigins(body.allowedOrigins ?? []);
       const config = parseConfig(body.config);
       const keyToken = `wk_live_${randomBytes(24).toString("base64url")}`;
@@ -56,23 +56,23 @@ export async function POST(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const body = (await readJson(request) ?? {}) as { label?: string | null; allowedOrigins?: string[]; config?: Record<string, unknown>; status?: string };
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const url = new URL(request.url);
       const id = url.searchParams.get("id");
-      if (!id) throw new Error("A widget key id is required.");
-      const body = await readJson(request) as { label?: string | null; allowedOrigins?: string[]; config?: Record<string, unknown>; status?: string };
+      if (!id) throw jsonError("A widget key id is required.");
       const existing = (await tx.select({ id: widgetKeys.id }).from(widgetKeys).where(and(eq(widgetKeys.id, id), eq(widgetKeys.businessId, businessId))).limit(1))[0];
-      if (!existing) throw new Error("The widget key was not found.");
+      if (!existing) throw jsonError("The widget key was not found.", 404);
       const allowedOrigins = body.allowedOrigins !== undefined ? parseAllowedOrigins(body.allowedOrigins) : undefined;
       const config = body.config !== undefined ? parseConfig(body.config) : undefined;
       const status = body.status === "active" || body.status === "disabled" || body.status === "revoked" ? body.status : undefined;
-      if (status !== undefined && status !== "active" && status !== "disabled" && status !== "revoked") throw new Error("status is invalid.");
+      if (status !== undefined && status !== "active" && status !== "disabled" && status !== "revoked") throw jsonError("status is invalid.");
       const patch: Record<string, unknown> = { updatedAt: new Date() };
       if (status !== undefined) patch.status = status;
       if (allowedOrigins !== undefined) patch.allowedOrigins = allowedOrigins;
       if (config !== undefined) patch.config = config;
       if (body.label !== undefined) patch.label = body.label === null ? null : body.label.trim().slice(0, 120);
-      if (Object.keys(patch).length === 1) throw new Error("At least one field is required.");
+      if (Object.keys(patch).length === 1) throw jsonError("At least one field is required.");
       const [row] = await tx.update(widgetKeys).set(patch).where(and(eq(widgetKeys.id, id), eq(widgetKeys.businessId, businessId))).returning();
       if (!row) throw new Error("The widget key could not be updated.");
       return { ok: true, record: serializeWidgetKeyConfig(row) };

@@ -3,7 +3,7 @@ import { and, desc, eq, isNull, sql } from "drizzle-orm";
 
 import { affiliateAttributions, affiliateClicks, affiliateCommissions, affiliatePayoutItems, affiliatePayoutRuns, affiliateProfileStats, affiliateProfiles, commercialCommissions, commercialCustomers, commercialPayments, commercialReferrals, commercialSubscriptions, withBusinessTransaction } from "@lobbystack/db";
 import { affiliateProgramEnabled } from "@/lib/affiliate-program";
-import { asApiResponse, getAppDatabase, requireApiSession } from "@/lib/api-helpers";
+import { asApiResponse, getAppDatabase, readJson, requireApiSession } from "@/lib/api-helpers";
 
 export const dynamic = "force-dynamic";
 
@@ -67,7 +67,7 @@ export async function PATCH(request: Request) {
   if (!affiliateProgramEnabled()) return NextResponse.json({ error: "Not found." }, { status: 404 });
   try {
     const session = await requireApiSession(request);
-    const body = await request.json() as { payoutEmail?: unknown };
+    const body = (await readJson(request) ?? {}) as { payoutEmail?: unknown };
     const payoutEmail = typeof body.payoutEmail === "string" ? body.payoutEmail.trim().toLowerCase() : "";
     if (!payoutEmail || !/^[^\s@]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(payoutEmail)) {
       return NextResponse.json({ error: "A valid payout email is required." }, { status: 400 });

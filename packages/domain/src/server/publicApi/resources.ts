@@ -1,25 +1,25 @@
-import { and, asc, desc, eq, gte, lt, or, sql, type SQL } from "drizzle-orm";
+import { and,asc,desc,eq,gte,lt,or,sql,type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 
-import { appointments, businessHours, businesses, calls, contacts, conversations, conversationSessions, inboxItems, knowledgeSnippets, receptionistProfiles, services, staff, staffServiceAssignments, storageObjects, transcripts, webhookEndpoints, type DatabaseTransaction } from "@lobbystack/db";
+import { appointments,businessHours,businesses,calls,contacts,conversations,conversationSessions,inboxItems,knowledgeSnippets,receptionistProfiles,services,staff,staffServiceAssignments,storageObjects,transcripts,webhookEndpoints,type DatabaseTransaction } from "@lobbystack/db";
 import {
-  PUBLIC_API_DEFAULT_PAGE_SIZE,
-  PUBLIC_API_MAX_PAGE_SIZE,
-  isUuid,
-  isWebhookEventType,
-  normalizeBookingMode,
-  weekdays,
-  type ApiAppointment,
-  type ApiBusiness,
-  type ApiCall,
-  type ApiCallDetail,
-  type ApiContact,
-  type ApiHoursWindow,
-  type ApiKnowledgeEntry,
-  type ApiMessage,
-  type ApiService,
-  type ApiStaff,
-  type ApiWebhookEndpoint,
+PUBLIC_API_DEFAULT_PAGE_SIZE,
+PUBLIC_API_MAX_PAGE_SIZE,
+isUuid,
+isWebhookEventType,
+normalizeBookingMode,
+weekdays,
+type ApiAppointment,
+type ApiBusiness,
+type ApiCall,
+type ApiCallDetail,
+type ApiContact,
+type ApiHoursWindow,
+type ApiKnowledgeEntry,
+type ApiMessage,
+type ApiService,
+type ApiStaff,
+type ApiWebhookEndpoint,
 } from "@lobbystack/shared";
 
 import { resolveCallOutcome } from "../callOutcome";
@@ -335,8 +335,6 @@ export async function listAppointmentResources(tx: DatabaseTransaction, business
 }
 
 // Messages the receptionist took for the team (voice follow-up inbox items).
-
-export type MessageMetadata = { callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; channel?: string; message?: string };
 
 const messageExpired = sql<boolean>`(${inboxItems.contentRetentionStatus} = 'scrubbed' or coalesce(${inboxItems.contentExpiresAt} <= current_timestamp, false))`;
 

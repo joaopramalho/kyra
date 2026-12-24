@@ -3,7 +3,8 @@ import { NextResponse } from "next/server";
 
 import { billingAccounts, billingCheckoutRequests, commercialCustomers, commercialOffers, commercialSubscriptions, withBusinessTransaction } from "@lobbystack/db";
 import { createBillingCheckoutRequest, type BillingCheckoutTarget, type BillingInterval } from "@lobbystack/domain";
-import { asApiResponse, businessIdFromRequest, getAppDatabase, readJson, requireApiSession, withOperatorTransaction } from "@/lib/api-helpers";
+import { isPilotMode } from "@lobbystack/shared";
+import { asApiResponse, businessIdFromRequest, getAppDatabase, jsonError, readJson, requireApiSession, withOperatorTransaction } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 import { commercialBillingBlocksPolar } from "@/lib/commercial-billing-policy";
 
@@ -15,10 +16,10 @@ const intervals = ["monthly", "annual"] as const;
 export async function GET(request: Request) {
   try {
     const requestId = new URL(request.url).searchParams.get("requestId");
-    if (!requestId) throw new Error("A requestId is required.");
+    if (!requestId) throw jsonError("A requestId is required.");
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const row = (await tx.select({ id: billingCheckoutRequests.id, status: billingCheckoutRequests.status, checkoutId: billingCheckoutRequests.checkoutId, checkoutUrl: billingCheckoutRequests.checkoutUrl, error: billingCheckoutRequests.error, target: billingCheckoutRequests.target, billingInterval: billingCheckoutRequests.billingInterval }).from(billingCheckoutRequests).where(and(eq(billingCheckoutRequests.id, requestId), eq(billingCheckoutRequests.businessId, businessId))).limit(1))[0];
-      if (!row) throw new Error("Checkout request not found.");
+      if (!row) throw jsonError("Checkout request not found.", 404);
       const account = (await tx.select({ plan: billingAccounts.plan, interval: billingAccounts.billingInterval, state: billingAccounts.subscriptionState }).from(billingAccounts).where(eq(billingAccounts.businessId, businessId)).limit(1))[0];
       const synced = row.status === "ready" && account?.plan === row.target && account.interval === row.billingInterval && ["active", "trialing"].includes(account.state ?? "");
       return { ...row, synced };
@@ -31,13 +32,15 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
+    // Without Polar and its webhook, a payment here would never reach the account.
+    if (isPilotMode(process.env) || !process.env.POLAR_ACCESS_TOKEN) return NextResponse.json({ error: "Plan checkout isn't available here. Contact us to change your plan.", code: "checkout_unavailable" }, { status: 409 });
     const body = await readJson(request);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error("A checkout request is required.");
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw jsonError("A checkout request is required.");
     const input = body as Record<string, unknown>;
     const businessId = typeof input.businessId === "string" ? input.businessId : businessIdFromRequest(request);
-    if (!businessId) throw new Error("A businessId is required.");
-    if (typeof input.target !== "string" || !targets.includes(input.target as BillingCheckoutTarget)) throw new Error("target is invalid.");
-    if (typeof input.billingInterval !== "string" || !intervals.includes(input.billingInterval as BillingInterval)) throw new Error("billingInterval is invalid.");
+    if (!businessId) throw jsonError("A businessId is required.");
+    if (typeof input.target !== "string" || !targets.includes(input.target as BillingCheckoutTarget)) throw jsonError("target is invalid.");
+    if (typeof input.billingInterval !== "string" || !intervals.includes(input.billingInterval as BillingInterval)) throw jsonError("billingInterval is invalid.");
     const scopedUrl = new URL(request.url);
     scopedUrl.searchParams.set("businessId", businessId);
     const authorized = await withOperatorTransaction(new Request(scopedUrl, { headers: request.headers }), async ({ businessId: authorizedBusinessId }) => authorizedBusinessId, { minimumRole: "business_admin" });

@@ -79,8 +79,8 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: Request) {
   try {
+    const body = await readJson(request);
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
-      const body = await readJson(request);
       if (typeof body !== "object" || body === null || Array.isArray(body)) {
         throw jsonError("A profile object is required.");
       }

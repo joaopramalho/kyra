@@ -105,12 +105,37 @@ export const SCHEMA_MIGRATIONS = [
   "0097_commercial_referral_pricing.sql",
   "0098_lead_outcomes.sql",
   "0099_superadmin_client_board.sql",
+  "0100_statement_scoped_rls_policies.sql",
+  "0101_calls_contact_started_index.sql",
+  "0102_appointments_contact_start_index.sql",
+  "0103_billing_usage_events_period_index.sql",
+  "0104_transcripts_expiry_index.sql",
+  "0105_messages_expiry_index.sql",
+  "0106_outbox_content_scrub_index.sql",
+  "0107_unit_economics_events_call_index.sql",
+  "0108_calls_conversation_index.sql",
+  "0109_lmc_events_lead_index.sql",
+  "0110_lmc_jobs_lead_index.sql",
+  "0111_drop_redundant_indexes.sql",
+  "0112_operational_history_retention.sql",
 ] as const;
 
 const CONCURRENT_INDEX_DIRECTIVE = /^-- lobbystack:concurrent-index ([a-z][a-z0-9_]*)$/m;
 
 export function concurrentIndexName(contents: string): string | undefined {
   return CONCURRENT_INDEX_DIRECTIVE.exec(contents)?.[1];
+}
+
+const STATEMENT_BY_STATEMENT_DIRECTIVE = /^-- lobbystack:statement-by-statement$/m;
+
+/**
+ * Statements of a file that must not run as one transaction, because holding
+ * every table's lock until the last statement would stop live traffic. Such a
+ * file has to be safe to run again from the start.
+ */
+export function separateStatements(contents: string): string[] | undefined {
+  if (!STATEMENT_BY_STATEMENT_DIRECTIVE.test(contents)) return undefined;
+  return contents.split(/^--> statement-breakpoint$/m).map((statement) => statement.trim()).filter(Boolean);
 }
 
 export const RAW_MIGRATIONS = [ROLE_MIGRATION, ...SCHEMA_MIGRATIONS] as const;

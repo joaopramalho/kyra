@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { completeVoiceFollowUpTasks, getCallDetail } from "@lobbystack/domain";
-import { asApiResponse, readJson, requireOperatorBusiness, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +12,9 @@ export function OPTIONS() {
 
 export async function GET(request: Request, { params }: { params: Promise<{ callId: string }> }) {
   try {
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "voice" });
     const { callId } = await params;
-    const detail = await withOperatorTransaction(request, async ({ session, businessId }) => await getCallDetail(createDomainContext(), { userId: session.user.id, businessId, callId }), { pilotCapability: "voice" });
+    const detail = await getCallDetail(createDomainContext(), { userId: session.user.id, businessId, callId });
     if (!detail) return NextResponse.json({ error: "Call not found.", code: "not_found" }, { status: 404 });
     return NextResponse.json(detail);
   } catch (error) {
