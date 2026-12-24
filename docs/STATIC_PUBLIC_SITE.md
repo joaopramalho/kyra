@@ -27,6 +27,7 @@ Current gate update: actual [hosted pilot CI](https://github.com/joaopramalho/ky
 This supersedes the "no JavaScript" and "18 files" statements above. The home page is now a scroll-driven scene, drawn on a canvas by one bundled script (`apps/landing/pilot/src/scripts/scene.ts`). Without JavaScript, or with reduced motion, the same markup reads as a normal page.
 
 - Scripts: only the home page may load a script, only from `/_astro/`, never inline. Every other page keeps `script-src 'none'` in its own CSP. The host header allows `'self'`, because it covers all paths. The gate rejects a script on another page, from another host, or that no page loads.
+- Sections after the film: a missed-call calculator (`missedCalls.ts`, no data leaves the browser), example calls for HVAC, plumbing and electrical, how it works, and questions. The answers describe current product behavior, so check them when that behavior changes. "24/7" stays rejected by the gate.
 - Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. That is the Google Calendar booking page, which opens on Google's site; its hours and form are managed there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
 - Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
 - Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values.

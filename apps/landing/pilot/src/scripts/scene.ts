@@ -230,7 +230,7 @@ function start(film: HTMLElement) {
 
   function drawBars(visible: number) {
     ctx.clearRect(0, 0, W, H)
-    if (visible <= 0) return
+    if (visible <= 0 || !canvas.width || !canvas.height) return
     for (let i = 0; i < COUNT; i++) {
       const o = barAt(i)
       const { w, h } = o

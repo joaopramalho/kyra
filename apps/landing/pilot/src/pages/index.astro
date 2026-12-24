@@ -2,6 +2,10 @@
 import Layout from "@/layouts/pilot.astro"
 import LogoSymbol from "../components/LogoSymbol.astro"
 import LogoWordmark from "../components/LogoWordmark.astro"
+import Calculator from "../components/Calculator.astro"
+import Trades from "../components/Trades.astro"
+import Steps from "../components/Steps.astro"
+import Questions from "../components/Questions.astro"
 import { bookingUrl, demoPhone } from "../../site.config.mjs"
 
 // [speaker, line]. scene.ts owns when each line is on screen.
@@ -61,12 +65,20 @@ const fields = [
     </div>
   </section>
 
+  <Calculator />
+  <Trades />
+  <Steps />
+  <Questions />
+
   <section class="close">
     <h2><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
     <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
   </section>
 </Layout>
-<script>import "../scripts/scene.ts"</script>
+<script>
+  import "../scripts/scene.ts"
+  import "../scripts/calculator.ts"
+</script>
 <style>
   /* Base styles are the still version: no script or reduced motion. The
      .playing class, set by scene.ts, turns the same markup into the film. */
@@ -103,7 +115,7 @@ const fields = [
   dt { font-size: 14px; color: var(--mist); }
   dd { margin: 0; min-height: 1.4em; font-size: clamp(17px, 1.4vw, 20px); font-weight: 600; line-height: 1.4; }
   dl div:last-child dd { color: var(--signal-soft); }
-  .close { padding: clamp(96px, 18vh, 200px) var(--gutter); }
+  .close { padding: clamp(96px, 18vh, 200px) var(--gutter); background: radial-gradient(90% 120% at 50% 100%, #13286b, transparent); }
   .close h2 { margin: 0 0 40px; font-size: clamp(34px, 5.4vw, 88px); font-weight: 600; letter-spacing: -0.035em; line-height: 1.05; }
   .close h2 span { display: block; }
   .close .serif { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; }
