@@ -10,7 +10,7 @@ import { isClosingInContext, isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
 import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
 
-type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean };
+type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean; emittedText?: string };
 type CallerInput = Turn & { consumed: boolean; consumedAtOffsetMs?: number; transferHandled?: boolean; delegationId?: string; filler?: boolean };
 type TranscriptWaiter = {
   offsetMs: number;
@@ -50,7 +50,10 @@ export type LiveCallSummary = {
   latency?: LiveCallLatency;
 };
 
-/** A finished stretch of speech by one side, numbered in call order. */
+/**
+ * A finished stretch of speech by one side, numbered in call order. A sequence is
+ * reported again with the full text when late words extend it, so the last report wins.
+ */
 export type LiveCallTurn = { sequence: number; speaker: "caller" | "assistant"; text: string };
 
 export type LiveCallTimeout = "silence_timeout" | "duration_limit";
@@ -112,6 +115,8 @@ const FINAL_QUESTION_TIMEOUT_MS = 12_000;
 // unless transcript punctuation indicates the caller has completed the thought.
 const CALLER_INTENT_TERMINAL_QUIET_MS = 600;
 const AUDIO_BURST_GAP_MS = 1_200;
+// Late words arrive in fragments, so save the corrected turn once they settle.
+const TURN_UPDATE_QUIET_MS = 500;
 const OUTPUT_EVIDENCE_GRACE_MS = 1_500;
 const FICTIONAL_SPEAKER = /(?:^|[\r\n]|[.!?]\s+)\s*(?:caller|assistant|receptionist|cliente|assistente)\s*:/i;
 const NON_SPEECH_TRANSCRIPT = /^\s*(?:\[|\()(?:noise|silence|inaudible|unintelligible|music|background noise|blank audio|ruído|silêncio|música)(?:\]|\))\s*$/i;
@@ -241,6 +246,7 @@ export class LiveCallController {
   private repeatedGreetingLogged = false;
   private readonly outputEvidenceTimers = new Set<ReturnType<typeof setTimeout>>();
   private emittedTurns = 0;
+  private turnUpdateTimer: ReturnType<typeof setTimeout> | undefined;
   private transferLanguage: ReturnType<typeof classifyHumanTransfer>;
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private durationTimer: ReturnType<typeof setTimeout> | undefined;
@@ -442,6 +448,7 @@ export class LiveCallController {
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.callerIntentTimer);
+    clearTimeout(this.turnUpdateTimer);
     this.clearOutputEvidenceTimers();
     this.socket?.close({ code: 1000, reason: "voice startup failed" });
   }
@@ -700,7 +707,21 @@ export class LiveCallController {
     for (; this.emittedTurns < ready; this.emittedTurns += 1) {
       const turn = this.turns[this.emittedTurns]!;
       if (turn.role === "caller" && !this.validateCallerInput(turn)) continue;
-      this.options.onTurn?.({ sequence: this.emittedTurns + 1, speaker: turn.role === "caller" ? "caller" : "assistant", text: turn.text });
+      this.emitTurn(turn, this.emittedTurns + 1);
+    }
+  }
+
+  private emitTurn(turn: Turn, sequence: number): void {
+    turn.emittedText = turn.text;
+    this.options.onTurn?.({ sequence, speaker: turn.role === "caller" ? "caller" : "assistant", text: turn.text });
+  }
+
+  /** Reports turns again when the caller kept adding words after the receptionist had started speaking. */
+  private emitTurnUpdates(): void {
+    clearTimeout(this.turnUpdateTimer);
+    for (const [index, turn] of this.turns.slice(0, this.emittedTurns).entries()) {
+      if (turn.emittedText === undefined || turn.emittedText === turn.text || !this.validateCallerInput(turn)) continue;
+      this.emitTurn(turn, index + 1);
     }
   }
 
@@ -750,6 +771,10 @@ export class LiveCallController {
       callerInput.startMs = Math.min(callerInput.startMs, startMs);
       callerInput.endMs = Math.max(callerInput.endMs, endMs);
       callerInput.text += delta;
+      if (callerInput.emittedText !== undefined) {
+        clearTimeout(this.turnUpdateTimer);
+        this.turnUpdateTimer = setTimeout(() => this.emitTurnUpdates(), TURN_UPDATE_QUIET_MS);
+      }
       if (callerInput.filler && !isFillerSpeech(callerInput.text)) {
         // "Hello?" grew into a real request, so the lookup in progress is stale.
         callerInput.filler = false;
@@ -1188,6 +1213,7 @@ export class LiveCallController {
     this.clearOutputEvidenceTimers();
     this.abort.abort();
     this.socket?.close({ code: 1000, reason: "session finished" });
+    this.emitTurnUpdates();
     this.emitFinishedTurns(true);
     let latency: LiveCallLatency | undefined;
     this.measure(() => { latency = this.latency.summarize(); });

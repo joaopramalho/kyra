@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   finishLiveCall: vi.fn(async (..._args: unknown[]) => false),
   controllerStart: vi.fn(async () => undefined),
   controllerCancel: vi.fn(),
+  saveTurn: vi.fn(async (..._args: unknown[]) => undefined),
   takeMessage: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
   StartupError: class LiveCallStartupError extends Error {
     constructor(readonly reason: string, readonly errorCode?: string) { super(reason); }
@@ -44,6 +45,7 @@ vi.mock("@lobbystack/domain", () => ({
   recordLiveCallTransferResult: mocks.recordTransfer,
   LIVE_CALL_PROVIDER: "openai_live",
   recordProductEvent: mocks.recordProductEvent,
+  saveLiveCallTurn: mocks.saveTurn,
   takeMessageForStaff: mocks.takeMessage,
 }));
 vi.mock("@lobbystack/jobs", () => ({ renewVoicePresenceGateway: vi.fn(async () => undefined), updateVoicePresence: vi.fn(async () => undefined) }));
@@ -363,5 +365,41 @@ describe("calls the AI can't finish alone", () => {
     await handler.handle(attachRequest({ sessionId: "live_after", businessId: "business_1", callId: "call_2", channel: "voice" }), refused);
     expect(refused.writeHead).toHaveBeenCalledWith(503, expect.anything());
     expect(mocks.controllerOptions).toHaveLength(0);
+  });
+});
+
+describe("saving a call", () => {
+  async function attached(body: Record<string, unknown> = {}) {
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.saveTurn.mockReset().mockResolvedValue(undefined);
+    mocks.finishLiveCall.mockReset().mockResolvedValue(true);
+    mocks.takeMessage.mockReset().mockResolvedValue({ ok: true });
+    mocks.snapshot.mockResolvedValue({ businessId: "business_1", greeting: "Hi", transferPolicy: { mode: "never" } });
+    const handler = createLiveCallHandler({ domain: {} as never });
+    await handler.handle(attachRequest({ sessionId: "live_save", businessId: "business_1", callId: "call_1", channel: "voice", callerPhone: "+14155550100", ...body }), response());
+    return { handler, options: mocks.controllerOptions.at(-1)! };
+  }
+  const closed = { sessionId: "live_save", durationMs: 30_000, billedSeconds: 30, sessionConfirmedClosed: true, providerCallDisconnected: true, closeReason: "remote_hangup", delegations: [] } as never;
+
+  it("saves turns one at a time, and all of them before the call is finished", async () => {
+    const { options } = await attached();
+    const releases: Array<() => void> = [];
+    mocks.saveTurn.mockImplementation(async () => await new Promise<undefined>((resolve) => { releases.push(() => resolve(undefined)); }));
+    options.onTurn!({ sequence: 1, speaker: "caller", text: "My number is 415 555" } as never);
+    options.onTurn!({ sequence: 1, speaker: "caller", text: "My number is 415 555 0100." } as never);
+    options.onClose!(closed);
+    await vi.waitFor(() => expect(releases).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(mocks.saveTurn).toHaveBeenCalledTimes(1);
+    releases[0]!();
+    await vi.waitFor(() => expect(releases).toHaveLength(2));
+    expect(mocks.saveTurn).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ sequence: 1, text: "My number is 415 555 0100." }));
+    expect(mocks.finishLiveCall).not.toHaveBeenCalled();
+    releases[1]!();
+    await vi.waitFor(() => expect(mocks.finishLiveCall).toHaveBeenCalledOnce());
   });
 });

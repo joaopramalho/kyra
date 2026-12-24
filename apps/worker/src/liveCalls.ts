@@ -89,6 +89,8 @@ export function actualLiveCallEnd(summary: Pick<LiveCallSummary, "closeReason" |
   return endFromCloseReason(summary.closeReason);
 }
 
+// The call summary reads the transcript, so give pending turns this long to land first.
+const TRANSCRIPT_FLUSH_MS = 10_000;
 const SHUTDOWN_RESERVE_MS = 15_000;
 
 /**
@@ -252,6 +254,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     let end: RequestedLiveCallEnd | undefined;
     let controller: LiveCallController | undefined;
     const callLifetime = new AbortController();
+    // One save at a time: a turn can be saved again with more words, and the newest must land last.
+    let transcriptSaves: Promise<void> = Promise.resolve();
     const startedAt = new Date();
     const transfer = phone && !request.intakeOnly ? createLiveTransfer({
       domain: input.domain, client, snapshot, call: { ...call, sessionId: request.sessionId }, signal: callLifetime.signal,
@@ -312,6 +316,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     });
 
     const finish = async (summary: LiveCallSummary) => {
+      await Promise.race([transcriptSaves, new Promise((resolve) => { setTimeout(resolve, TRANSCRIPT_FLUSH_MS).unref(); })]);
       const transferState = await transfer?.finalize();
       const seconds = providerSeconds(summary, request.channel);
       const measuredSeconds = summary.durationMs / 1000;
@@ -346,7 +351,9 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       ...(phone ? { onHumanTransfer: () => transfer?.request({ callerRequested: true }) ?? Promise.resolve("unavailable" as const) } : {}),
       ...(transfer ? { providerMayHaveTransfer: transfer.providerMayHaveTransfer } : {}),
       onStarted: () => void markLiveCallMediaStarted(input.domain, call).catch(logError(request.sessionId, "media start not recorded")),
-      onTurn: (turn) => void saveLiveCallTurn(input.domain, { ...call, ...turn }).catch(logError(request.sessionId, "transcript save failed")),
+      onTurn: (turn) => {
+        transcriptSaves = transcriptSaves.then(async () => await saveLiveCallTurn(input.domain, { ...call, ...turn })).catch(logError(request.sessionId, "transcript save failed"));
+      },
       onTimeout: (reason) => {
         end = reason;
         if (reason === "silence_timeout" && !transfer?.providerMayHaveTransfer()) controller?.endAfterSilence();
