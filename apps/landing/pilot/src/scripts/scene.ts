@@ -59,7 +59,7 @@ function start(film: HTMLElement) {
   const bloomCtx = bloom.getContext("2d")!
 
   const el = {
-    stage: pick("stage"), missed: pick("missed"), next: pick("next"), pitch: pick("pitch"), ring: pick("ring"),
+    stage: pick("stage"), missed: pick("missed"), next: pick("next"), pitch: pick("pitch"), hint: pick("hint"), ring: pick("ring"),
     handset: pick<SVGElement>("handset"), incoming: pick("incoming"), gone: pick("gone"), symbol: pick("symbol"),
     name: pick("name"), voice: pick("voice"), card: pick("card"), callback: pick("callback"),
   }
@@ -284,6 +284,7 @@ function start(film: HTMLElement) {
     const t = playhead
     const missed = smooth(span(t, 0.55, 0.85))
     show(el.missed, 1 - smooth(span(t, 0.9, 1.03)))
+    show(el.hint, 1 - smooth(span(t, 0.05, 0.3)))
     show(el.pitch, 1 - smooth(span(t, 0.45, 0.75)))
     show(el.next, window4(t, 1.03, 1.22, 1.75, 1.95))
     show(el.handset, 1 - smooth(span(t, 1.05, 1.25)))

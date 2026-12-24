@@ -4,6 +4,13 @@ const seek = document.querySelector<HTMLInputElement>("[data-player-seek]")
 const toggle = document.querySelector<HTMLButtonElement>("[data-player-toggle]")
 const sound = document.querySelector<HTMLButtonElement>("[data-player-sound]")
 
+/** 1080p only where the extra pixels show and the connection can carry them. */
+function wantsHd() {
+  const { connection } = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }
+  if (connection?.saveData || /2g|3g/.test(connection?.effectiveType ?? "")) return false
+  return window.innerWidth * window.devicePixelRatio >= 1500
+}
+
 function setUpPlayer(player: HTMLDialogElement, video: HTMLVideoElement, seek: HTMLInputElement, toggle: HTMLButtonElement, sound: HTMLButtonElement) {
   const root = document.documentElement
   let idle = 0
@@ -37,7 +44,8 @@ function setUpPlayer(player: HTMLDialogElement, video: HTMLVideoElement, seek: H
       clearTimeout(unload)
       // Nothing downloads until this click. Upright screens get the 9:16 cut.
       const tall = window.matchMedia("(max-aspect-ratio: 1/1)").matches
-      video.src = (tall && link.dataset.tall) || link.href
+      video.src = (tall ? link.dataset.tall : wantsHd() && link.dataset.hd) || link.href
+      video.style.setProperty("--ratio", tall ? "0.5625" : "1.7778")
       root.setAttribute("data-watching", "") // Holds the page still, and scene.ts with it.
       player.showModal()
       progress()

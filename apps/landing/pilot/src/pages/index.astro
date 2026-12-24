@@ -37,6 +37,7 @@ const fields = [
           <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><WatchFilm label="Watch the film" /></div>
           <div class="actions"><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
         </div>
+        <p class="hint" data-hint aria-hidden="true"><span>Scroll</span><svg viewBox="0 0 24 24" width="18" height="18"><path d="m6 9 6 6 6-6" /></svg></p>
         <div class="dial" data-ring aria-hidden="true">
           <svg data-handset viewBox="0 0 24 24"><path d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
           <p class="calls"><span data-incoming>Incoming call</span><span data-gone>Missed call</span></p>
@@ -123,7 +124,11 @@ const fields = [
   .close h2 span { display: block; }
   .close .serif { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; }
 
+  .hint { display: none; }
   .playing { height: 610svh; }
+  .playing .hint { display: grid; justify-items: center; gap: 2px; position: absolute; left: 50%; bottom: 12px; translate: -50% 0; margin: 0; font-size: 14px; line-height: 1.2; color: var(--mist); pointer-events: none; }
+  .hint svg { fill: none; stroke: var(--signal-soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; animation: nudge 1.8s ease-in-out infinite; }
+  @keyframes nudge { 50% { transform: translateY(5px); } }
   .playing .stage { position: sticky; top: 0; height: 100svh; overflow: hidden; background: radial-gradient(70% 80% at 60% 40%, #0b1840, transparent); }
   .playing canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
   .playing .beat { position: absolute; inset: 0; padding: 88px var(--gutter) 40px; }

@@ -31,7 +31,7 @@ This supersedes the "no JavaScript" and "18 files" statements above. The home pa
 - Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. That is the Google Calendar booking page, which opens on Google's site; its hours and form are managed there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
 - Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
 - Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values.
-- Film: `film/` holds the brand film at 16:9 and 9:16, 720p and about 3 MB each. Nothing downloads until a visitor presses play; upright screens get the 9:16 cut.
+- Film: `film/` holds the brand film at 16:9 and 9:16, 720p and about 3 MB each, plus a 1080p 16:9 file (5.6 MB) for large screens on a fast connection. Nothing downloads until a visitor presses play; upright screens get the 9:16 cut.
 - Unchanged: no forms, analytics or outbound connections.
 
 ## Publishing
