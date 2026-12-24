@@ -130,7 +130,8 @@ async function recordWorkflowEvent(
   // when there is no work. Persist failures, but do not turn every scheduler
   // tick or retention continuation into another durable product event. Delayed
   // event-driven jobs remain observable because `scheduled` is not used here.
-  if (name === "workflow.started" && (job.recurring === true || job.payload.productEventRetentionContinuation === true)) return;
+  // Live-update pings accompany nearly every change, so they are left out too.
+  if (name === "workflow.started" && (job.recurring === true || job.type === "realtime.publish" || job.payload.productEventRetentionContinuation === true)) return;
   try {
     await recordProductEvent(dependencies.domain, {
       name,
