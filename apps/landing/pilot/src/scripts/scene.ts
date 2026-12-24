@@ -323,6 +323,7 @@ function start(film: HTMLElement) {
   function tick(now: number) {
     const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
     last = now
+    if (document.documentElement.hasAttribute("data-watching")) { frame = requestAnimationFrame(tick); return }
     clock += dt
     playhead += (target() - playhead) * (1 - Math.exp(-dt * 11))
     drawBars(barsVisible(playhead))

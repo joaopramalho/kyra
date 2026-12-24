@@ -1,0 +1,53 @@
+---
+// The one film player on the page. film.ts runs it.
+---
+<dialog data-player aria-label="Lead My Company film">
+  <video playsinline preload="none" data-player-video></video>
+  <button class="close" type="button" data-player-close aria-label="Close film">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12" /></svg>
+  </button>
+  <div class="bar">
+    <button type="button" data-player-toggle autofocus aria-label="Pause">
+      <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>
+      <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4.500v15l12-7.500Z" fill="currentColor" /></svg>
+    </button>
+    <input type="range" min="0" max="30" step="0.1" value="0" aria-label="Film position" data-player-seek />
+    <button type="button" data-player-sound aria-label="Mute">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5 6 9H3v6h3l5 4Z" /><path class="on" d="M15.500 8.500a5 5 0 0 1 0 7M18.500 5.500a9 9 0 0 1 0 13" /><path class="off" d="m16 9.500 5 5m0-5-5 5" /></svg>
+    </button>
+  </div>
+</dialog>
+<style>
+  dialog { position: fixed; inset: 0; width: 100%; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; background: rgb(2 4 10 / 0.96); color: #fff; opacity: 0; transition: opacity 0.32s ease, display 0.32s allow-discrete, overlay 0.32s allow-discrete; }
+  dialog::backdrop { background: transparent; }
+  dialog[open] { display: grid; place-items: center; opacity: 1; }
+  video { display: block; width: auto; height: auto; max-width: min(100%, 1440px); max-height: 100dvh; scale: 0.96; transition: scale 0.32s ease; cursor: pointer; }
+  dialog[open] video { scale: 1; }
+  @starting-style {
+    dialog[open] { opacity: 0; }
+    dialog[open] video { scale: 0.96; }
+  }
+  button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: #fff; cursor: pointer; }
+  button:hover { background: rgb(255 255 255 / 0.12); }
+  button:focus-visible, input:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: 2px; }
+  svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .close { position: absolute; top: 12px; right: 12px; background: rgb(2 4 10 / 0.5); }
+  .bar { position: absolute; left: 50%; bottom: 16px; translate: -50% 0; display: flex; align-items: center; gap: 8px; width: min(100% - 24px, 640px); padding: 0 4px; border-radius: 999px; background: rgb(2 4 10 / 0.6); }
+  .close, .bar { transition: opacity 0.24s ease; }
+  dialog[data-idle] { cursor: none; }
+  dialog[data-idle] :is(.close, .bar):not(:has(:focus-visible), :focus-visible) { opacity: 0; }
+  [data-player-toggle] .play, [data-player-sound] .off { display: none; }
+  dialog[data-paused] .play { display: block; }
+  dialog[data-paused] .pause { display: none; }
+  dialog[data-muted] .off { display: block; }
+  dialog[data-muted] .on { display: none; }
+  input { appearance: none; flex: 1; min-width: 0; height: 44px; margin: 0; background: transparent; cursor: pointer; }
+  input::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, #fff var(--done, 0%), rgb(255 255 255 / 0.3) var(--done, 0%)); }
+  input::-moz-range-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, #fff var(--done, 0%), rgb(255 255 255 / 0.3) var(--done, 0%)); }
+  input::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%; background: #fff; }
+  input::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 50%; background: #fff; }
+  @media (prefers-reduced-motion: reduce) { dialog, video, .close, .bar { transition: none; } }
+</style>
+<style is:global>
+  html[data-watching] { overflow: hidden; }
+</style>
