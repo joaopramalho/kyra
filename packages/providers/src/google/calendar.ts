@@ -9,11 +9,39 @@ export class GoogleOAuthRefreshError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 15_000;
+const RATE_LIMIT_REASONS = new Set(["rateLimitExceeded", "userRateLimitExceeded", "quotaExceeded", "calendarUsageLimitsExceeded"]);
+
+/** A Google Calendar API failure. `accessDenied` means the owner has to act; retrying cannot fix it. */
+export class GoogleCalendarRequestError extends Error {
+  constructor(message: string, readonly status: number, readonly accessDenied: boolean) {
+    super(message);
+    this.name = "GoogleCalendarRequestError";
+  }
+}
+
+async function calendarRequestError(operation: string, response: Response): Promise<GoogleCalendarRequestError> {
+  // Every caller handles a missing event itself, so a 404 here is a calendar this login cannot see.
+  let accessDenied = response.status === 401 || response.status === 404;
+  if (response.status === 403) {
+    // Google also answers 403 when a quota is used up, which passes on its own.
+    const body = await response.json().catch(() => null) as { error?: { errors?: Array<{ reason?: string }> } } | null;
+    accessDenied = !body?.error?.errors?.some((item) => RATE_LIMIT_REASONS.has(item.reason ?? ""));
+  }
+  return new GoogleCalendarRequestError(`Google Calendar ${operation} failed with status ${response.status}.`, response.status, accessDenied);
+}
+
+async function googleFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
+  return await fetch(url, { ...init, signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+}
+
 export type GoogleCalendarConfig = {
   clientId: string;
   clientSecret: string;
   redirectUri: string;
 };
+
+type UpsertEventInput = { accessToken: string; calendarId: string; eventId?: string; clientEventId?: string; title: string; startsAt: string; endsAt: string; description?: string; location?: string | null };
 
 export class GoogleCalendarProvider {
   constructor(private readonly config: GoogleCalendarConfig) {}
@@ -31,7 +59,7 @@ export class GoogleCalendarProvider {
   }
 
   async exchangeCode(code: string): Promise<{ accessToken: string; refreshToken?: string; expiresIn: number }> {
-    const response = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: this.config.clientId, client_secret: this.config.clientSecret, redirect_uri: this.config.redirectUri, grant_type: "authorization_code" }) });
+    const response = await googleFetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ code, client_id: this.config.clientId, client_secret: this.config.clientSecret, redirect_uri: this.config.redirectUri, grant_type: "authorization_code" }) });
     if (!response.ok) {
       throw new Error(`Google OAuth token exchange failed with status ${response.status}.`);
     }
@@ -41,19 +69,19 @@ export class GoogleCalendarProvider {
   }
 
   async refreshAccessToken(input: { refreshToken: string }): Promise<{ accessToken: string; expiresIn: number; refreshToken?: string }> {
-    const response = await fetch("https://oauth2.googleapis.com/token", {
-      method: "POST", signal: AbortSignal.timeout(15_000),
+    const response = await googleFetch("https://oauth2.googleapis.com/token", {
+      method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: input.refreshToken, client_id: this.config.clientId, client_secret: this.config.clientSecret }),
     });
     const payload = await response.json().catch(() => ({})) as { access_token?: string; expires_in?: number; refresh_token?: string; error?: string };
-    if (!response.ok) throw new GoogleOAuthRefreshError(payload.error === "invalid_grant" || payload.error === "invalid_client");
+    if (!response.ok) throw new GoogleOAuthRefreshError(payload.error === "invalid_grant");
     if (!payload.access_token || typeof payload.expires_in !== "number" || !Number.isFinite(payload.expires_in) || payload.expires_in <= 0) throw new GoogleOAuthRefreshError(false);
     return { accessToken: payload.access_token, expiresIn: payload.expires_in, ...(payload.refresh_token ? { refreshToken: payload.refresh_token } : {}) };
   }
 
   async getAccount(input: { accessToken: string }): Promise<{ id: string; email?: string }> {
-    const response = await fetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${input.accessToken}` } });
+    const response = await googleFetch("https://openidconnect.googleapis.com/v1/userinfo", { headers: { authorization: `Bearer ${input.accessToken}` } });
     if (!response.ok) {
       throw new Error(`Google account lookup failed with status ${response.status}.`);
     }
@@ -63,10 +91,22 @@ export class GoogleCalendarProvider {
   }
 
   async listCalendars(input: { accessToken: string }): Promise<Array<{ id: string; summary: string; primary: boolean; accessRole?: string }>> {
-    const response = await fetch("https://www.googleapis.com/calendar/v3/users/me/calendarList", { headers: { authorization: `Bearer ${input.accessToken}` } });
-    if (!response.ok) throw new Error(`Google Calendar discovery failed with status ${response.status}.`);
-    const payload = (await response.json()) as { items?: Array<{ id?: string; summary?: string; primary?: boolean; accessRole?: string }> };
-    return (payload.items ?? []).flatMap((calendar) => calendar.id && calendar.summary ? [{ id: calendar.id, summary: calendar.summary, primary: calendar.primary === true, ...(calendar.accessRole ? { accessRole: calendar.accessRole } : {}) }] : []);
+    const calendars: Array<{ id: string; summary: string; primary: boolean; accessRole?: string }> = [];
+    const seenPageTokens = new Set<string>();
+    let pageToken: string | undefined;
+    do {
+      const url = new URL("https://www.googleapis.com/calendar/v3/users/me/calendarList");
+      if (pageToken) url.searchParams.set("pageToken", pageToken);
+      const response = await googleFetch(url, { headers: { authorization: `Bearer ${input.accessToken}` } });
+      if (!response.ok) throw await calendarRequestError("discovery", response);
+      const payload = (await response.json()) as { nextPageToken?: string; items?: Array<{ id?: string; summary?: string; primary?: boolean; accessRole?: string }> };
+      for (const calendar of payload.items ?? []) {
+        if (calendar.id && calendar.summary) calendars.push({ id: calendar.id, summary: calendar.summary, primary: calendar.primary === true, ...(calendar.accessRole ? { accessRole: calendar.accessRole } : {}) });
+      }
+      pageToken = payload.nextPageToken && !seenPageTokens.has(payload.nextPageToken) ? payload.nextPageToken : undefined;
+      if (pageToken) seenPageTokens.add(pageToken);
+    } while (pageToken && seenPageTokens.size < 100);
+    return calendars;
   }
 
   async getBusyBlocks(input: { accessToken: string; calendarId: string; startsAt: string; endsAt: string }): Promise<Array<{ startsAt: string; endsAt: string; externalEventId?:string }>> {
@@ -83,8 +123,8 @@ export class GoogleCalendarProvider {
       url.searchParams.set("maxResults", "2500");
       url.searchParams.set("fields", "timeZone,nextPageToken,items(id,start,end,status,transparency,attendees(self,responseStatus))");
       if (pageToken) url.searchParams.set("pageToken", pageToken);
-      const response = await fetch(url, { headers: { authorization: `Bearer ${input.accessToken}` } });
-      if (!response.ok) throw new Error(`Google Calendar availability request failed with status ${response.status}.`);
+      const response = await googleFetch(url, { headers: { authorization: `Bearer ${input.accessToken}` } });
+      if (!response.ok) throw await calendarRequestError("availability request", response);
       const payload = (await response.json()) as {
         timeZone?: string;
         nextPageToken?: string;
@@ -109,15 +149,16 @@ export class GoogleCalendarProvider {
     throw new Error("Google Calendar availability exceeded the page limit.");
   }
 
-  async upsertEvent(input: { accessToken: string; calendarId: string; eventId?: string; clientEventId?: string; title: string; startsAt: string; endsAt: string; description?: string; location?: string | null }): Promise<{ externalEventId: string }> {
+  async upsertEvent(input: UpsertEventInput, triedIds: string[] = []): Promise<{ externalEventId: string }> {
     assertCertificationCalendar(input.calendarId);
     const method = input.eventId ? "PATCH" : "POST";
     const url = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(input.calendarId)}/events${input.eventId ? `/${encodeURIComponent(input.eventId)}` : ""}`;
     const headers = { authorization: `Bearer ${input.accessToken}`, "content-type": "application/json" };
-    let existing: { location?: string; visibility?: string; attendees?: unknown[]; extendedProperties?: { private?: Record<string, string> } } | undefined;
+    let existing: { status?: string; location?: string; visibility?: string; attendees?: unknown[]; extendedProperties?: { private?: Record<string, string> } } | undefined;
     if (input.eventId) {
-      const read = await fetch(url, { headers });
-      if (!read.ok) throw new Error(`Google Calendar event read failed with status ${read.status}.`);
+      const read = await googleFetch(url, { headers });
+      if (read.status === 404 || read.status === 410) return await this.recreateEvent(input, [...triedIds, input.eventId]);
+      if (!read.ok) throw await calendarRequestError("event read", read);
       existing = await read.json() as typeof existing;
     }
     if (typeof input.location === "string" && input.location.trim() && (existing?.attendees?.length || existing?.visibility === "public")) {
@@ -130,18 +171,30 @@ export class GoogleCalendarProvider {
     const locationFields = typeof input.location === "string" && input.location.trim()
       ? { location: input.location, extendedProperties: { private: { ...privateProperties, kyraLocationHash: addressHash(input.location) } } }
       : clearManaged ? { ...(clearLocation ? { location: null } : {}), extendedProperties: { private: { ...privateProperties, kyraLocationHash: null } } } : {};
-    const response = await fetch(url, { method, headers, body: JSON.stringify({ ...(input.clientEventId && !input.eventId ? { id: input.clientEventId } : {}), summary: input.title, ...(!input.eventId && input.description !== undefined ? { description: input.description } : {}), start: { dateTime: input.startsAt }, end: { dateTime: input.endsAt }, ...(typeof input.location === "string" && input.location.trim() && !input.eventId ? { visibility: "private" } : {}), ...locationFields }) });
+    const response = await googleFetch(url, { method, headers, body: JSON.stringify({ ...(input.clientEventId && !input.eventId ? { id: input.clientEventId } : {}), ...(existing?.status === "cancelled" ? { status: "confirmed" } : {}), summary: input.title, ...(!input.eventId && input.description !== undefined ? { description: input.description } : {}), start: { dateTime: input.startsAt }, end: { dateTime: input.endsAt }, ...(typeof input.location === "string" && input.location.trim() && !input.eventId ? { visibility: "private" } : {}), ...locationFields }) });
     if (!response.ok) {
-      if (!input.eventId && input.clientEventId && response.status === 409) return await this.upsertEvent({ ...input, eventId: input.clientEventId });
-      throw new Error(`Google Calendar event write failed with status ${response.status}.`);
+      if (!input.eventId && input.clientEventId && response.status === 409) return await this.upsertEvent({ ...input, eventId: input.clientEventId }, triedIds);
+      if (input.eventId && (response.status === 404 || response.status === 410)) return await this.recreateEvent(input, [...triedIds, input.eventId]);
+      throw await calendarRequestError("event write", response);
     }
     const payload = (await response.json()) as { id: string };
     return { externalEventId: payload.id };
   }
 
+  /**
+   * The event is gone from this calendar, for example deleted by the owner or left in another one.
+   * Google never frees a used id, so a second fixed id backs up the usual one.
+   */
+  private async recreateEvent(input: UpsertEventInput, triedIds: string[]): Promise<{ externalEventId: string }> {
+    const { eventId: _gone, clientEventId, ...event } = input;
+    const nextId = clientEventId ? [clientEventId, `${clientEventId.replace(/r$/, "")}r`].find((id) => !triedIds.includes(id)) : undefined;
+    if (!nextId) throw new GoogleCalendarRequestError("Google Calendar event could not be created again.", 410, false);
+    return await this.upsertEvent({ ...event, clientEventId: nextId }, triedIds);
+  }
+
   async deleteEvent(input: { accessToken: string; calendarId: string; eventId: string }): Promise<void> {
     assertCertificationCalendar(input.calendarId);
-    const response = await fetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(input.calendarId)}/events/${encodeURIComponent(input.eventId)}`, { method: "DELETE", headers: { authorization: `Bearer ${input.accessToken}` }, signal: AbortSignal.timeout(15_000) });
-    if (!response.ok && response.status !== 404 && response.status !== 410) throw new Error(`Google Calendar event deletion failed with status ${response.status}.`);
+    const response = await googleFetch(`https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(input.calendarId)}/events/${encodeURIComponent(input.eventId)}`, { method: "DELETE", headers: { authorization: `Bearer ${input.accessToken}` } });
+    if (!response.ok && response.status !== 404 && response.status !== 410) throw await calendarRequestError("event deletion", response);
   }
 }
