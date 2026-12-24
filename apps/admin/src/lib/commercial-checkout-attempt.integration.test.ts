@@ -1,8 +1,9 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, createDatabaseClient, stripeWebhookEvents, users, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { StripeBillingProvider } from "@lobbystack/providers";
 import { POST as stripeWebhook } from "../../app/api/webhooks/stripe/route";
 import { checkoutDigest, claimCheckoutAttempt, continueCheckoutAttempt, type CheckoutOffer } from "./commercial-checkout-attempt";
 
@@ -56,6 +57,7 @@ function complete(offer: CheckoutOffer, stripe: ReturnType<typeof provider>, at 
 }
 
 describe.skipIf(!testUrl)("durable commercial checkout", () => {
+  beforeEach(() => { vi.spyOn(StripeBillingProvider.prototype, "retrieveInvoicePaymentIntentId").mockResolvedValue(null); });
   it("reuses identical Stripe inputs across three timeouts and concurrent retries", async () => {
     expect((await client!.pool.query("select current_user")).rows[0].current_user).toBe("lobbystack_app");
     const offer = await fixture();

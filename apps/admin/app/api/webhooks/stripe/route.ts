@@ -11,6 +11,9 @@ import { commissionRefundAdjustment, stripeSubscriptionEventIsNewer } from "@/li
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Marks a subscription read back from Stripe rather than taken from an event.
+const CURRENT_STATE = Symbol("current state");
+
 type JsonRecord = Record<string, unknown>;
 const asRecord = (value: unknown): JsonRecord => value && typeof value === "object" && !Array.isArray(value) ? value as JsonRecord : {};
 const asString = (value: unknown): string | null => typeof value === "string" ? value : null;
@@ -28,6 +31,31 @@ const invoicePaymentIntentId = (invoice: JsonRecord): string | null => {
   }
   return null;
 };
+
+/** Newer API versions moved the subscription under `parent`. */
+const invoiceSubscriptionId = (invoice: JsonRecord): string | null =>
+  stripeId(invoice.subscription) ?? stripeId(asRecord(asRecord(invoice.parent).subscription_details).subscription);
+
+/** Fills in what current Stripe payloads leave out. Runs before the database transaction, which mustn't wait on Stripe. */
+async function completeStripeObject(provider: StripeBillingProvider, event: { type: string; created: number; data: { object: unknown } }): Promise<void> {
+  const object = asRecord(event.data.object);
+  const id = asString(object.id);
+  if (event.type === "charge.refunded" && id) {
+    const charge = await provider.retrieveCharge(id);
+    event.data.object = { ...object, customer: object.customer ?? charge.customer, payment_intent: object.payment_intent ?? charge.paymentIntentId };
+  } else if (event.type.startsWith("charge.dispute.")) {
+    const chargeId = stripeId(object.charge);
+    if (!chargeId) return;
+    const charge = await provider.retrieveCharge(chargeId);
+    event.data.object = { ...object, charge: { ...asRecord(object.charge), customer: charge.customer, paymentIntentId: charge.paymentIntentId } };
+  } else if (event.type === "invoice.paid" && id && asInteger(object.amount_paid) > 0 && !invoicePaymentIntentId(object)) {
+    event.data.object = { ...object, payment_intent: await provider.retrieveInvoicePaymentIntentId(id) };
+  } else if (event.type.startsWith("customer.subscription.") && id) {
+    const [current] = await withBusinessTransaction(getAppDatabase().db, { actorType: "system" }, async (tx) => await tx.select({ created: commercialSubscriptions.lastStripeEventCreated }).from(commercialSubscriptions).where(eq(commercialSubscriptions.stripeSubscriptionId, id)).limit(1)) ?? [];
+    // Event times have one-second precision, so a tie says nothing about which came last. Ask Stripe.
+    if (current?.created === event.created) event.data.object = { ...await provider.retrieveSubscription(id), [CURRENT_STATE]: true };
+  }
+}
 
 async function handleEvent(event: { id: string; type: string; created: number; data: { object: unknown } }) {
   const object = asRecord(event.data.object);
@@ -47,11 +75,16 @@ async function handleEvent(event: { id: string; type: string; created: number; d
     if (!existing) await tx.insert(stripeWebhookEvents).values({ stripeEventId: event.id, eventType: event.type, status: "processing", payload: { objectId: asString(object.id) } }).onConflictDoNothing();
     else await tx.update(stripeWebhookEvents).set({ status: "processing", lastError: null, updatedAt: new Date() }).where(eq(stripeWebhookEvents.stripeEventId, event.id));
 
+    const finish = async (ignored = false) => { await tx.update(stripeWebhookEvents).set({ status: "processed", ...(ignored ? { payload: { objectId: stripeObjectId, ignored: true } } : {}), processedAt: new Date(), updatedAt: new Date() }).where(eq(stripeWebhookEvents.stripeEventId, event.id)); };
+    const findCustomer = async (stripeCustomerId: string | null) => stripeCustomerId ? (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.stripeCustomerId, stripeCustomerId)).limit(1))[0] : undefined;
+
     const checkoutFinished = event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded";
     const checkoutFailed = event.type === "checkout.session.async_payment_failed" || event.type === "checkout.session.expired";
     const paymentStatus = asString(object.payment_status);
     if (checkoutFailed || (checkoutFinished && paymentStatus !== "unpaid")) {
       const offerId = asString(metadata.offer_id);
+      // The same Stripe account can sell things that have nothing to do with these offers.
+      if (!offerId && !metadata.customer_id) return await finish(true);
       const customerRecordId = asString(metadata.customer_id) ?? asString(object.client_reference_id);
       const sessionId = asString(object.id);
       if (!offerId || !customerRecordId || !sessionId) throw new Error("CHECKOUT_OFFER_METADATA_MISSING");
@@ -84,17 +117,21 @@ async function handleEvent(event: { id: string; type: string; created: number; d
         }).onConflictDoNothing();
       }
     } else if (event.type.startsWith("customer.subscription.")) {
-      const customerRecordId = asString(metadata.customer_id);
+      const customerRecordId = asString(metadata.customer_id) ?? (await findCustomer(stripeId(object.customer)))?.id;
       const offerId = asString(metadata.offer_id);
       const subscriptionId = asString(object.id);
+      if (!customerRecordId && !offerId) return await finish(true);
       if (!customerRecordId || !subscriptionId) throw new Error("SUBSCRIPTION_METADATA_MISSING");
       const offer = offerId ? (await tx.select({ id: commercialOffers.id, planName: commercialOffers.planName, monthlyAmountCents: commercialOffers.monthlyAmountCents }).from(commercialOffers).where(eq(commercialOffers.id, offerId)).limit(1))[0] : null;
       const item = asRecord(asRecord(object.items).data instanceof Array ? (asRecord(object.items).data as unknown[])[0] : null);
       const price = asRecord(item.price);
-      const intervalStart = asInteger(object.current_period_start);
-      const intervalEnd = asInteger(object.current_period_end);
+      const intervalStart = asInteger(object.current_period_start) || asInteger(item.current_period_start);
+      const intervalEnd = asInteger(object.current_period_end) || asInteger(item.current_period_end);
       const current = (await tx.select({ id: commercialSubscriptions.id, lastStripeEventCreated: commercialSubscriptions.lastStripeEventCreated }).from(commercialSubscriptions).where(eq(commercialSubscriptions.stripeSubscriptionId, subscriptionId)).for("update").limit(1))[0];
-      if (!current || stripeSubscriptionEventIsNewer(current.lastStripeEventCreated, event.created)) {
+      const currentState = (object as { [CURRENT_STATE]?: boolean })[CURRENT_STATE] === true;
+      // The other event of this second landed while this one waited. Stripe's retry reads the current state.
+      if (current?.lastStripeEventCreated === event.created && !currentState) throw new Error("STRIPE_SUBSCRIPTION_EVENT_TIE");
+      if (!current || currentState || stripeSubscriptionEventIsNewer(current.lastStripeEventCreated, event.created)) {
         const values = { customerId: customerRecordId, offerId: offer?.id ?? null, stripeSubscriptionId: subscriptionId, planName: offer?.planName ?? "Subscription", status: asString(object.status) ?? "unknown", monthlyAmountCents: offer?.monthlyAmountCents ?? asInteger(price.unit_amount), currency: asString(price.currency) ?? "usd", currentPeriodStart: intervalStart ? new Date(intervalStart * 1000) : null, currentPeriodEnd: intervalEnd ? new Date(intervalEnd * 1000) : null, cancelAtPeriodEnd: object.cancel_at_period_end === true, lastStripeEventCreated: event.created, updatedAt: new Date() };
         if (current) await tx.update(commercialSubscriptions).set(values).where(eq(commercialSubscriptions.id, current.id));
         else await tx.insert(commercialSubscriptions).values(values).onConflictDoNothing();
@@ -102,7 +139,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
       const customerStripeId = stripeId(object.customer);
       if (customerStripeId) await tx.update(commercialCustomers).set({ stripeCustomerId: customerStripeId, updatedAt: new Date() }).where(eq(commercialCustomers.id, customerRecordId));
     } else if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
-      const subscriptionId = stripeId(object.subscription);
+      const subscriptionId = invoiceSubscriptionId(object);
       const customerStripeId = stripeId(object.customer);
       let customer: { id: string; offerId?: string | null; monthlyAmountCents?: number } | null = subscriptionId ? (await tx.select({ id: commercialSubscriptions.customerId, offerId: commercialSubscriptions.offerId, monthlyAmountCents: commercialSubscriptions.monthlyAmountCents }).from(commercialSubscriptions).where(eq(commercialSubscriptions.stripeSubscriptionId, subscriptionId)).limit(1))[0] ?? null : null;
       if (!customer && customerStripeId) customer = (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.stripeCustomerId, customerStripeId)).limit(1))[0] ?? null;
@@ -110,6 +147,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
         const subscriptionDetails = asRecord(asRecord(object.parent).subscription_details);
         const invoiceMetadata = asRecord(subscriptionDetails.metadata);
         const metadataCustomerId = asString(invoiceMetadata.customer_id);
+        if (!metadataCustomerId && !invoiceMetadata.offer_id) return await finish(true);
         if (metadataCustomerId) customer = (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.id, metadataCustomerId)).limit(1))[0] ?? null;
       }
       if (!customer) throw new Error("STRIPE_INVOICE_CUSTOMER_NOT_FOUND");
@@ -163,13 +201,14 @@ async function handleEvent(event: { id: string; type: string; created: number; d
           const existingRefund = (await tx.select({ status: commercialPayments.status, amountCents: commercialPayments.amountCents }).from(commercialPayments).where(eq(commercialPayments.stripeObjectId, chargeId)).for("update").limit(1))[0];
           const refundedAmount = Math.max(existingRefund?.amountCents ?? 0, asInteger(object.amount_refunded));
           const fullyRefunded = existingRefund?.status === "refunded" || object.refunded === true;
-          await tx.insert(commercialPayments).values({ customerId: customer.id, stripeObjectId: chargeId, stripePaymentIntentId: paymentIntentId, lastStripeEventCreated: event.created, kind: "refund", status: fullyRefunded ? "refunded" : "partially_refunded", amountCents: refundedAmount, currency: asString(object.currency) ?? "usd", description: "Stripe refund", occurredAt }).onConflictDoUpdate({ target: commercialPayments.stripeObjectId, set: { stripePaymentIntentId: paymentIntentId, lastStripeEventCreated: sql`GREATEST(COALESCE(${commercialPayments.lastStripeEventCreated}, 0), ${event.created})`, status: fullyRefunded ? "refunded" : "partially_refunded", amountCents: refundedAmount, occurredAt, updatedAt: new Date() } });
+          // The payment intent is unique and belongs to the invoice, which is how the refund finds it below.
+          await tx.insert(commercialPayments).values({ customerId: customer.id, stripeObjectId: chargeId, lastStripeEventCreated: event.created, kind: "refund", status: fullyRefunded ? "refunded" : "partially_refunded", amountCents: refundedAmount, currency: asString(object.currency) ?? "usd", description: "Stripe refund", occurredAt }).onConflictDoUpdate({ target: commercialPayments.stripeObjectId, set: { stripePaymentIntentId: null, lastStripeEventCreated: sql`GREATEST(COALESCE(${commercialPayments.lastStripeEventCreated}, 0), ${event.created})`, status: fullyRefunded ? "refunded" : "partially_refunded", amountCents: refundedAmount, occurredAt, updatedAt: new Date() } });
         }
       }
       const invoiceId = stripeId(object.invoice);
       const invoice = invoiceId
         ? (await tx.select({ id: commercialPayments.id }).from(commercialPayments).where(eq(commercialPayments.stripeObjectId, invoiceId)).limit(1))[0]
-        : paymentIntentId ? (await tx.select({ id: commercialPayments.id }).from(commercialPayments).where(eq(commercialPayments.stripePaymentIntentId, paymentIntentId)).limit(1))[0] : null;
+        : paymentIntentId ? (await tx.select({ id: commercialPayments.id }).from(commercialPayments).where(and(eq(commercialPayments.stripePaymentIntentId, paymentIntentId), eq(commercialPayments.kind, "invoice"))).limit(1))[0] : null;
       if (customer && !invoice) throw new Error("STRIPE_REFUND_INVOICE_MAPPING_NOT_FOUND");
       if (invoice) {
         if (!chargeId) throw new Error("STRIPE_REFUND_CHARGE_ID_MISSING");
@@ -207,7 +246,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
         const disputeStatus = asString(object.status);
         const paymentIntentId = stripeId(object.payment_intent) ?? stripeId(charge.paymentIntentId);
         if (!paymentIntentId) throw new Error("STRIPE_DISPUTE_PAYMENT_INTENT_MISSING");
-        const invoice = (await tx.select({ id: commercialPayments.id }).from(commercialPayments).where(eq(commercialPayments.stripePaymentIntentId, paymentIntentId)).limit(1))[0];
+        const invoice = (await tx.select({ id: commercialPayments.id }).from(commercialPayments).where(and(eq(commercialPayments.stripePaymentIntentId, paymentIntentId), eq(commercialPayments.kind, "invoice"))).limit(1))[0];
         if (!invoice) throw new Error("STRIPE_DISPUTE_INVOICE_MAPPING_NOT_FOUND");
         const commissionRows = await tx.select({ id: commercialCommissions.id, affiliateProfileId: commercialCommissions.affiliateProfileId, customerId: commercialCommissions.customerId, paymentId: commercialCommissions.paymentId, sourceKey: commercialCommissions.sourceKey, amountCents: commercialCommissions.amountCents, originalAmountCents: commercialCommissions.originalAmountCents, commissionCents: commercialCommissions.commissionCents, originalCommissionCents: commercialCommissions.originalCommissionCents, commissionRateBps: commercialCommissions.commissionRateBps, currency: commercialCommissions.currency, clearsAt: commercialCommissions.clearsAt, status: commercialCommissions.status }).from(commercialCommissions).where(and(eq(commercialCommissions.paymentId, invoice.id), sql`${commercialCommissions.status} NOT IN ('reversed', 'recovered')`));
         for (const commission of commissionRows) {
@@ -222,7 +261,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
         }
       }
     }
-    await tx.update(stripeWebhookEvents).set({ status: "processed", processedAt: new Date(), updatedAt: new Date() }).where(eq(stripeWebhookEvents.stripeEventId, event.id));
+    await finish();
   });
 }
 
@@ -238,16 +277,7 @@ export async function POST(request: Request) {
     return new NextResponse("Webhook mode does not match the billing configuration.", { status: 400 });
   }
   try {
-    if (event.type.startsWith("charge.dispute.") || event.type === "charge.refunded") {
-      const stripeObject = asRecord(event.data.object);
-      const chargeId = event.type === "charge.refunded" ? stripeId(stripeObject.id) : stripeId(stripeObject.charge);
-      if (chargeId) {
-        const charge = await new StripeBillingProvider(config.secretKey).retrieveCharge(chargeId);
-        event.data.object = event.type === "charge.refunded"
-          ? { ...stripeObject, customer: stripeObject.customer ?? charge.customer, payment_intent: stripeObject.payment_intent ?? charge.paymentIntentId } as unknown as typeof event.data.object
-          : { ...stripeObject, charge: { ...asRecord(stripeObject.charge), customer: charge.customer, paymentIntentId: charge.paymentIntentId } } as unknown as typeof event.data.object;
-      }
-    }
+    await completeStripeObject(new StripeBillingProvider(config.secretKey), event as { type: string; created: number; data: { object: unknown } });
     await handleEvent(event);
     return NextResponse.json({ received: true });
   } catch {
