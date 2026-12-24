@@ -39,10 +39,16 @@ export function Providers({ children, initialLocale, initialLocaleSource, initia
   const [retry, setRetry] = useState<{ key: string } | null>(null);
 
   useEffect(() => {
-    const handleLanguageChanged = (nextLanguage: string) => setLanguage(nextLanguage);
+    const handleLanguageChanged = (nextLanguage: string) => {
+      // The page below renders in the new language before this component does.
+      setWaitingForCopy(i18n, missingNamespaces(i18n, nextLanguage, namespaceKey.split(",")).length > 0);
+      setLanguage(nextLanguage);
+    };
     i18n.on("languageChanged", handleLanguageChanged);
+    // A saved choice inside the page can switch language before this listener exists.
+    if (i18n.resolvedLanguage) handleLanguageChanged(i18n.resolvedLanguage);
     return () => { i18n.off("languageChanged", handleLanguageChanged); };
-  }, [i18n]);
+  }, [i18n, namespaceKey]);
 
   useEffect(() => {
     const namespaces = namespaceKey.split(",");
