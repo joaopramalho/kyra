@@ -115,7 +115,7 @@ describe("email lead workspace", () => {
     });
     await userEvent.click(await screen.findByRole("button", { name: "Ana" }));
     expect(await screen.findByText("agentActive")).toBeTruthy();
-    expect(await screen.findByText("appointmentStatus.confirmed")).toBeTruthy();
+    expect(await screen.findByText("appointments.statuses.confirmed")).toBeTruthy();
     expect(screen.getByText("calendarSync.pending")).toBeTruthy();
     expect(screen.getByText("events.email_processed")).toBeTruthy();
     expect(screen.queryByText("calendarSync.synced")).toBeNull();
@@ -123,8 +123,8 @@ describe("email lead workspace", () => {
 
   it("filters the inbox through the existing lead status API", async () => {
     const { fetchMock } = setup();
-    await userEvent.click(screen.getByRole("combobox", { name: "filterStatus" }));
-    await userEvent.click(await screen.findByRole("option", { name: "statuses.human_handoff" }));
+    await screen.findByRole("button", { name: "Ana" });
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "filterStatus" }), "human_handoff");
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes("status=human_handoff"))).toBe(true));
   });
 

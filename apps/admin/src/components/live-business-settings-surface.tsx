@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { LoadError } from "@/components/load-error";
 import { SectionBlock } from "@/components/section-block";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOptGroup, NativeSelectOption } from "@/components/ui/native-select";
@@ -15,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
 import { Switch } from "@/components/ui/switch";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 
 type Business = {
   businessId: string;
@@ -70,7 +71,7 @@ export function hoursWindowsFromDraft(draft: HoursDraft[]): BusinessHoursWindow[
 }
 
 export function LiveBusinessSettingsSurface() {
-  const { t } = useTranslation("settings");
+  const { i18n, t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const nameId = useId();
   const timezoneId = useId();
@@ -113,7 +114,7 @@ export function LiveBusinessSettingsSurface() {
       toast.success(t("businessProfile.saved"));
       await queryClient.invalidateQueries({ queryKey: ["businesses"] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const saveHours = useMutation({
     mutationFn: () => requestJson(`/api/business-hours?businessId=${encodeURIComponent(business!.businessId)}`, {
@@ -124,7 +125,7 @@ export function LiveBusinessSettingsSurface() {
       toast.success(t("businessHours.saved"));
       await queryClient.invalidateQueries({ queryKey: ["business-hours", business?.businessId] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
 
   if (businesses.isError || hours.isError) return <LoadError onRetry={() => void (businesses.isError ? businesses : hours).refetch()} retrying={businesses.isFetching || hours.isFetching} title={t("businessProfile.loadFailed")} />;
@@ -141,7 +142,7 @@ export function LiveBusinessSettingsSurface() {
 
   return <div className="flex flex-col gap-10">
     {!canManage ? <p className="text-sm text-muted-foreground">{t("businessProfile.readOnly")}</p> : null}
-    <SectionBlock title={t("businessProfile.title")} description={t("businessProfile.description")}>
+    <SectionBlock id="business-profile" title={t("businessProfile.title")} description={t("businessProfile.description")}>
       <Surface className="p-5">
         <form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); if (canManage) saveProfile.mutate(); }}>
           <FieldGroup className="grid gap-6 md:grid-cols-2">
@@ -160,7 +161,7 @@ export function LiveBusinessSettingsSurface() {
       </Surface>
     </SectionBlock>
 
-    <SectionBlock title={t("businessHours.title")} description={t("businessHours.description")}>
+    <SectionBlock id="business-hours" title={t("businessHours.title")} description={t("businessHours.description")}>
       <Surface className="divide-y divide-border">
         {hoursDraft.map((row, dayOfWeek) => {
           const day = t(`businessHours.days.${dayOfWeek}`);
@@ -177,7 +178,7 @@ export function LiveBusinessSettingsSurface() {
                   <span className="text-sm text-muted-foreground">{t("businessHours.to")}</span>
                   <Input aria-invalid={invalidDays[dayOfWeek] || undefined} aria-label={t("businessHours.closes", { day })} className="w-34 px-2 sm:w-32 sm:px-3" disabled={!canManage} type="time" value={row.closes === "24:00" ? "00:00" : row.closes} onChange={(event) => updateHours(dayOfWeek, { closes: event.target.value === "00:00" ? "24:00" : event.target.value })} />
                 </div>}
-                <label className="flex items-center gap-2 text-sm"><input aria-label={t("businessHours.allDayLabel", { day })} checked={allDay} className="size-4 accent-primary" disabled={!canManage} onChange={(event) => updateHours(dayOfWeek, event.target.checked ? { opens: "00:00", closes: "24:00" } : { opens: "09:00", closes: "17:00" })} type="checkbox" />{t("businessHours.allDay")}</label>
+                <label className="flex items-center gap-2 text-sm"><Checkbox aria-label={t("businessHours.allDayLabel", { day })} checked={allDay} disabled={!canManage} onCheckedChange={(checked) => updateHours(dayOfWeek, checked ? { opens: "00:00", closes: "24:00" } : { opens: "09:00", closes: "17:00" })} />{t("businessHours.allDay")}</label>
               </div>
               {invalidDays[dayOfWeek] ? <p className="text-sm text-destructive" role="alert">{t("businessHours.invalid")}</p> : null}
             </div>}

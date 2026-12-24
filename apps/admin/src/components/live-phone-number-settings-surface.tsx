@@ -13,6 +13,7 @@ import { PhoneNumberChooser, type AvailableNumberSummary, type ClaimResult, type
 import { useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { formatPhoneNumberDisplay, normalizeOnboardingPhoneCountry } from "@/lib/phone";
 import { requestJson } from "@/lib/request-json";
+import { LoadError } from "@/components/load-error";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { BillingUsageViewModel, PhoneNumberViewModel, WorkspaceViewModel } from "@/lib/page-view-models";
 
@@ -111,11 +112,14 @@ export function LivePhoneNumberSettingsSurface() {
     void result;
   }
 
+  const failed = [businesses, numbers].find((query) => query.isError && !query.data);
+  if (failed) return <LoadError onRetry={() => void failed.refetch()} retrying={failed.isFetching} title={t("phoneNumber.loadFailed")} />;
+
   return (
     <div className="flex flex-1 flex-col">
       <div className="w-full space-y-4">
         {showReclaimBanner && reclaimScheduledAt ? (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4">
+          <div className="rounded-xl border border-warning-bright/50 bg-warning-bright/15 p-4">
             <p className="text-sm font-medium text-foreground">
               {t("phoneNumber.reclaim.title", {
                 date: formatReclaimDate(reclaimScheduledAt, i18n.language),

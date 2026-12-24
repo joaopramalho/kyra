@@ -15,7 +15,7 @@
     "affiliate": "Programme d'affiliation",
     "settings": "Réglages",
     "leads": "Boîte courriel",
-    "emailSettings": "Agent e-mail",
+    "emailSettings": "Agent courriel",
     "receptionist": "Réceptionniste",
     "business": "Entreprise",
     "more": "Plus",
@@ -23,14 +23,49 @@
     "openTasks_other": "{{count}} appelants ont besoin de vous"
   },
   "search": {
-    "none": "Aucun résultat. Essayez un nom plus court ou une partie du numéro.",
-    "placeholder": "Nom, numéro de téléphone ou page",
+    "none": "Vérifiez l’orthographe ou essayez une partie du nom ou du numéro.",
+    "noneTitle": "Aucun résultat pour « {{term}} »",
+    "placeholder": "Prospects, appels, rendez-vous ou réglages",
     "open": "Rechercher",
-    "pagesPlaceholder": "Trouver une page",
-    "pages": "Pages",
+    "pagesPlaceholder": "Trouver une page ou un réglage",
+    "pages": "Aller à",
+    "recentLeads": "Prospects récents",
     "unnamed": "Appelant inconnu",
-    "failed": "Impossible de rechercher les prospects. Vérifiez votre connexion et réessayez.",
-    "searching": "Recherche…"
+    "failed": "Certains résultats n’ont pas pu être chargés.",
+    "searching": "Recherche…",
+    "results": "Résultats de recherche",
+    "count_one": "{{count}} résultat",
+    "count_other": "{{count}} résultats",
+    "allLeads_one": "Voir {{formatted}} prospect correspondant",
+    "allLeads_other": "Voir les {{formatted}} prospects correspondants",
+    "allCalls_one": "Voir {{formatted}} appel correspondant",
+    "allCalls_other": "Voir les {{formatted}} appels correspondants",
+    "hint": {
+      "move": "Parcourir",
+      "open": "Ouvrir",
+      "close": "Fermer"
+    },
+    "actions": {
+      "service": "Ajouter un service",
+      "rule": "Ajouter une règle",
+      "document": "Téléverser un document",
+      "website": "Importer un site web",
+      "text": "Rédiger une réponse"
+    },
+    "keywords": {
+      "greeting": "bonjour accueil message premiers mots introduction",
+      "transfer": "renvoi humain personne appel téléphone numéro propriétaire",
+      "language": "anglais français langue",
+      "booking": "rendez-vous réservation immédiat demande approuver",
+      "profile": "entreprise nom adresse site web fuseau horaire type",
+      "hours": "heures ouverture horaires ouvert fermé jours",
+      "calendar": "google agenda calendrier synchroniser connecter disponibilité",
+      "addService": "nouveau créer durée prix",
+      "addRule": "nouvelle instruction consigne créer",
+      "addDocument": "nouveau fichier pdf connaissances ajouter",
+      "addWebsite": "nouveau site lien url connaissances ajouter",
+      "addText": "nouvelle question faq connaissances ajouter"
+    }
   },
   "sidebar": {
     "businessSlugFallback": "Tableau de bord",
@@ -71,7 +106,9 @@
         "sources": "Téléverser un document",
         "testCall": "Lancer un appel",
         "phoneNumber": "Choisir un numéro"
-      }
+      },
+      "loadFailed": "Impossible de charger les étapes de configuration",
+      "saveFailed": "La modification n’a pas été enregistrée. Réessayez."
     },
     "mobileLabel": "Pages principales"
   },

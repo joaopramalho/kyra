@@ -152,7 +152,7 @@ export function UpgradePlanDialog({
               >
                 {t(`billing.upgradeDialog.billingIntervals.${interval}`)}
                 {interval === "annual" ? (
-                  <span className="ml-1 rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-700">
+                  <span className="ml-1 rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success">
                     {t("billing.upgradeDialog.annualDiscount")}
                   </span>
                 ) : null}
@@ -215,7 +215,7 @@ export function UpgradePlanDialog({
                   <ul className="flex flex-col gap-3">
                     {card.highlights.map((highlight) => (
                       <li className="flex items-start gap-2.5 text-sm" key={highlight}>
-                        <Check className="mt-0.5 size-3.5 shrink-0 text-emerald-500" />
+                        <Check className="mt-0.5 size-3.5 shrink-0 text-success" />
                         <span className="whitespace-pre-line">
                           {t(
                             `billing.upgradeDialog.plans.${card.slug}.highlights.${highlight}`,
@@ -227,7 +227,7 @@ export function UpgradePlanDialog({
                 </div>
 
                 <Button
-                  className="mt-6 w-full rounded-full"
+                  className="mt-6 w-full"
                   disabled={loading === "checkout" || isCurrentPlan || !isAvailable}
                   loading={
                     loading === "checkout" &&

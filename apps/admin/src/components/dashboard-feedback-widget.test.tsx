@@ -68,10 +68,7 @@ describe("DashboardFeedbackWidget", () => {
     fireEvent.click(screen.getByRole("button", { name: "Feedback" }));
 
     expect(screen.getByLabelText("Feedback message")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Contact us" })).toBeTruthy();
-    const helpCenterLink = screen.getByRole("link", { name: "Help Center" });
-    expect(helpCenterLink.getAttribute("href")).toBe("https://docs.lobbystack.com");
-    expect(helpCenterLink.getAttribute("target")).toBe("_blank");
+    expect(screen.getByRole("link", { name: "Contact us" }).getAttribute("href")).toBe("mailto:support@leadmycompany.com");
   });
 
   it("keeps send disabled for an empty message", async () => {

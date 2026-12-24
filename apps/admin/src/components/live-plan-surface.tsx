@@ -131,7 +131,7 @@ export function LivePlanSurface() {
               <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
                 {included.map((item) => (
                   <div key={item} className="flex items-start gap-2.5">
-                    <Check className="mt-0.5 size-4 text-emerald-500" />
+                    <Check className="mt-0.5 size-4 shrink-0 text-success" />
                     <span className="text-[15px] leading-6 text-foreground">{item}</span>
                   </div>
                 ))}

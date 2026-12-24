@@ -196,7 +196,7 @@
     "notFound": "Cet appel est introuvable",
     "notFoundDescription": "Il a peut-être été supprimé ou appartient à une autre entreprise.",
     "startedWithDuration": "{{started}}, {{duration}}",
-    "viewCustomer": "Voir l'historique de ce client",
+    "viewCustomer": "Voir tout l’historique de ce prospect",
     "loadFailed": "Impossible de charger cet appel",
     "visits": {
       "title": "Réservé pendant cet appel",

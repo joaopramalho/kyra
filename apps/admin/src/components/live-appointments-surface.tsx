@@ -8,8 +8,8 @@ import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 
 import { EmptyState, LoadError } from "@/components/load-error";
+import { FilterTabs } from "@/components/filter-tabs";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import { Surface } from "@/components/ui/surface";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { dayKey, formatDayHeading } from "@/lib/duration";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
+import { VisitStatusBadge } from "@/components/visit-status";
 import { PhoneLink } from "@/components/phone-link";
 import { requestJson } from "@/lib/request-json";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
@@ -62,11 +63,7 @@ export function LiveAppointmentsSurface() {
     <div className="flex flex-col gap-6">
       <PageHeader
         actions={
-          <div aria-label={t("appointments.range")} className="flex gap-1" role="group">
-            {(["upcoming", "past"] as const).map((value) => (
-              <button aria-pressed={range === value} className="h-9 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background" key={value} onClick={() => setRange(value)} type="button">{t(`appointments.${value}`)}</button>
-            ))}
-          </div>
+          <FilterTabs label={t("appointments.range")} onChange={setRange} options={(["upcoming", "past"] as const).map((value) => ({ value, label: t(`appointments.${value}`) }))} value={range} />
         }
         description={appointments.data && range === "upcoming" && booked > 0 ? t("appointments.summary", { count: booked }) : t("appointments.pageDescription")}
         title={t("appointments.title")}
@@ -103,8 +100,8 @@ function Visit({ visit, onEdit }: { visit: Appointment; onEdit?: (() => void) | 
       <p className={cn("shrink-0 text-[15px] font-semibold tabular-nums sm:w-36", cancelled && "text-muted-foreground line-through")}>{time.formatRange(new Date(visit.startsAt), new Date(visit.endsAt ?? visit.startsAt))}</p>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h3 className="ph-mask min-w-0 text-[15px] font-medium break-words">{visit.contactId ? <Link className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${visit.contactId}`}>{name}</Link> : name}</h3>
-          <Badge className={cancelled ? undefined : "bg-success-soft text-success"} variant={cancelled ? "destructive" : "secondary"}>{t(`appointments.statuses.${visit.status}`, { defaultValue: visit.status })}</Badge>
+          <h3 className="ph-mask min-w-0 text-[15px] font-medium break-words">{visit.contactId ? <Link className="relative before:absolute before:-inset-x-1 before:-inset-y-3 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${visit.contactId}`}>{name}</Link> : name}</h3>
+          <VisitStatusBadge status={visit.status} />
         </div>
         <p className="mt-0.5 text-[15px] break-words">{t("appointments.serviceWithStaff", { service: visit.serviceName, staff: visit.staffName })}</p>
         <p className="ph-mask mt-1.5 flex items-start gap-1.5 text-sm break-words text-muted-foreground"><MapPin aria-hidden="true" className="mt-0.5 size-4 shrink-0" />{addressText || t("appointments.noAddress")}</p>

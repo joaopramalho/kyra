@@ -17,6 +17,8 @@ import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { DataTablePagination } from "@/components/data-table/pagination";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, LoadError } from "@/components/load-error";
+import { FilterTabs } from "@/components/filter-tabs";
+import { useUrlState } from "@/lib/use-url-state";
 import { SearchField } from "@/components/search-field";
 import { LeadSources, LeadStatusBadge, type LeadStatus } from "@/components/lead-status";
 import { PhoneLink } from "@/components/phone-link";
@@ -25,7 +27,6 @@ import { Surface } from "@/components/ui/surface";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { describeCall } from "@/lib/call-outcome";
-import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/locale";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
@@ -58,9 +59,9 @@ export function LiveContactsSurface() {
   const { t: tCalls } = useTranslation("calls");
   const telemetry = useTelemetry();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
+  const [search, setSearch] = useUrlState("search", () => { setFilter("all"); setPagination((current) => ({ ...current, pageIndex: 0 })); });
   const [pendingBlock, setPendingBlock] = useState<PendingBlock | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
   const businesses = useQuery({
@@ -113,19 +114,13 @@ export function LiveContactsSurface() {
     <div className="flex flex-1 flex-col gap-6">
       <PageHeader description={recent?.added ? t("page.recent", { people: t("page.people", { count: recent.added }), booked: recent.booked.toLocaleString(i18n.language) }) : t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-      <SearchField label={t("page.searchPlaceholder")} onChange={(value) => { setSearch(value); setPagination((current) => ({ ...current, pageIndex: 0 })); }} value={search} />
-        <div aria-label={t("filters.label")} className="flex flex-wrap gap-1 max-md:rounded-2xl max-md:bg-muted max-md:p-1" role="group">
-          {filters.map((key) => {
-            const count = key === "all" ? 0 : contacts.data?.counts[key] ?? 0;
-            return (
-              <button
-                aria-pressed={filter === key}
-                className="h-9 rounded-full px-3.5 text-sm max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px] font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
-                key={key} onClick={() => { setFilter(key); setPagination((current) => ({ ...current, pageIndex: 0 })); }} type="button"
-              >{t(`filters.${key}`)}{count ? <span className={cn("ms-1.5 tabular-nums opacity-70 max-md:ms-1", key !== "needs_reply" && "max-md:hidden")}>{count.toLocaleString(i18n.language)}</span> : null}</button>
-            );
-          })}
-        </div>
+        <SearchField label={t("page.searchPlaceholder")} onChange={(value) => { setSearch(value); setPagination((current) => ({ ...current, pageIndex: 0 })); }} value={search} />
+        <FilterTabs
+          label={t("filters.label")}
+          onChange={(key) => { setFilter(key); setPagination((current) => ({ ...current, pageIndex: 0 })); }}
+          options={filters.map((key) => ({ value: key, label: t(`filters.${key}`), count: key === "all" ? undefined : contacts.data?.counts[key], keepCount: key === "needs_reply" }))}
+          value={filter}
+        />
       </div>
       {businesses.isError || (contacts.isError && !contacts.data)
         ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : contacts.refetch())} retrying={businesses.isFetching || contacts.isFetching} title={t("page.loadFailed")} />

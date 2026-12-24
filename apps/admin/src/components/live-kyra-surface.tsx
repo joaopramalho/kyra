@@ -7,8 +7,8 @@ import { toast } from "sonner";
 
 import { tierAllows, type ServiceTier } from "@lobbystack/shared";
 
+import { LoadError } from "@/components/load-error";
 import { SectionBlock } from "@/components/section-block";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
@@ -21,7 +21,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { WorkspaceViewModel } from "@/lib/page-view-models";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 
 type KyraSettings = {
   serviceTier: ServiceTier;
@@ -65,16 +65,16 @@ export function LiveKyraSurface() {
   const save = useMutation({
     mutationFn: (patch: Partial<KyraSettings>) => requestJson<{ settings: KyraSettings }>(`/api/assistant/settings?${scope}`, { method: "PATCH", body: JSON.stringify(patch) }),
     onSuccess: async () => { toast.success(t("kyra.saved")); await queryClient.invalidateQueries({ queryKey: ["kyra-settings", business?.businessId] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const toggleAutomation = useMutation({
     mutationFn: (input: { kind: string; enabled?: boolean; messageTemplate?: string }) => requestJson(`/api/assistant/automations/${encodeURIComponent(input.kind)}?${scope}`, { method: "PATCH", body: JSON.stringify({ enabled: input.enabled, messageTemplate: input.messageTemplate }) }),
     onSuccess: async () => { toast.success(t("kyra.saved")); await queryClient.invalidateQueries({ queryKey: ["kyra-automations", business?.businessId] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
 
+  if (businesses.isError || settings.isError) return <LoadError onRetry={() => void (businesses.isError ? businesses : settings).refetch()} retrying={businesses.isFetching || settings.isFetching} title={t("kyra.loadFailed")} />;
   if (businesses.isLoading || settings.isLoading || !draft) return <Skeleton className="h-64 w-full rounded-xl" />;
-  if (settings.isError) return <Alert><AlertTitle>{t("kyra.loadFailed")}</AlertTitle><AlertDescription>{settings.error.message}</AlertDescription></Alert>;
 
   const set = <K extends keyof KyraSettings>(key: K, value: KyraSettings[K]) => setDraft((current) => current ? { ...current, [key]: value } : current);
   const formatDate = (value: string) => new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));

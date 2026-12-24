@@ -8,7 +8,7 @@ afterEach(cleanup);
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     i18n: { language: "en", resolvedLanguage: "en" },
-    t: (key: string) => key,
+    t: (key: string, values?: { step?: number }) => key === "shell.goToStep" ? `Go to onboarding step ${values?.step}` : key,
   }),
 }));
 

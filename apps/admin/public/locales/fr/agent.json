@@ -142,7 +142,7 @@
           "hint": "Ce que votre réceptionniste peut en dire aux appelants."
         },
         "duration": {
-          "label": "Minutes par visite",
+          "label": "Minutes par rendez-vous",
           "placeholder": "60",
           "hint": "Le temps à bloquer dans votre calendrier."
         },
@@ -287,7 +287,7 @@
         "off": "Prendre un message"
       },
       "descriptions": {
-        "instant": "Votre réceptionniste vérifie vos disponibilités et réserve la visite.",
+        "instant": "Votre réceptionniste vérifie vos disponibilités et prend le rendez-vous.",
         "request": "Votre réceptionniste note le service et l'heure souhaitée. Vous confirmez.",
         "off": "Votre réceptionniste prend un message au lieu de réserver."
       }
@@ -296,16 +296,16 @@
   "appointmentChanges": {
     "title": "Modifications de rendez-vous",
     "allowCancel": {
-      "label": "Les appelants peuvent annuler une visite",
+      "label": "Les appelants peuvent annuler un rendez-vous",
       "hint": "Votre réceptionniste vérifie d'abord qui appelle."
     },
     "allowReschedule": {
-      "label": "Les appelants peuvent déplacer une visite",
+      "label": "Les appelants peuvent déplacer un rendez-vous",
       "hint": "Uniquement vers un créneau disponible."
     },
     "requireOtp": {
       "label": "Demander un code avant toute modification",
-      "hint": "L'appelant doit confirmer un code à usage unique avant d'annuler ou de déplacer une visite."
+      "hint": "L'appelant doit confirmer un code à usage unique avant d'annuler ou de déplacer un rendez-vous."
     }
   },
   "actions": {

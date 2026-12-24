@@ -2,18 +2,18 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 import type { CallOutcome } from "../../../../packages/domain/src/server/callOutcome";
 import { CallRecordingPlayer } from "@/components/audio/call-recording-player";
+import { BackLink } from "@/components/back-link";
 import { CallOpportunityCard } from "@/components/call-opportunity-card";
 import { CallResultBadge } from "@/components/call-row";
 import { FollowUpCard } from "@/components/follow-up-card";
 import { EmptyState, LoadError } from "@/components/load-error";
+import { StatusPill } from "@/components/status-pill";
 import { PhoneLink } from "@/components/phone-link";
 import { VoiceBars } from "@/components/voice/voice-bars";
-import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
 import { selectActiveBusiness } from "@/lib/active-business";
@@ -57,7 +57,7 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
     const missing = requestStatus(detail.error) === 404;
     return (
       <div className="flex flex-col gap-6">
-        <BackLink />
+        <BackLink href="/calls">{t("detail.backToList")}</BackLink>
         {missing ? <EmptyState title={t("detail.notFound")}>{t("detail.notFoundDescription")}</EmptyState>
           : <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : detail.refetch())} retrying={detail.isFetching} title={t("detail.loadFailed")} />}
       </div>
@@ -77,13 +77,13 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-5">
-        <BackLink />
+        <BackLink href="/calls">{t("detail.backToList")}</BackLink>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
               <h1 className="type-page-title ph-mask min-w-0 break-words">{name}</h1>
               <CallResultBadge result={result} />
-              {contact?.blockedAt ? <Badge variant="destructive">{t("detail.blocking.badge")}</Badge> : null}
+              {contact?.blockedAt ? <StatusPill tone="danger">{t("detail.blocking.badge")}</StatusPill> : null}
             </div>
             <p className="mt-1 text-[15px] text-muted-foreground">{duration ? t("detail.startedWithDuration", { started, duration }) : started}</p>
             {contact ? <p className="mt-3 text-[15px]">
@@ -149,11 +149,6 @@ export function LiveCallDetailSurface({ callId }: { callId: string }) {
       </div>
     </div>
   );
-}
-
-function BackLink() {
-  const { t } = useTranslation("calls");
-  return <Link className="inline-flex w-fit items-center gap-1.5 rounded-sm text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" href="/calls"><ArrowLeft aria-hidden="true" className="size-4" />{t("detail.backToList")}</Link>;
 }
 
 function CallSkeleton() {

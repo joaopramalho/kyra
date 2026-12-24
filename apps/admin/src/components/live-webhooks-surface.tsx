@@ -1,15 +1,16 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Plus, RefreshCw, Send, Trash2 } from "lucide-react";
-import Link from "next/link";
+import { Plus, RefreshCw, Send, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { webhookEventTypes, type WebhookEventType } from "@lobbystack/shared";
 
+import { BackLink } from "@/components/back-link";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import { LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
 import { SecretReveal } from "@/components/secret-reveal";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -25,7 +26,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { WorkspaceViewModel } from "@/lib/page-view-models";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 
 type Endpoint = {
   id: string;
@@ -65,7 +66,7 @@ function EndpointForm({ initial, onSubmit, pending, submitLabel, onCancel }: { i
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="webhook-url">{t("webhooks.form.urlLabel")}</FieldLabel>
-          <Input id="webhook-url" inputMode="url" onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/webhooks/lobbystack" value={url} />
+          <Input id="webhook-url" inputMode="url" onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/webhooks/calls" value={url} />
           <FieldDescription>{t("webhooks.form.urlHint")}</FieldDescription>
         </Field>
         <Field>
@@ -100,7 +101,7 @@ function DeliveryLog({ businessId, endpointId }: { businessId: string; endpointI
   const resend = useMutation({
     mutationFn: (deliveryId: string) => requestJson(`/api/webhook-deliveries/${encodeURIComponent(deliveryId)}/resend?businessId=${encodeURIComponent(businessId)}`, { method: "POST" }),
     onSuccess: async () => { toast.success(t("webhooks.deliveries.resent")); await queryClient.invalidateQueries({ queryKey: ["webhook-deliveries", endpointId] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const format = (value: string) => new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
   if (deliveries.isLoading) return <Skeleton className="h-24 w-full rounded-xl" />;
@@ -145,7 +146,7 @@ function DeliveryLog({ businessId, endpointId }: { businessId: string; endpointI
 }
 
 export function LiveWebhooksSurface() {
-  const { t } = useTranslation("settings");
+  const { i18n, t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const [dialog, setDialog] = useState<{ mode: "create" } | { mode: "edit"; endpoint: Endpoint } | { mode: "secret"; secret: string; title: string } | null>(null);
   const [confirm, setConfirm] = useState<{ kind: "delete" | "rotate"; endpoint: Endpoint } | null>(null);
@@ -160,41 +161,40 @@ export function LiveWebhooksSurface() {
   const create = useMutation({
     mutationFn: (value: { url: string; description: string; events: WebhookEventType[] }) => requestJson<{ secret: string }>(`/api/webhook-endpoints?${query}`, { method: "POST", body: JSON.stringify(value) }),
     onSuccess: async (result) => { setDialog({ mode: "secret", secret: result.secret, title: t("webhooks.secret.createdTitle") }); await refresh(); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const update = useMutation({
     mutationFn: (input: { id: string; body: Record<string, unknown> }) => requestJson(`/api/webhook-endpoints/${encodeURIComponent(input.id)}?${query}`, { method: "PATCH", body: JSON.stringify(input.body) }),
     onSuccess: async () => { setDialog(null); await refresh(); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const remove = useMutation({
     mutationFn: (id: string) => requestJson(`/api/webhook-endpoints/${encodeURIComponent(id)}?${query}`, { method: "DELETE" }),
     onSuccess: async () => { toast.success(t("webhooks.delete.done")); await refresh(); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const rotate = useMutation({
     mutationFn: (id: string) => requestJson<{ secret: string }>(`/api/webhook-endpoints/${encodeURIComponent(id)}/rotate-secret?${query}`, { method: "POST" }),
     onSuccess: (result) => setDialog({ mode: "secret", secret: result.secret, title: t("webhooks.secret.rotatedTitle") }),
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const test = useMutation({
     mutationFn: (id: string) => requestJson(`/api/webhook-endpoints/${encodeURIComponent(id)}/test?${query}`, { method: "POST" }),
     onSuccess: async (_, id) => { toast.success(t("webhooks.test.queued")); setOpenLog(id); await queryClient.invalidateQueries({ queryKey: ["webhook-deliveries", id] }); },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
 
   const rows = endpoints.data?.endpoints ?? [];
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <Link className="type-body-muted inline-flex items-center gap-1 hover:text-foreground" href="/integrations"><ArrowLeft className="size-4" />{t("sections.integrations")}</Link>
-        <PageHeader actions={canManage ? <Button onClick={() => setDialog({ mode: "create" })} size="sm"><Plus data-icon="inline-start" />{t("webhooks.create.action")}</Button> : undefined} title={t("webhooks.title")} />
-        <p className="type-body-muted max-w-2xl">{t("webhooks.description")}</p>
+        <BackLink href="/integrations">{t("sections.integrations")}</BackLink>
+        <PageHeader actions={canManage ? <Button onClick={() => setDialog({ mode: "create" })} size="sm"><Plus data-icon="inline-start" />{t("webhooks.create.action")}</Button> : undefined} description={t("webhooks.description")} title={t("webhooks.title")} />
       </div>
 
       {businesses.isLoading ? <Skeleton className="h-40 w-full rounded-xl" /> : !canManage ? (
         <Alert><AlertTitle>{t("webhooks.restricted.title")}</AlertTitle><AlertDescription>{t("webhooks.restricted.description")}</AlertDescription></Alert>
-      ) : endpoints.isLoading ? <Skeleton className="h-40 w-full rounded-xl" /> : rows.length === 0 ? (
+      ) : endpoints.isError && !endpoints.data ? <LoadError onRetry={() => void endpoints.refetch()} retrying={endpoints.isFetching} title={t("webhooks.loadFailed")} /> : endpoints.isLoading ? <Skeleton className="h-40 w-full rounded-xl" /> : rows.length === 0 ? (
         <Surface className="p-8 text-center"><p className="type-body-muted">{t("webhooks.empty")}</p></Surface>
       ) : (
         <ul className="flex flex-col gap-4">

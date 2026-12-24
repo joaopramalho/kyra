@@ -12,6 +12,7 @@ import {
   localeFromPathname,
   localizePublicPath,
 } from "@/lib/locale-path";
+import { notFoundPage } from "@/lib/not-found-page";
 import {
   LOCALE_HEADER,
   LOCALE_SOURCE_HEADER,
@@ -41,6 +42,12 @@ function maintenanceResponse(headers: Record<string, string>): NextResponse {
     status: 503,
     headers: { ...headers, "Cache-Control": "no-store", "Retry-After": "60" },
   });
+}
+
+/** People get a page they can leave; anything else gets the bare status. */
+function wantsPage(request: NextRequest, pathname: string): boolean {
+  return request.method === "GET" && !pathname.startsWith("/api/") && !request.headers.has("next-action") && !request.headers.has("rsc")
+    && (request.headers.get("accept") ?? "").includes("text/html");
 }
 
 function notFoundHtml(headers: Record<string, string>): NextResponse {
@@ -161,6 +168,12 @@ export function proxy(request: NextRequest) {
 
   if (isPilotMode(process.env)) {
     const route = pilotAdminRoute(pathname, { affiliateProgramEnabled: affiliateEnabled });
+    if (!route && wantsPage(request, pathname)) {
+      return new NextResponse(notFoundPage(localeFromPathname(pathname) ?? negotiateLocale({ cookie: localeFromCookieHeader(request.headers.get("cookie")), acceptLanguage: request.headers.get("accept-language") }).locale), {
+        status: 404,
+        headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
+      });
+    }
     if (!route || request.headers.has("next-action")) {
       return new NextResponse(null, { status: 404, headers: { ...headers, "Cache-Control": "no-store" } });
     }

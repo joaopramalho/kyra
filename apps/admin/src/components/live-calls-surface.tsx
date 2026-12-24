@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { CallRow, type CallSummary } from "@/components/call-row";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
+import { FilterTabs } from "@/components/filter-tabs";
+import { useUrlState } from "@/lib/use-url-state";
 import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -18,6 +20,7 @@ import { dayKey, formatDayHeading } from "@/lib/duration";
 import { requestJson } from "@/lib/request-json";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { cn } from "@/lib/utils";
+import { phoneSearchTerm } from "@/lib/workspace-search";
 
 type Business = { businessId: string; active: boolean };
 
@@ -34,10 +37,10 @@ const filters: Array<{ key: "all" | "booked" | "message" | "transferred" | "fail
 
 export function LiveCallsSurface() {
   const { i18n, t } = useTranslation("calls");
-  const [term, setTerm] = useState("");
-  const [search, setSearch] = useState("");
   const [limit, setLimit] = useState(PAGE);
   const [filter, setFilter] = useState<(typeof filters)[number]["key"]>("all");
+  const [term, setTerm] = useUrlState("search", (value) => { setSearch(value); setFilter("all"); setLimit(PAGE); });
+  const [search, setSearch] = useState(term.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSearch(term.trim()), 250);
     return () => clearTimeout(timer);
@@ -48,7 +51,7 @@ export function LiveCallsSurface() {
   const refetchInterval = useLiveRefresh(businessId, "calls", callEvents);
   const calls = useQuery({
     queryKey: ["calls", businessId, search, limit],
-    queryFn: ({ signal }) => requestJson<{ calls: CallSummary[] }>(`/api/calls?businessId=${encodeURIComponent(businessId!)}&limit=${limit}${search ? `&search=${encodeURIComponent(search)}` : ""}`, { signal }),
+    queryFn: ({ signal }) => requestJson<{ calls: CallSummary[] }>(`/api/calls?businessId=${encodeURIComponent(businessId!)}&limit=${limit}${search ? `&search=${encodeURIComponent(phoneSearchTerm(search))}` : ""}`, { signal }),
     enabled: Boolean(businessId),
     placeholderData: keepPreviousData,
     refetchInterval,
@@ -72,15 +75,7 @@ export function LiveCallsSurface() {
       <PageHeader actions={<LiveCount businessId={businessId} />} description={t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <SearchField label={t("filters.searchPlaceholder")} onChange={(value) => { setTerm(value); setLimit(PAGE); }} value={term} />
-        <div aria-label={t("filters.result")} className="flex flex-wrap gap-1 max-md:rounded-2xl max-md:bg-muted max-md:p-1" role="group">
-          {filters.map(({ key }) => (
-            <button
-              aria-pressed={filter === key}
-              className="h-9 rounded-full px-3.5 text-sm max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px] font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
-              key={key} onClick={() => setFilter(key)} type="button"
-            >{t(`filters.${key}`)}</button>
-          ))}
-        </div>
+        <FilterTabs label={t("filters.result")} onChange={setFilter} options={filters.map(({ key }) => ({ value: key, label: t(`filters.${key}`) }))} value={filter} />
       </div>
       {failed ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : calls.refetch())} retrying={calls.isFetching || businesses.isFetching} title={t("page.loadFailed")} />
         : !calls.data ? <div className="flex flex-col gap-3"><Skeleton className="h-6 w-28" /><Skeleton className="h-80 rounded-xl" /></div>

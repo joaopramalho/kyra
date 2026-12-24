@@ -196,7 +196,7 @@
     "notFound": "This call isn't here",
     "notFoundDescription": "It may have been deleted, or it belongs to another business.",
     "startedWithDuration": "{{started}}, {{duration}}",
-    "viewCustomer": "See this customer's history",
+    "viewCustomer": "See everything with this lead",
     "loadFailed": "This call couldn't load",
     "visits": {
       "title": "Booked on this call",
@@ -233,7 +233,7 @@
     },
     "contact": "Contact",
     "summary": "What they needed",
-    "visit": "Visit",
+    "visit": "Appointment",
     "status": "Status",
     "next": {
       "live": "On the line",

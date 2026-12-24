@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { createI18nInstance, loadRouteNamespaces, missingNamespaces } from "./i18n";
+import { createI18nInstance, loadRouteNamespaces, missingNamespaces, setWaitingForCopy } from "./i18n";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -78,4 +78,13 @@ it("retries a temporary translation server error with a fresh request", async ()
   expect(request).toHaveBeenCalledTimes(2);
   expect(request).toHaveBeenLastCalledWith("/locales/en/internal.json?v=development", { cache: "reload" });
   expect(instance.t("title", { ns: "internal" })).toBe("Operations overview");
+});
+
+it("shows nothing for a page's words while they load, and the key once they should be there", () => {
+  const instance = createI18nInstance({ locale: "fr" });
+  setWaitingForCopy(instance, true);
+  expect(instance.t("greeting", { ns: "fixture" })).toBe("");
+  expect(instance.t("greeting", { ns: "fixture", defaultValue: "Hello" })).toBe("Hello");
+  setWaitingForCopy(instance, false);
+  expect(instance.t("greeting", { ns: "fixture" })).toBe("greeting");
 });

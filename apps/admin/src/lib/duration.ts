@@ -15,12 +15,12 @@ export function dayKey(value: string | Date, timeZone?: string): string {
 }
 
 /** "Today", "Yesterday", "Tomorrow", or the full date. */
-export function formatDayHeading(value: string, locale: string, timeZone?: string): string {
+export function formatDayHeading(value: string, locale: string, timeZone?: string, length: "long" | "short" = "long"): string {
   const distance = Math.round((Date.parse(dayKey(value, timeZone)) - Date.parse(dayKey(new Date(), timeZone))) / 86_400_000);
   if (Math.abs(distance) <= 1) {
     const text = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(distance, "day");
     return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
   }
-  const text = new Intl.DateTimeFormat(locale, { weekday: "long", month: "long", day: "numeric", ...(timeZone ? { timeZone } : {}) }).format(new Date(value));
+  const text = new Intl.DateTimeFormat(locale, { ...(length === "long" ? { weekday: "long", month: "long" } as const : { month: "short" } as const), day: "numeric", ...(timeZone ? { timeZone } : {}) }).format(new Date(value));
   return text.charAt(0).toLocaleUpperCase(locale) + text.slice(1);
 }

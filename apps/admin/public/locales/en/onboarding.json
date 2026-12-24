@@ -3,7 +3,10 @@
     "signOut": "Sign out",
     "terms": "Terms",
     "privacy": "Privacy",
-    "tagline": "Every missed call could be your next job."
+    "tagline": "Every missed call could be your next job.",
+    "progress": "Step {{current}} of {{total}}",
+    "goToStep": "Go back to step {{step}}",
+    "step": "Step {{step}}"
   },
   "errors": {
     "tooManyBusinesses": "Too many setup attempts. Please wait a bit and try again."
@@ -72,7 +75,7 @@
     "upload": {
       "headline": "Drag & drop or click to upload",
       "formats": "PDF, DOCX, TXT, MD supported",
-      "remove": "Remove",
+      "remove": "Remove {{name}}",
       "tooLarge": "Documents must be 10 MB or smaller.",
       "unsupportedType": "Supported types are PDF, DOCX, TXT, and Markdown.",
       "failed": "We couldn't upload that document. Please try again."
