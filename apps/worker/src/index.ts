@@ -17,6 +17,7 @@ import { redactJobError } from "./redactJobError";
 import { Worker } from "bullmq";
 
 import { handleJob, type WorkerDependencies } from "./handlers";
+import { incidentsForFailedJob, providerForJobType } from "./jobFailure";
 import { createAssistantResponder, createOpenAiSipCallbackDialer, createTwilioMediaClient } from "./assistantAdapters";
 import { startHealthServer } from "./health";
 import { createLiveCallHandler, liveCallDrainMs } from "./liveCalls";
@@ -286,27 +287,15 @@ async function main(): Promise<void> {
       });
       if (!job) return;
       const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
-      const finalAttempt = job.attemptsMade >= (job.opts.attempts ?? 1);
-      // A job that will retry isn't a problem yet; one email per real failure.
-      if (finalAttempt) void recordOperationalIncident({ db: dispatcherDatabase.db }, {
-        ...(job.data.businessId ? { businessId: job.data.businessId } : {}),
-        service: `bullmq:${queueName}`, provider: "background_queue",
-        severity: "error", category: `job_failed:${type}`,
-        description: `Background job ${type} failed after its configured attempts.`,
-        ...(job.id ? { correlationId: String(job.id) } : {}),
-      }).catch((error) => console.error("could not record background job incident", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
-      const provider = type.startsWith("calendar.") ? "google_calendar" : type.startsWith("billing.") ? "polar" : type.startsWith("email.") ? "email" : type === "call.syncPrice" || type.startsWith("sms.") ? "twilio" : type.startsWith("assistant.") ? "openai" : null;
-      const statusCode = error && typeof error === "object" && "statusCode" in error ? Number(error.statusCode) : error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
-      const providerCode = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-      if (provider && (statusCode === 401 || statusCode === 403 || providerCode === "20003" || (finalAttempt && (statusCode === undefined || statusCode >= 429)))) {
-        const category = statusCode === 401 || statusCode === 403 || providerCode === "20003" ? "provider_auth_failure" : "provider_outage";
-        void recordOperationalIncident({ db: dispatcherDatabase.db }, { ...(job.data.businessId ? { businessId: job.data.businessId } : {}), service: `provider:${provider}`, provider, severity: "critical", category, description: category === "provider_auth_failure" ? `${provider} rejected a configured credential or authorization.` : `${provider} failed a background operation after configured retries.`, fingerprintKey: provider }).catch((failure) => console.error("could not record provider incident", redactOtelExceptionText(failure instanceof Error ? failure.message : String(failure))));
+      const failure = { id: job.id, attemptsMade: job.attemptsMade, finishedOn: job.finishedOn, queueName, type, businessId: job.data.businessId };
+      for (const incident of incidentsForFailedJob(failure, error)) {
+        void recordOperationalIncident({ db: dispatcherDatabase.db }, incident).catch((failure) => console.error("could not record background job incident", redactOtelExceptionText(failure instanceof Error ? failure.message : String(failure))));
       }
     });
-    worker.on("completed", (job) => {
-      const type = isKnownJobType(job.data.type) ? job.data.type : "unknown";
-      const provider = type.startsWith("calendar.") ? "google_calendar" : type.startsWith("billing.") ? "polar" : type.startsWith("email.") ? "email" : type === "call.syncPrice" || type.startsWith("sms.") ? "twilio" : type.startsWith("assistant.") ? "openai" : null;
-      if (!provider) return;
+    worker.on("completed", (job, result: { status?: string } | undefined) => {
+      const provider = providerForJobType(job.data.type);
+      // A skipped email never reached the provider, so it proves nothing.
+      if (!provider || (provider === "email" && result?.status === "skipped")) return;
       void Promise.all(["provider_auth_failure", "provider_outage"].map((category) => resolveOperationalIncident({ db: dispatcherDatabase.db }, { businessId: job.data.businessId, service: `provider:${provider}`, provider, category, fingerprintKey: provider }))).catch((error) => console.error("could not resolve provider incident", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
     });
     return worker;
