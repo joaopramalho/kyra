@@ -1,73 +1,616 @@
 {
   "navigation": {
-    "ariaLabel": "Navigation des opérations internes",
+    "ariaLabel": "Navigation de la console",
     "overview": "Vue d’ensemble",
     "clients": "Clients",
     "billing": "Facturation",
     "superAdmin": "Console opérateur"
   },
-  "overview": {
-    "title": "Vue d'ensemble",
-    "description": "L'état de vos clients et du service en ce moment.",
-    "createClient": "Créer un client",
-    "viewClients": "Voir tous les clients",
-    "metrics": {
-      "total": "Clients gérés",
-      "active": "Clients actifs",
-      "ready": "Prêts pour un test",
-      "attention": "À traiter"
+  "common": {
+    "cancel": "Annuler",
+    "saving": "Enregistrement",
+    "failed": "Cela n’a pas fonctionné. Réessayez.",
+    "never": "Jamais",
+    "unknown": "Inconnu",
+    "now": "à l’instant"
+  },
+  "menu": {
+    "signOut": "Se déconnecter",
+    "theme": "Passer du thème clair au thème sombre"
+  },
+  "search": {
+    "open": "Trouver un client",
+    "placeholder": "Nom, e-mail ou numéro de téléphone",
+    "empty": "Aucun client ne correspond à « {{term}} ».",
+    "failed": "La recherche ne fonctionne pas pour le moment. Réessayez.",
+    "searching": "Recherche…",
+    "recent": "Modifiés récemment"
+  },
+  "status": {
+    "draft": "En préparation",
+    "active": "En service",
+    "paused": "En pause",
+    "error": "Erreur"
+  },
+  "step": {
+    "invite_owner": "Inviter le propriétaire",
+    "resend_invitation": "Invitation expirée. Renvoyez-la",
+    "owner_accepts": "Le propriétaire n’a pas accepté l’invitation",
+    "owner_connects_calendar": "Le propriétaire n’a pas connecté Google Agenda",
+    "owner_picks_calendar": "Le propriétaire n’a pas choisi d’agenda",
+    "calendar_syncing": "Synchronisation de l’agenda en cours",
+    "calendar_broken": "L’agenda ne se synchronise plus. Le propriétaire doit le reconnecter",
+    "assign_phone": "Attribuer un numéro de téléphone",
+    "set_limits": "Définir une limite mensuelle",
+    "turn_on_calls": "Activer la réponse aux appels",
+    "activate": "Prêt à activer",
+    "limit_reached": "Limite mensuelle atteinte. Les nouveaux appels sont refusés",
+    "resolve_problem_one": "1 problème ouvert",
+    "resolve_problem_other": "{{count}} problèmes ouverts",
+    "resume": "En pause. Les appels ne sont pas pris",
+    "none": "Répond aux appels",
+    "unmanaged": "Configuré hors de cette console"
+  },
+  "board": {
+    "title": "Clients",
+    "description": "Tous vos clients, en commençant par ceux qui ont besoin de vous.",
+    "create": "Nouveau client",
+    "search": "Rechercher par nom, e-mail ou téléphone",
+    "views": "Afficher",
+    "view": {
+      "all": "Tous",
+      "operator": "Vous attendent",
+      "client": "En attente du client",
+      "live": "En service",
+      "paused": "En pause"
     },
-    "health": {
-      "title": "État des workers",
-      "description": "Derniers signaux de présence enregistrés. Sans signal, l’état est inconnu.",
-      "healthy": "Opérationnel",
-      "degraded": "Dégradé",
-      "offline": "Hors ligne",
-      "unknown": "Inconnu",
-      "noWorkers": "Aucun signal de présence de worker n’a été enregistré.",
-      "starting": "Démarrage",
-      "stopped": "Arrêté",
-      "retired": "Remplacé",
-      "history": "Historique des workers",
-      "noActiveWorkers": "Aucun worker actif n’a envoyé de signal.",
-      "heartbeat": "Dernier signal",
-      "activeJobs": "Tâches actives",
-      "workers": "Workers"
+    "sortLabel": "Trier par",
+    "sort": {
+      "attention": "À traiter d’abord",
+      "name": "Nom",
+      "usage": "Plus proches de la limite",
+      "calls": "Plus d’appels",
+      "cost": "Coût le plus élevé",
+      "lastCall": "Sans appel depuis longtemps"
     },
-    "incidents": {
-      "title": "Incidents ouverts",
-      "description": "Pannes et problèmes opérationnels pouvant nécessiter une intervention.",
-      "empty": "Aucun incident ouvert n’est enregistré.",
-      "platform": "Plateforme",
-      "tenant": "Client {{id}}",
-      "occurrences": "{{count}} occurrences",
-      "viewClient": "Ouvrir le client"
+    "column": {
+      "client": "Client",
+      "status": "Situation",
+      "minutes": "Minutes ce mois-ci",
+      "calls": "Appels",
+      "cost": "Coût",
+      "lastCall": "Dernier appel"
     },
-    "deliveries": {
-      "title": "Envoi des alertes internes",
-      "description": "Tentatives récentes d’envoi des notifications opérationnelles.",
-      "empty": "Aucune tentative d’envoi d’alerte n’a été enregistrée.",
-      "attempts": "{{count}} tentatives",
-      "sent": "Envoyée",
-      "failed": "Échec",
-      "pending": "En attente"
+    "minutesOf": "{{used}} sur {{limit}}",
+    "noLimit": "{{used}}, sans limite",
+    "costPartial": "{{cost}} pour l’instant",
+    "costPartialHint_one": "1 coût n’est pas encore arrivé",
+    "costPartialHint_other": "{{count}} coûts ne sont pas encore arrivés",
+    "noPhone": "Aucun numéro",
+    "noOwner": "Aucun propriétaire",
+    "emptyTitle": "Aucun client pour le moment",
+    "emptyBody": "Créez le premier, puis invitez le propriétaire à connecter son agenda.",
+    "noMatchTitle": "Aucun client ne correspond",
+    "noMatchBody": "Essayez une partie du nom, l’e-mail du propriétaire ou les derniers chiffres du numéro.",
+    "clear": "Effacer la recherche et les filtres",
+    "shown_one": "1 client",
+    "shown_other": "{{count}} clients"
+  },
+  "home": {
+    "title": "Vue d’ensemble",
+    "description": "Ce qui vous attend aujourd’hui et le bilan du mois.",
+    "allClients": "Tous les clients",
+    "stats": "Ce mois-ci",
+    "stat": {
+      "live": "Clients en service",
+      "calls": "Appels ce mois-ci",
+      "minutes": "Minutes ce mois-ci",
+      "cost": "Coût ce mois-ci"
     },
-    "lifecycle": {
-      "title": "Cycle de vie des clients",
-      "description": "État actuel de l’intégration et de l’exploitation des clients gérés.",
-      "draft": "Brouillon",
-      "needs_connection": "Connexion requise",
-      "ready_for_test": "Prêt pour un test",
-      "active": "Actif",
-      "paused": "En pause",
-      "error": "Erreur"
+    "statOf": "sur {{total}} clients",
+    "costPartial_one": "1 coût encore attendu",
+    "costPartial_other": "{{count}} coûts encore attendus",
+    "you": {
+      "title": "Vous attendent",
+      "empty": "Rien ne vous attend."
     },
-    "recent": {
-      "title": "Modifications récentes",
-      "emptyTitle": "Aucun client géré pour le moment",
-      "emptyDescription": "Créez un client pour commencer son intégration.",
-      "ownerUnknown": "Aucun propriétaire attribué",
-      "updated": "Mis à jour le {{date}}"
+    "client": {
+      "title": "En attente du client",
+      "empty": "Aucun client n’a d’étape en attente."
+    },
+    "more_one": "Voir 1 de plus",
+    "more_other": "Voir {{count}} de plus",
+    "problems": {
+      "title": "Problèmes ouverts",
+      "description": "Marquer un problème comme vu arrête les rappels. La plupart se ferment seuls une fois corrigés.",
+      "empty": "Aucun problème ouvert."
+    },
+    "service": {
+      "healthy": "Le service fonctionne normalement.",
+      "degraded": "Une partie du service rencontre des difficultés. Des appels ou e-mails peuvent échouer.",
+      "offline": "Le service d’appels est arrêté. Les appels ne sont pas pris.",
+      "starting": "Le service d’appels démarre.",
+      "unknown": "Le service d’appels n’a encore donné aucun signe.",
+      "details": "Détails du service",
+      "lastSeen": "Dernier signe",
+      "jobs_one": "1 tâche en cours",
+      "jobs_other": "{{count}} tâches en cours",
+      "history": "Workers précédents",
+      "state": {
+        "healthy": "Fonctionne",
+        "degraded": "En difficulté",
+        "offline": "Hors ligne",
+        "starting": "Démarre",
+        "stopped": "Arrêté",
+        "retired": "Remplacé"
+      }
+    },
+    "alerts": {
+      "title": "E-mails d’alerte",
+      "empty": "Aucun e-mail d’alerte pour le moment.",
+      "opened": "Problème signalé",
+      "recovery": "Problème résolu",
+      "sent": "Envoyé",
+      "failed": "Échec, nouvel essai prévu",
+      "pending": "En attente d’envoi"
+    }
+  },
+  "problem": {
+    "kind": {
+      "repeated_call_failures": {
+        "title": "Des appels échouent à répétition",
+        "help": "Plusieurs appels ont échoué en peu de temps. Appelez le numéro du client pour vérifier."
+      },
+      "stale_active_calls": {
+        "title": "Un appel semble bloqué",
+        "help": "Un appel n’a jamais été marqué comme terminé et occupe peut-être une ligne."
+      },
+      "stale_call_reconciliation_unresolved": {
+        "title": "La fin d’un appel est inconnue",
+        "help": "L’opérateur téléphonique n’a pas confirmé la fin d’un appel."
+      },
+      "billing_webhook_failures": {
+        "title": "Les mises à jour de facturation échouent",
+        "help": "Les informations de paiement du fournisseur ne sont pas traitées."
+      },
+      "usage_limit_approaching": {
+        "title": "Proche de la limite mensuelle",
+        "help": "Augmentez la limite si ce client doit continuer à recevoir des appels."
+      },
+      "usage_limit_exceeded": {
+        "title": "Limite mensuelle dépassée",
+        "help": "Augmentez la limite ou convenez de minutes supplémentaires avec le client."
+      },
+      "call_limit_increase_requested": {
+        "title": "Le client demande une limite plus élevée",
+        "help": "La limite du mois est épuisée et les nouveaux appels sont refusés."
+      },
+      "calendar_disconnected": {
+        "title": "Agenda déconnecté",
+        "help": "Demandez au propriétaire de reconnecter Google Agenda. Aucune réservation n’est possible d’ici là."
+      },
+      "calendar_sync_failed": {
+        "title": "L’agenda ne se synchronise pas",
+        "help": "Si cela persiste, demandez au propriétaire de le reconnecter."
+      },
+      "provider_cost_completeness": {
+        "title": "Des coûts manquent",
+        "help": "Les coûts du mois sont incomplets, la marge n’est donc pas encore fiable."
+      },
+      "excessive_provider_cost": {
+        "title": "Les coûts absorbent les revenus",
+        "help": "Le coût de ce client est élevé par rapport à ce qu’il a payé ce mois-ci."
+      },
+      "repeated_background_job_failures": {
+        "title": "Des tâches de fond échouent à répétition",
+        "help": "La même tâche a échoué plusieurs fois durant la dernière heure."
+      },
+      "job_failed": {
+        "title": "Une tâche de fond a échoué",
+        "help": "Ce problème se ferme seul après six heures sans nouvel échec."
+      },
+      "worker_offline": {
+        "title": "Service d’appels hors ligne",
+        "help": "Le service qui répond aux appels ne donne plus signe."
+      },
+      "worker_degraded": {
+        "title": "Service d’appels dégradé",
+        "help": "Un élément dont dépend le service d’appels est indisponible."
+      },
+      "alert_delivery_unconfigured": {
+        "title": "Les e-mails d’alerte ne sont pas configurés",
+        "help": "Vous ne recevrez pas d’e-mails d’alerte tant qu’aucune adresse n’est définie."
+      },
+      "other": {
+        "title": "Problème enregistré",
+        "help": "Ouvrez les détails techniques pour voir ce qui a été enregistré."
+      }
+    },
+    "platform": "Tout le service",
+    "times_one": "Vu une fois",
+    "times_other": "Vu {{count}} fois",
+    "seen": "Marquer comme vu",
+    "seenBadge": "Vu",
+    "resolve": "Marquer comme résolu",
+    "details": "Détails techniques",
+    "severity": {
+      "critical": "Urgent",
+      "error": "Problème",
+      "warning": "À surveiller",
+      "info": "Info"
+    }
+  },
+  "client": {
+    "sections": "Sections du client",
+    "tab": {
+      "setup": "Mise en service",
+      "details": "Fiche de l’entreprise",
+      "phone": "Téléphone et limites",
+      "activity": "Activité",
+      "money": "Revenus et coûts"
+    },
+    "localTime": "{{time}} sur place",
+    "copyToNew": "Nouveau client à partir de celui-ci",
+    "pause": "Mettre en pause",
+    "resume": "Reprendre",
+    "activate": "Activer le client",
+    "pauseTitle": "Mettre {{name}} en pause ?",
+    "pauseBody": "La réceptionniste cesse immédiatement de répondre à leurs appels. L’historique, les réglages et le numéro sont conservés.",
+    "paused": "{{name}} est en pause.",
+    "activated": "{{name}} est en service.",
+    "notReady": "Terminez d’abord les étapes de mise en service.",
+    "tokenTitle": "Clé du formulaire web",
+    "tokenWarning": "Copiez-la maintenant. Elle n’est affichée qu’une fois.",
+    "lastCall": "Dernier appel",
+    "pauseIncomplete": "Une partie de la mise en service est incomplète : il faudra la terminer avant de pouvoir reprendre.",
+    "pauseReversible": "Vous pouvez reprendre à tout moment."
+  },
+  "setup": {
+    "title": "Mettre ce client en service",
+    "description": "Ces étapes se mettent à jour seules. Faites celles qui vous reviennent, dans l’ordre de votre choix.",
+    "progress": "{{done}} sur {{total}} terminées",
+    "refresh": "Vérifier à nouveau",
+    "you": "Vous",
+    "owner": "Propriétaire",
+    "done": "Terminé",
+    "todo": "À faire",
+    "item": {
+      "details": {
+        "title": "Fiche de l’entreprise remplie",
+        "help": "Services, horaires, zone et consignes d’urgence."
+      },
+      "invited": {
+        "title": "Propriétaire invité",
+        "help": "Un e-mail avec un lien lui permet de créer son accès."
+      },
+      "accepted": {
+        "title": "Le propriétaire a accepté l’invitation",
+        "help": "Il se connecte avec l’adresse invitée."
+      },
+      "calendar": {
+        "title": "Google Agenda connecté",
+        "help": "Le propriétaire le connecte et choisit l’agenda à utiliser."
+      },
+      "synced": {
+        "title": "Agenda synchronisé dans les dernières 24 heures",
+        "help": "Se fait automatiquement après le choix de l’agenda."
+      },
+      "sender": {
+        "title": "Envoi d’e-mails prêt",
+        "help": "Les confirmations et avis partent de l’adresse approuvée."
+      },
+      "phone": {
+        "title": "Numéro de téléphone attribué",
+        "help": "Le numéro que composent les appelants."
+      },
+      "limits": {
+        "title": "Limite mensuelle définie",
+        "help": "Sans limite, un mois chargé n’a pas de plafond. Facultatif pour activer."
+      },
+      "voice": {
+        "title": "Réponse aux appels activée",
+        "help": "La réceptionniste répond dès que le client est actif."
+      }
+    },
+    "invite": "Envoyer l’invitation",
+    "resend": "Envoyer un nouveau lien",
+    "inviteSent": "Invitation en route vers {{email}}.",
+    "sentAt": "Envoyée {{time}}",
+    "expired": "Le dernier lien a expiré.",
+    "edit": "Modifier la fiche",
+    "assign": "Attribuer un numéro",
+    "setLimit": "Définir une limite",
+    "voiceSwitch": "Répondre aux appels",
+    "senderHelp": "Ce qu’il faut changer sur le serveur",
+    "senderBody": "L’envoi d’e-mails se règle pour tout le service, pas par client. Sur le service admin, l’envoi réel doit être activé, avec une clé Resend et un secret de webhook valides, et l’expéditeur ci-dessous doit correspondre à la fiche du client.",
+    "senderApproved": "Expéditeur approuvé : {{email}}",
+    "senderNone": "Aucun expéditeur approuvé n’est défini.",
+    "senderMismatch": "Enregistrez la fiche de ce client une fois pour passer à l’expéditeur approuvé.",
+    "notesTitle": "Vos propres vérifications",
+    "notesDescription": "Cochez-les au fur et à mesure. Elles n’activent rien.",
+    "note": {
+      "paymentConfirmed": "Paiement confirmé",
+      "inboundCallVerified": "Appel de test effectué",
+      "appointmentBookingVerified": "Réservation de test effectuée",
+      "customerReady": "Client informé de la mise en service"
+    }
+  },
+  "activity": {
+    "problems": "Problèmes ouverts",
+    "noProblems": "Aucun problème en ce moment.",
+    "calls": "Derniers appels",
+    "callsDescription": "Comment chaque appel s’est terminé. Le contenu reste dans le tableau de bord du client.",
+    "noCalls": "Aucun appel. Ils apparaîtront ici dès le premier.",
+    "noDuration": "Durée non enregistrée",
+    "history": "Modifications faites ici",
+    "noHistory": "Aucune modification.",
+    "outcome": {
+      "live": "En cours",
+      "booked": "Réservé",
+      "message": "Message pris",
+      "transferred": "Transféré",
+      "failed": "Non abouti",
+      "blocked": "Bloqué",
+      "answered": "Répondu"
+    },
+    "action": {
+      "client_create": "Client créé",
+      "client_draft_update": "Fiche enregistrée",
+      "client_invite": "Propriétaire invité",
+      "client_activate": "Client activé",
+      "client_pause": "Client mis en pause",
+      "client_voice_enabled": "Réponse aux appels modifiée",
+      "client_operational_limits_update": "Limites modifiées",
+      "client_capabilities_update": "Fonctions modifiées",
+      "client_onboarding_checklist_update": "Vérifications mises à jour",
+      "client_phone_assign": "Numéro attribué",
+      "client_phone_configure": "Appels et SMS du numéro modifiés",
+      "client_phone_unassign": "Numéro retiré",
+      "other": "Modification enregistrée"
+    },
+    "service": "Services connectés",
+    "serviceDescription": "D’après ce qui a été enregistré pour ce client.",
+    "state": {
+      "working": "Fonctionne",
+      "problem": "Problème",
+      "untested": "Pas encore utilisé",
+      "missing": "Non configuré"
+    },
+    "serviceName": {
+      "phone": "Ligne téléphonique",
+      "calendar": "Google Agenda",
+      "email": "E-mail",
+      "billing": "Facturation",
+      "worker": "Service de fond"
+    }
+  },
+  "limits": {
+    "title": "Limites mensuelles",
+    "description": "Aucune limite n’est automatique. Définissez-en une par client pour éviter les mauvaises surprises.",
+    "minutes": "Minutes par mois",
+    "calls": "Appels par mois",
+    "concurrent": "Appels simultanés",
+    "concurrentHint": "Laissez vide pour ne pas limiter.",
+    "unlimited": "Sans limite",
+    "threshold": "M’avertir à (%)",
+    "behavior": "Quand une limite est atteinte",
+    "warn": "M’avertir et continuer à répondre",
+    "block": "Refuser les nouveaux appels jusqu’au mois suivant",
+    "save": "Enregistrer les limites",
+    "saved": "Limites enregistrées.",
+    "usedMinutes": "Minutes utilisées ce mois-ci",
+    "usedCalls": "Appels ce mois-ci",
+    "alsoUsed": "Aussi ce mois-ci : {{texts}} segments de SMS, {{outbound}} appels sortants, {{tokens}} jetons de chat.",
+    "invalid": "Saisissez des nombres entiers ou choisissez « Sans limite »."
+  },
+  "features": {
+    "title": "Fonctions",
+    "description": "En désactiver une la bloque immédiatement pour ce client.",
+    "name": {
+      "outbound_voice": "Appels sortants",
+      "sms": "SMS",
+      "email_automation": "Réponses par e-mail",
+      "appointment_booking": "Prise de rendez-vous",
+      "appointment_rescheduling": "Report de rendez-vous",
+      "website_widget": "Chat du site web"
+    },
+    "custom": "Modifié pour ce client",
+    "useDefault": "Utiliser la valeur par défaut",
+    "note": "Les SMS exigent aussi un numéro qui les accepte et le consentement du destinataire."
+  },
+  "phone": {
+    "title": "Numéro de téléphone",
+    "description": "Connectez un numéro que vous possédez déjà dans Twilio. Aucun numéro n’est acheté ni libéré.",
+    "none": "Aucun numéro pour le moment.",
+    "ready": "Reçoit les appels",
+    "notReady": "Ne reçoit pas encore d’appels",
+    "reasonInactive": "le client n’est pas actif",
+    "reasonVoice": "la réponse aux appels est désactivée",
+    "reasonNumber": "les appels sont désactivés pour ce numéro",
+    "twilioId": "Identifiant Twilio : {{id}}",
+    "calls": "Appels",
+    "texts": "SMS",
+    "remove": "Retirer",
+    "removeTitle": "Retirer {{number}} ?",
+    "removeBody": "Les appels vers ce numéro n’atteindront plus la réceptionniste. Le numéro reste dans votre compte Twilio et pourra être réattribué.",
+    "unused": "Numéros non utilisés",
+    "unusedHint": "Choisissez-en un pour le remplir ci-dessous.",
+    "number": "Numéro avec indicatif du pays",
+    "sid": "Identifiant Twilio",
+    "sidHint": "Commence par PN. Il figure sur la page du numéro dans Twilio.",
+    "answerCalls": "Répondre aux appels",
+    "useTexts": "Envoyer et recevoir des SMS",
+    "assign": "Attribuer le numéro",
+    "replace": "Remplacer le numéro",
+    "replaceTitle": "Remplacer {{current}} par {{next}} ?",
+    "replaceBody": "Les appels vers l’ancien numéro n’atteindront plus la réceptionniste. Il reste dans votre compte Twilio.",
+    "assigned": "{{number}} est attribué.",
+    "removed": "{{number}} a été retiré."
+  },
+  "form": {
+    "newTitle": "Nouveau client",
+    "newDescription": "Remplissez la fiche, enregistrez-la, puis invitez le propriétaire à connecter son agenda.",
+    "startFrom": "Partir d’un autre client",
+    "startFromHint": "Copie le métier, les services, les horaires et les consignes d’urgence. Les prix, les questions fréquentes et tout ce qui concerne l’entreprise restent vides.",
+    "blank": "Partir de zéro",
+    "liveNote": "Ce client a déjà été activé : l’enregistrement modifie ce que dit la réceptionniste d’ici une minute environ. Le propriétaire peut aussi modifier ces informations depuis son tableau de bord ; vous voyez la dernière version.",
+    "locked": "Cette fiche ne peut pas être modifiée ici. Demandez au propriétaire de le faire depuis son tableau de bord.",
+    "save": "Enregistrer le client",
+    "saveLive": "Enregistrer et appliquer",
+    "saved": "Enregistré.",
+    "savedLive": "Enregistré. La réceptionniste en tiendra compte d’ici une minute environ.",
+    "unsaved": "Vous avez des modifications non enregistrées.",
+    "leave": "Quitter sans enregistrer vos modifications ?",
+    "failed": "L’enregistrement a échoué. Réessayez.",
+    "fix_one": "Corrigez 1 champ, puis enregistrez à nouveau : {{fields}}.",
+    "fix_other": "Corrigez {{count}} champs, puis enregistrez à nouveau : {{fields}}.",
+    "section": {
+      "business": "Entreprise et propriétaire",
+      "services": "Services",
+      "hours": "Horaires de rendez-vous",
+      "faqs": "Questions fréquentes",
+      "scripts": "Prix, urgences et transferts"
+    },
+    "field": {
+      "name": "Nom de l’entreprise",
+      "businessType": "Métier",
+      "ownerEmail": "E-mail du propriétaire",
+      "timezone": "Fuseau horaire",
+      "serviceAreaZips": "Codes postaux desservis",
+      "serviceAreaCities": "Villes desservies",
+      "physicalAddress": "Adresse postale",
+      "fromEmail": "Adresse d’envoi des e-mails",
+      "slug": "Identifiant interne",
+      "services": "Services",
+      "hours": "Horaires de rendez-vous",
+      "faqs": "Questions fréquentes",
+      "priceInformation": "Prix que la réceptionniste peut communiquer",
+      "emergencyKeywords": "Mots qui signalent une urgence",
+      "emergencyText": "Que dire en cas d’urgence",
+      "escalation": "Mots qui transfèrent la conversation à une personne",
+      "other": "Autre champ"
+    },
+    "error": {
+      "name": "Utilisez au moins 2 caractères.",
+      "businessType": "Utilisez au moins 2 caractères.",
+      "ownerEmail": "Saisissez une adresse e-mail valide.",
+      "timezone": "Choisissez un fuseau horaire.",
+      "serviceAreaZips": "Utilisez des codes postaux à 5 chiffres, séparés par des virgules.",
+      "serviceAreaCities": "Séparez les villes par des virgules.",
+      "physicalAddress": "Saisissez l’adresse complète, au moins 10 caractères.",
+      "fromEmail": "Saisissez une adresse e-mail valide.",
+      "slug": "Commencez par une lettre. Utilisez des minuscules, des chiffres et des tirets simples.",
+      "services": "Donnez à chaque service un nom unique, sans le répéter dans « Autres noms ».",
+      "hours": "L’heure de fermeture doit suivre l’heure d’ouverture.",
+      "faqs": "Les questions doivent contenir au moins 3 caractères.",
+      "priceInformation": "Utilisez 2 000 caractères au maximum.",
+      "emergencyKeywords": "Ajoutez-en au moins un, de 3 caractères ou plus.",
+      "emergencyText": "Utilisez au moins 20 caractères.",
+      "escalation": "Utilisez des mots de 3 caractères ou plus et une réponse d’au moins 20.",
+      "other": "Vérifiez ce champ."
+    },
+    "hint": {
+      "ownerEmail": "Il se connecte avec cette adresse.",
+      "ownerEmailVerified": "La modifier oblige à inviter le nouveau propriétaire depuis le début.",
+      "commas": "Séparez par des virgules.",
+      "commasOptional": "Séparez par des virgules. Facultatif.",
+      "physicalAddress": "Affichée au bas des e-mails.",
+      "fromEmail": "L’expéditeur approuvé pour tout le service.",
+      "fromEmailTyped": "Doit correspondre à l’expéditeur approuvé.",
+      "slug": "Rempli à partir du nom. Il doit être différent pour chaque client.",
+      "twenty": "Au moins 20 caractères."
+    },
+    "serviceName": "Nom",
+    "serviceMinutes": "Minutes",
+    "serviceAliases": "Autres noms utilisés par les appelants",
+    "addService": "Ajouter un service",
+    "remove": "Retirer {{name}}",
+    "thisService": "ce service",
+    "thisQuestion": "cette question",
+    "opens": "{{day}}, ouverture",
+    "closes": "{{day}}, fermeture",
+    "to": "à",
+    "closed": "Fermé",
+    "question": "Question",
+    "answer": "Réponse",
+    "addQuestion": "Ajouter une question",
+    "noQuestions": "Ajoutez ce que les appelants demandent le plus, comme les frais de déplacement et les garanties.",
+    "escalationReply": "Que dire lors du transfert",
+    "escalationDefault": "Un membre de notre équipe vous recontactera sous peu.",
+    "stay": "Continuer la saisie",
+    "leaveConfirm": "Quitter",
+    "leaveBody": "Ce que vous avez saisi depuis le dernier enregistrement sera perdu.",
+    "maybeCreated": "Ce client a peut-être déjà été créé. Vérifiez la liste des clients avant d’enregistrer à nouveau."
+  },
+  "money": {
+    "title": "Revenus et coûts",
+    "thisMonth": "{{month}} jusqu’ici",
+    "collected": "Encaissé",
+    "cost": "Coût du service",
+    "left": "Reste",
+    "leftHint": "Après remboursements, commissions et coûts du service. Ce n’est pas le bénéfice net.",
+    "leftUnknown": "S’affiche une fois chaque paiement classé et chaque coût reçu.",
+    "nothing": "Rien pour l’instant",
+    "estimated": "Estimé",
+    "partial_one": "1 coût manquant",
+    "partial_other": "{{count}} coûts manquants",
+    "noPayments": "Aucun paiement n’est encore lié à ce client.",
+    "byMonth": "Par mois",
+    "column": {
+      "month": "Mois",
+      "collected": "Encaissé",
+      "refunds": "Remboursements",
+      "commission": "Commission",
+      "costs": "Coûts du service",
+      "left": "Reste"
+    },
+    "breakdown": "Répartition",
+    "line": {
+      "recurring": "Abonnement",
+      "setup": "Frais de mise en service",
+      "oneTime": "Autres ponctuels",
+      "unclassified": "Non classé",
+      "discounts": "Remises",
+      "infrastructure": "Part de l’hébergement",
+      "operating": "Reste après hébergement"
+    },
+    "providerTitle": "Répartition des dépenses",
+    "providerRow_one": "{{provider}} : {{cost}}, 1 dépense",
+    "providerRow_other": "{{provider}} : {{cost}}, {{count}} dépenses",
+    "classify": {
+      "title": "Classer les paiements",
+      "description": "Les abonnements sont reconnus automatiquement. Indiquez à quoi correspondent les autres paiements.",
+      "category": "Objet du paiement",
+      "unknown": "Non classé",
+      "setup_fee": "Frais de mise en service",
+      "other_one_time": "Autre paiement ponctuel",
+      "discount": "Remise (USD)",
+      "save": "Enregistrer",
+      "saved": "Paiement classé."
+    },
+    "reconcile": {
+      "title": "Compléter les coûts manquants",
+      "description": "Saisissez le montant facturé par le fournisseur, ou une estimation et sa source.",
+      "cost": "Coût (USD)",
+      "basis": "Type",
+      "actual": "Facturé",
+      "estimated": "Estimation",
+      "source": "Source",
+      "sourcePlaceholder": "Facture ou tarif public",
+      "version": "Version du tarif (facultatif)",
+      "date": "Tarif en vigueur depuis (facultatif)",
+      "save": "Enregistrer le coût",
+      "saved": "Coût enregistré.",
+      "more_one": "1 de plus après ceux-ci.",
+      "more_other": "{{count}} de plus après ceux-ci."
+    },
+    "kind": {
+      "voice_provider": "Appel téléphonique",
+      "sms_provider": "SMS",
+      "notification_provider": "Avis au client",
+      "operator_notification_provider": "Avis au propriétaire",
+      "voice_ai": "IA pendant un appel",
+      "dashboard_ai": "IA dans le tableau de bord"
     }
   },
   "pricing": {

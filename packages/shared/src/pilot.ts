@@ -81,6 +81,7 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/calendar/google/start", match: /^\/api\/calendar\/google\/start$/, methods: ["GET", "OPTIONS"] },
   { pattern: "/api/integrations", match: /^\/api\/integrations$/, methods: [...apiRead, "PATCH", "POST", "DELETE"] },
   { pattern: "/api/internal/superadmin/overview", match: /^\/api\/internal\/superadmin\/overview$/, methods: apiRead },
+  { pattern: "/api/internal/superadmin/operations", match: /^\/api\/internal\/superadmin\/operations$/, methods: ["PATCH", "OPTIONS"] },
   { pattern: "/api/internal/superadmin/clients", match: /^\/api\/internal\/superadmin\/clients$/, methods: [...apiRead, "POST"] },
   { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", match: /^\/api\/internal\/superadmin\/clients\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/draft$/i, methods: [...apiRead, "PUT"] },
   { pattern: "/api/internal/superadmin/clients/[tenantId]/invite", match: /^\/api\/internal\/superadmin\/clients\/[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\/invite$/i, methods: post },

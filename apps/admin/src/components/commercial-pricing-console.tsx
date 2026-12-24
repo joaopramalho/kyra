@@ -13,6 +13,7 @@ import { initialUsageDraft, pricingJson, PricingUsageFields, usageDraftFromInput
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { surfaceClassName } from "@/components/ui/surface";
 import { Input } from "@/components/ui/input";
 import { resolveLocale } from "@/lib/locale";
@@ -73,7 +74,7 @@ function PricingSettings({ settings }: { settings: Review["settings"] }) {
     <summary className="cursor-pointer text-lg font-semibold">{t("internal:pricing.internal.settings")}</summary>
     <form className="mt-4 space-y-5" key={settings.version} onSubmit={save}>
       <p className="text-sm text-muted-foreground">{t("internal:pricing.internal.settingsHelp")}</p>
-      <fieldset className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <legend className="mb-3 text-sm font-semibold">{t("internal:pricing.internal.costs")}</legend>
         {pricingCostKeys.map((key) => <label className="space-y-1.5 text-sm" key={key}>
           <span className="font-medium">{t(`internal:pricing.cost.${key}`)}</span>
@@ -81,7 +82,7 @@ function PricingSettings({ settings }: { settings: Review["settings"] }) {
             defaultValue={settings.assumptions.costs[key] === null ? "" : settings.assumptions.costs[key] / 1_000_000} />
         </label>)}
       </fieldset>
-      <fieldset className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <fieldset className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         <legend className="mb-3 text-sm font-semibold">{t("internal:pricing.internal.policy")}</legend>
         {policyFields.map(([key, factor]) => <label className="space-y-1.5 text-sm" key={key}>
           <span className="font-medium">{t(`internal:pricing.policy.${key}`)}</span>
@@ -186,11 +187,11 @@ function ReviewCalculator({ settingsVersion, referral, onOffer }: { settingsVers
       <div className="flex flex-wrap items-center gap-3"><h3 className="font-semibold">{referral.businessName}</h3><Badge variant="outline">{t(`pricing.statuses.${referral.status}`)}</Badge></div>
       <p className="break-words text-sm text-muted-foreground">{referral.contactName} · {referral.email} · {referral.phone} · {referral.industry}</p>
       <p className="text-sm text-muted-foreground">{t("internal:pricing.internal.attributed", { code: referral.referralCode })}</p>
-      {referral.tenantId && <Link className="text-sm underline" href={`/internal/clients/${referral.tenantId}#unit-economics`}>{t("internal:pricing.internal.actual")}</Link>}
+      {referral.tenantId && <Link className="text-sm underline" href={`/internal/clients/${referral.tenantId}?tab=money`}>{t("internal:pricing.internal.actual")}</Link>}
     </div>}
     {editable && <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); setCalculate(true); }}>
       <PricingUsageFields draft={usage} setDraft={setUsage} />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         {[[monthly, setMonthly, "proposed", "0.01"], [voice, setVoice, "voiceMinutes", "1"], [outbound, setOutbound, "outboundAllowance", "1"]].map(([value, setter, key, step], index) =>
           <div className="space-y-1.5" key={String(key)}>
             <label className="text-sm font-medium" htmlFor={`${id}-${index}`}>{t(`internal:pricing.metrics.${String(key)}`)}</label>
@@ -223,7 +224,7 @@ function ReviewCalculator({ settingsVersion, referral, onOffer }: { settingsVers
     {usageActuals.data?.actual && historical && <div className="space-y-2 rounded-lg border p-4">
       <h4 className="font-semibold">{t("internal:pricing.internal.actualHeading", { month: usageActuals.data.actual.monthKey })}</h4>
       <p className="text-sm text-muted-foreground">{t("internal:pricing.internal.actualHelp")}</p>
-      <dl className="grid gap-2 text-sm sm:grid-cols-2">
+      <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
         <div><dt>{t("internal:pricing.metrics.inboundCalls")}</dt><dd>{fmt(historical.estimate.usage.inboundCalls)} / {fmt(usageActuals.data.actual.calls)}</dd></div>
         <div><dt>{t("internal:pricing.metrics.voiceMinutes")}</dt><dd>{fmt(historical.estimate.usage.voiceMinutes)} / {fmt(usageActuals.data.actual.voiceMinutes)}</dd></div>
         <div><dt>{t("internal:pricing.internal.providerComparison")}</dt><dd>{money(Math.round(pricingCostKeys.slice(0, 9).reduce((sum, key) => sum + historical.estimate.costMicros[key], 0) / 10_000))} / {money(usageActuals.data.actual.providerCostCents)}</dd></div>
@@ -260,10 +261,10 @@ export function CommercialPricingConsole({ onOffer }: { onOffer: (draft: Referra
       <CardContent className="space-y-5">
         <div className="max-w-lg space-y-1.5 text-sm">
           <label className="block font-medium" htmlFor={referralPickerId}>{t("pricing.pipeline")}</label>
-          <select id={referralPickerId} className="h-9 w-full rounded-md border border-input bg-background px-3" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
-            <option value="">{t("internal:pricing.internal.standalone")}</option>
-            {referrals.map((item) => <option key={item.id} value={item.id}>{item.businessName} · {t(`pricing.statuses.${item.status}`)}</option>)}
-          </select>
+          <NativeSelect id={referralPickerId} className="w-full" value={selectedId} onChange={(event) => setSelectedId(event.target.value)}>
+            <NativeSelectOption value="">{t("internal:pricing.internal.standalone")}</NativeSelectOption>
+            {referrals.map((item) => <NativeSelectOption key={item.id} value={item.id}>{item.businessName} · {t(`pricing.statuses.${item.status}`)}</NativeSelectOption>)}
+          </NativeSelect>
         </div>
         <ReviewCalculator key={referral?.id ?? "standalone"} referral={referral} settingsVersion={settings.version} onOffer={onOffer} />
       </CardContent>

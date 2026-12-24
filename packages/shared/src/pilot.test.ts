@@ -21,6 +21,7 @@ describe("pilot affiliate and commercial route policy", () => {
 
   it("keeps tenant and unknown routes outside the feature-specific allowlist", () => {
     expect(pilotAdminRoute("/api/businesses", { affiliateProgramEnabled: true })?.methods).toEqual(["GET", "HEAD", "OPTIONS", "PATCH"]);
+    expect(pilotAdminRoute("/api/internal/superadmin/operations")?.methods).toEqual(["PATCH", "OPTIONS"]);
     expect(pilotAdminRoute("/api/internal/superadmin/unknown", { affiliateProgramEnabled: true })).toBeUndefined();
     expect(pilotAdminRoute("/api/affiliate/%2fother", { affiliateProgramEnabled: true })).toBeUndefined();
   });

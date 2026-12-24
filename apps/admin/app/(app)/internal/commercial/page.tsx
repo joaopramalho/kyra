@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
 
 import { CommercialSalesConsole } from "@/components/commercial-sales-console";
+import { PageHeader } from "@/components/page-header";
 import { requireSuperAdminSession } from "@/lib/superadmin";
 
 export const dynamic = "force-dynamic";
 
 export default async function CommercialPage() {
   await requireSuperAdminSession(new Headers(await headers()));
-  return <div className="space-y-7"><div><h1 className="type-page-title">Billing and onboarding</h1><p className="mt-2 max-w-2xl text-sm text-muted-foreground">Create Stripe payment links, monitor paid subscriptions, and connect customers to tenants after manual provisioning.</p></div><CommercialSalesConsole /></div>;
+  return <div className="flex flex-col gap-8"><PageHeader description="Send payment links, follow subscriptions and link each paying customer to their client." title="Billing" /><CommercialSalesConsole /></div>;
 }

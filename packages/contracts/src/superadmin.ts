@@ -13,7 +13,7 @@ export const superAdminClientDraftSchema = z.object({
   name: z.string().trim().min(2).max(160),
   slug: z.string().trim().min(2).max(120).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/),
   timezone: lmcTenantSeedSchema.shape.timezone,
-  businessType: z.string().trim().min(2).max(120),
+  businessType: z.string().trim().min(2).max(64),
   ownerEmail: z.string().trim().email().max(320).transform((value) => value.toLowerCase()),
   hours: lmcTenantSeedSchema.shape.hours,
   settings: lmcBusinessSettingsSchema.omit({ services: true }).extend({ services: z.array(service).min(1).max(100) }).strict(),
@@ -27,6 +27,7 @@ export const superAdminClientDraftSchema = z.object({
 export const superAdminDraftWriteSchema = z.object({
   draft: superAdminClientDraftSchema,
   expectedRevision: z.number().int().min(1).optional(),
+  expectedVersion: z.string().max(64).optional(),
 }).strict();
 
 export type SuperAdminClientDraft = z.infer<typeof superAdminClientDraftSchema>;

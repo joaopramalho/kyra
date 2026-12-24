@@ -1,61 +1,83 @@
 "use client";
 
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState, type FormEvent } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import type { ManagedOperationalLimits, UsageStatus } from "@lobbystack/domain";
+
+import { UsageBar } from "@/components/operator/client-status";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Surface } from "@/components/ui/surface";
+import { requestJson } from "@/lib/request-json";
+
+const text = (value: number | null) => value?.toString() ?? "";
 
 export function ManagedClientOperationalLimits({ initial, usage }: { initial: ManagedOperationalLimits; usage: UsageStatus }) {
-  const [minutes, setMinutes] = useState(initial.voiceMinutesLimit?.toString() ?? "");
-  const [calls, setCalls] = useState(initial.voiceCallCountLimit?.toString() ?? "");
-  const [concurrentCalls, setConcurrentCalls] = useState(initial.maxConcurrentCalls?.toString() ?? "");
-  const [unlimitedMinutes, setUnlimitedMinutes] = useState(initial.unlimitedVoiceMinutes);
-  const [unlimitedCalls, setUnlimitedCalls] = useState(initial.unlimitedVoiceCalls);
+  const { t, i18n } = useTranslation("internal");
+  const router = useRouter();
+  const [minutes, setMinutes] = useState(text(initial.voiceMinutesLimit));
+  const [calls, setCalls] = useState(text(initial.voiceCallCountLimit));
+  const [concurrent, setConcurrent] = useState(text(initial.maxConcurrentCalls));
+  const [noMinutes, setNoMinutes] = useState(initial.unlimitedVoiceMinutes);
+  const [noCalls, setNoCalls] = useState(initial.unlimitedVoiceCalls);
   const [threshold, setThreshold] = useState(String(initial.warningThresholdPercent));
   const [behavior, setBehavior] = useState(initial.limitBehavior);
   const [pending, setPending] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  function parsedLimit(value: string): number | null { return value.trim() === "" ? null : Number(value); }
-  async function save() {
-    setPending(true); setError(null); setSaved(false);
-    const settings = {
-      voiceMinutesLimit: unlimitedMinutes ? null : parsedLimit(minutes),
-      voiceCallCountLimit: unlimitedCalls ? null : parsedLimit(calls),
-      maxConcurrentCalls: parsedLimit(concurrentCalls),
-      unlimitedVoiceMinutes: unlimitedMinutes,
-      unlimitedVoiceCalls: unlimitedCalls,
-      warningThresholdPercent: Number(threshold),
-      limitBehavior: behavior,
-    };
+  const number = new Intl.NumberFormat(i18n.language);
+  const limit = (value: string, unlimited: boolean) => unlimited || !value.trim() ? null : Number(value);
+
+  async function save(event: FormEvent) {
+    event.preventDefault(); setPending(true);
     try {
-      const response = await fetch(`/api/internal/superadmin/clients/${initial.tenantId}/limits`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(settings) });
-      const result = await response.json().catch(() => null) as { error?: string } | null;
-      if (!response.ok) throw new Error(result?.error ?? "Operational limits could not be saved.");
-      setSaved(true);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Operational limits could not be saved."); }
+      await requestJson(`/api/internal/superadmin/clients/${initial.tenantId}/limits`, { method: "PUT", body: JSON.stringify({
+        voiceMinutesLimit: limit(minutes, noMinutes), voiceCallCountLimit: limit(calls, noCalls), maxConcurrentCalls: limit(concurrent, false),
+        unlimitedVoiceMinutes: noMinutes, unlimitedVoiceCalls: noCalls, warningThresholdPercent: Number(threshold), limitBehavior: behavior,
+      }) });
+      toast.success(t("limits.saved")); router.refresh();
+    } catch (error) { toast.error(typeof error === "object" && error !== null && "status" in error && error.status === 400 ? t("limits.invalid") : t("common.failed")); }
     finally { setPending(false); }
   }
-  function usageLabel(used: number, limit: number | null, unit: string, unlimited: boolean) {
-    if (unlimited) return `${used.toLocaleString()} ${unit} used · unlimited`;
-    if (limit === null) return `${used.toLocaleString()} ${unit} used, no limit set`;
-    return `${used.toLocaleString()} / ${limit.toLocaleString()} ${unit}`;
-  }
-  const voiceMinutesUsed = Math.floor(usage.voiceSecondsUsed / 60);
-  const voiceMinutesWarning = !initial.unlimitedVoiceMinutes && initial.voiceMinutesLimit !== null && voiceMinutesUsed >= initial.voiceMinutesLimit * initial.warningThresholdPercent / 100;
-  const callsWarning = !initial.unlimitedVoiceCalls && initial.voiceCallCountLimit !== null && usage.voiceCallsUsed >= initial.voiceCallCountLimit * initial.warningThresholdPercent / 100;
-  return <Surface className="p-5 sm:p-6">
-    <div><h2 className="type-section-title">Usage limits</h2><p className="mt-1 text-sm text-muted-foreground">There’s no automatic limit. Set one for each client so a busy month can’t surprise you.</p></div>
-    <div className="mt-4 grid gap-3 rounded-lg border border-border p-4 text-sm sm:grid-cols-2"><p><span className="text-muted-foreground">Minutes this month:</span> {usageLabel(voiceMinutesUsed, initial.voiceMinutesLimit, "minutes", initial.unlimitedVoiceMinutes)}</p><p><span className="text-muted-foreground">Calls this month:</span> {usageLabel(usage.voiceCallsUsed, initial.voiceCallCountLimit, "calls", initial.unlimitedVoiceCalls)}</p><p><span className="text-muted-foreground">Exact talk time:</span> {Math.round(usage.voiceSecondsUsed).toLocaleString()} seconds</p><p><span className="text-muted-foreground">Also used:</span> {usage.alertSmsSegmentsUsed.toLocaleString()} text segments, {usage.outboundCallAttemptsUsed.toLocaleString()} outbound calls, {usage.chatAiTokensUsed.toLocaleString()} AI tokens</p></div>
-    {(voiceMinutesWarning || callsWarning) && <p className="mt-3 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm" role="status">Usage has reached the configured {initial.warningThresholdPercent}% warning threshold{voiceMinutesWarning && callsWarning ? " for voice minutes and calls" : voiceMinutesWarning ? " for voice minutes" : " for calls"}. This warning does not interrupt active service.</p>}
-    <div className="mt-5 grid gap-4 sm:grid-cols-2">
-      <label className="grid gap-1 text-sm">Minutes per month<input className="h-10 rounded-xl border border-input bg-card px-3" disabled={unlimitedMinutes} min="0" onChange={(event) => setMinutes(event.target.value)} type="number" value={minutes} /><span className="flex items-center gap-2 text-xs text-muted-foreground"><input checked={unlimitedMinutes} onChange={(event) => setUnlimitedMinutes(event.target.checked)} type="checkbox" />No limit</span></label>
-      <label className="grid gap-1 text-sm">Calls per month<input className="h-10 rounded-xl border border-input bg-card px-3" disabled={unlimitedCalls} min="0" onChange={(event) => setCalls(event.target.value)} type="number" value={calls} /><span className="flex items-center gap-2 text-xs text-muted-foreground"><input checked={unlimitedCalls} onChange={(event) => setUnlimitedCalls(event.target.checked)} type="checkbox" />No limit</span></label>
-      <label className="grid gap-1 text-sm">Calls at the same time<input className="h-10 rounded-xl border border-input bg-card px-3" min="1" onChange={(event) => setConcurrentCalls(event.target.value)} type="number" value={concurrentCalls} /><span className="text-xs text-muted-foreground">Leave blank for no limit.</span></label>
-      <label className="grid gap-1 text-sm">Warn me at (%)<input className="h-10 rounded-xl border border-input bg-card px-3" max="100" min="1" onChange={(event) => setThreshold(event.target.value)} type="number" value={threshold} /></label>
-      <label className="grid gap-1 text-sm">When the limit is reached<select className="h-10 rounded-xl border border-input bg-card px-3" onChange={(event) => setBehavior(event.target.value as typeof behavior)} value={behavior}><option value="warn_only">Warn only, keep answering</option><option value="block_new_calls">Stop new calls, let current ones finish</option></select></label>
+
+  const minutesUsed = Math.floor(usage.voiceSecondsUsed / 60);
+  const used = (value: number, cap: number | null) => cap === null ? t("board.noLimit", { used: number.format(value) }) : t("board.minutesOf", { used: number.format(value), limit: number.format(cap) });
+  return (
+    <section className="flex flex-col gap-3">
+      <div><h2 className="type-section-title">{t("limits.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("limits.description")}</p></div>
+      <Surface className="divide-y">
+        <div className="px-5 py-4 text-sm">
+          <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {([["usedMinutes", minutesUsed, initial.voiceMinutesLimit], ["usedCalls", usage.voiceCallsUsed, initial.voiceCallCountLimit]] as const).map(([key, value, cap]) => (
+              <div className="flex flex-col gap-1.5" key={key}><dt className="text-muted-foreground">{t(`limits.${key}`)}</dt><dd className="flex flex-col gap-2 font-medium tabular-nums">{used(value, cap)}<UsageBar label={t(`limits.${key}`)} limit={cap} used={value} warningPercent={initial.warningThresholdPercent} /></dd></div>
+            ))}
+          </dl>
+          <p className="mt-3 text-muted-foreground">{t("limits.alsoUsed", { texts: number.format(usage.alertSmsSegmentsUsed), outbound: number.format(usage.outboundCallAttemptsUsed), tokens: number.format(usage.chatAiTokensUsed) })}</p>
+        </div>
+        <form className="flex flex-col gap-5 px-5 py-5" onSubmit={(event) => void save(event)}>
+          <div className="grid grid-cols-1 items-start gap-5 sm:grid-cols-2">
+            <Capped label={t("limits.minutes")} onChange={setMinutes} onUnlimited={setNoMinutes} unlimited={noMinutes} unlimitedLabel={t("limits.unlimited")} value={minutes} />
+            <Capped label={t("limits.calls")} onChange={setCalls} onUnlimited={setNoCalls} unlimited={noCalls} unlimitedLabel={t("limits.unlimited")} value={calls} />
+            <label className="flex flex-col gap-2 text-sm font-medium">{t("limits.concurrent")}<Input max={1000} min={1} onChange={(event) => setConcurrent(event.target.value)} type="number" value={concurrent} /><span className="font-normal text-muted-foreground">{t("limits.concurrentHint")}</span></label>
+            <label className="flex flex-col gap-2 text-sm font-medium">{t("limits.threshold")}<Input max={100} min={1} onChange={(event) => setThreshold(event.target.value)} required type="number" value={threshold} /></label>
+            <label className="flex flex-col gap-2 text-sm font-medium sm:col-span-2">{t("limits.behavior")}
+              <NativeSelect className="w-full" onChange={(event) => setBehavior(event.target.value as typeof behavior)} value={behavior}><NativeSelectOption value="warn_only">{t("limits.warn")}</NativeSelectOption><NativeSelectOption value="block_new_calls">{t("limits.block")}</NativeSelectOption></NativeSelect>
+            </label>
+          </div>
+          <Button className="w-fit" loading={pending} loadingLabel={t("common.saving")} type="submit">{t("limits.save")}</Button>
+        </form>
+      </Surface>
+    </section>
+  );
+}
+
+function Capped({ label, value, onChange, unlimited, unlimitedLabel, onUnlimited }: { label: string; value: string; onChange: (value: string) => void; unlimited: boolean; unlimitedLabel: string; onUnlimited: (value: boolean) => void }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm font-medium">
+      <label className="flex flex-col gap-2">{label}<Input disabled={unlimited} max={10_000_000} min={0} onChange={(event) => onChange(event.target.value)} step={1} type="number" value={unlimited ? "" : value} /></label>
+      <label className="flex min-h-6 w-fit items-center gap-2 font-normal text-muted-foreground"><Checkbox aria-label={`${label}: ${unlimitedLabel}`} checked={unlimited} onCheckedChange={(checked) => onUnlimited(checked === true)} />{unlimitedLabel}</label>
     </div>
-    {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}{saved && <p className="mt-3 text-sm text-success" role="status">Limits saved.</p>}
-    <div className="mt-4"><Button disabled={pending} onClick={() => void save()} type="button">Save limits</Button></div>
-  </Surface>;
+  );
 }
