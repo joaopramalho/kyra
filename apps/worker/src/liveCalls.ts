@@ -447,7 +447,9 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     } catch (error) {
       const startup = error instanceof LiveCallStartupError ? error : undefined;
       const errorCode = startup?.errorCode ?? safeCode(error) ?? "";
-      if (startup && !attachAbort.signal.aborted && attachIdentity && input.onProviderFailure) void input.onProviderFailure({ businessId: attachIdentity.businessId, provider: "openai", authenticationFailure: /auth|credential|api.?key|401|403|invalid.?key/i.test(errorCode) }).catch((failure) => console.error("could not record OpenAI incident", failure instanceof Error ? failure.name : "Error"));
+      // The caller leaving, our own deploy and a cancelled request say nothing about the provider.
+      const providerFailed = startup !== undefined && startup.reason !== "caller_hung_up" && !["worker_shutting_down", "attach_request_cancelled"].includes(errorCode);
+      if (providerFailed && !attachAbort.signal.aborted && attachIdentity && input.onProviderFailure) void input.onProviderFailure({ businessId: attachIdentity.businessId, provider: "openai", authenticationFailure: /auth|credential|api.?key|401|403|invalid.?key/i.test(errorCode) }).catch((failure) => console.error("could not record OpenAI incident", failure instanceof Error ? failure.name : "Error"));
       console.error(JSON.stringify({
         event: "live.attach.failed",
         operation: startup ? "controller_start" : "worker_attach",

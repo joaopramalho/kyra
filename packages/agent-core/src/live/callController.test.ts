@@ -980,3 +980,28 @@ describe("transcript turns the caller adds to late", () => {
     expect(state.turns.filter((turn) => turn.sequence === 1).at(-1)).toEqual({ sequence: 1, speaker: "caller", text: "My number is 415 555 0100." });
   });
 });
+
+describe("a caller who hangs up during the greeting", () => {
+  it.each([
+    ["remote_hangup", "caller_hung_up"],
+    ["connection_lost", "greeting_start_failed"],
+  ])("reports %s as %s", async (reason, expected) => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ reason: expected });
+    state.socket.emit("session.closed", { reason });
+    state.socket.emit("close");
+    await failure;
+    expect(state.closed).toHaveLength(0);
+  });
+
+  it("doesn't start a call that closed in the same instant as its first audio", async () => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ reason: "caller_hung_up" });
+    state.socket.emit("session.commentary.appended", { client_event_id: "kyra_initial_greeting" });
+    state.socket.emit("session.output_audio.delta", { delta: "audio" });
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    await failure;
+  });
+});

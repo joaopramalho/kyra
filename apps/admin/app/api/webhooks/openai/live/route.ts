@@ -202,6 +202,12 @@ async function answerCall(client: LiveClient, input: { sessionId: string; busine
   } catch (error) {
     // Without the worker nobody answers delegations, so end the call cleanly.
     const attach = error && typeof error === "object" && "reason" in error && typeof error.reason === "string" ? error.reason : undefined;
+    if (attach === "caller_hung_up") {
+      // Nothing went wrong and the session is already closed: only the record is left to close.
+      console.info(JSON.stringify({ event: "live.setup.caller_hung_up", sessionId: input.sessionId, businessId: input.businessId, callId: call.callId }));
+      await finishLiveCall(domain, { businessId: input.businessId, callId: call.callId, seconds: 0, end: "caller_hung_up" }).catch((finalizeError) => logSetupFailure("setup_failure_finalize_failed", { sessionId: input.sessionId, businessId: input.businessId }, finalizeError, "call_finalize"));
+      return new NextResponse(null, { status: 200 });
+    }
     logSetupFailure(attach ?? "worker_attach_failed", { sessionId: input.sessionId, businessId: input.businessId }, error, "worker_attach");
     await hangupAfterSetupFailure(client, { sessionId: input.sessionId, businessId: input.businessId }, attach ?? "worker_attach_failed");
     await finishLiveCall(domain, { businessId: input.businessId, callId: call.callId, seconds: 0, end: "setup_failed" }).catch((finalizeError) => logSetupFailure("setup_failure_finalize_failed", { sessionId: input.sessionId, businessId: input.businessId }, finalizeError, "call_finalize"));

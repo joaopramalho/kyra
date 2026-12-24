@@ -185,7 +185,8 @@ type GreetingAckEvents = {
   off(event: "session.commentary.appended", listener: (event: { client_event_id?: string }) => void): void;
 };
 
-export type LiveCallStartupFailureReason = "sideband_connection_failed" | "greeting_start_failed";
+/** `caller_hung_up` is an ordinary early hangup, not a fault of ours or the provider's. */
+export type LiveCallStartupFailureReason = "sideband_connection_failed" | "greeting_start_failed" | "caller_hung_up";
 
 export class LiveCallStartupError extends Error {
   constructor(readonly reason: LiveCallStartupFailureReason, readonly errorCode?: string) {
@@ -254,6 +255,7 @@ export class LiveCallController {
   private ready = false;
   private greetingSent = false;
   private mediaStartedNotified = false;
+  private startupFailure: LiveCallStartupError | undefined;
   private startupFailureReject: ((error: LiveCallStartupError) => void) | undefined;
   private pendingEndReason: LiveCallEndReason | undefined;
   private finalAudioIdleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -322,7 +324,7 @@ export class LiveCallController {
     socket.on("session.delegation.created", (event) => void this.handleDelegation(event));
     socket.on("session.closed", (event) => {
       if (!this.ready) {
-        this.failStartup(this.greetingSent ? "greeting_start_failed" : "sideband_connection_failed");
+        this.failStartup(event.reason === "remote_hangup" ? "caller_hung_up" : this.greetingSent ? "greeting_start_failed" : "sideband_connection_failed");
         return;
       }
       this.finish(event.reason ?? undefined, event.usage?.seconds, true);
@@ -350,6 +352,8 @@ export class LiveCallController {
       await Promise.race([this.waitForSidebandOpen(socket), startupFailure]);
       console.info(JSON.stringify({ event: "live.sideband.open", sessionId: this.options.sessionId }));
       await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
+      // The session can close in the same instant its first audio arrives.
+      if (this.startupFailure) throw this.startupFailure;
       this.ready = true;
       this.startupFailureReject = undefined;
       this.resetSilenceTimer();
@@ -436,7 +440,8 @@ export class LiveCallController {
   }
 
   private failStartup(reason: LiveCallStartupFailureReason, errorCode?: string): void {
-    this.startupFailureReject?.(new LiveCallStartupError(reason, errorCode));
+    this.startupFailure ??= new LiveCallStartupError(reason, errorCode);
+    this.startupFailureReject?.(this.startupFailure);
   }
 
   /** Tear down a failed startup without racing Admin's setup_failed finalization. */

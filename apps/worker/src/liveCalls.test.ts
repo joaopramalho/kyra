@@ -403,3 +403,25 @@ describe("saving a call", () => {
     await vi.waitFor(() => expect(mocks.finishLiveCall).toHaveBeenCalledOnce());
   });
 });
+
+describe("attaches that fail without a provider fault", () => {
+  it.each([
+    ["caller_hung_up", undefined, 0],
+    ["sideband_connection_failed", "worker_shutting_down", 0],
+    ["sideband_connection_failed", "attach_request_cancelled", 0],
+    ["greeting_start_failed", "greeting_audio_timeout", 1],
+  ])("reports %s (%s) as %i provider failures", async (reason, errorCode, failures) => {
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.snapshot.mockResolvedValue({ businessId: "business_1", greeting: "Hi" });
+    mocks.controllerStart.mockRejectedValueOnce(new mocks.StartupError(reason, errorCode));
+    const onProviderFailure = vi.fn(async () => undefined);
+    const handler = createLiveCallHandler({ domain: {} as never, onProviderFailure });
+    const res = response();
+    await handler.handle(attachRequest({ sessionId: "live_early", businessId: "business_1", callId: "call_1", channel: "voice" }), res);
+    expect(onProviderFailure).toHaveBeenCalledTimes(failures);
+    expect(JSON.parse(vi.mocked(res.end).mock.calls[0]![0] as string)).toMatchObject({ error: "voice_startup_failed", reason });
+  });
+});
