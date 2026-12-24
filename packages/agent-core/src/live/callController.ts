@@ -103,6 +103,10 @@ const CALLER_FRAGMENT_GAP_MS = 1_500;
 const DELEGATION_INPUT_SKEW_MS = 1_500;
 const MAX_CALLER_INPUT_AGE_MS = 10_000;
 const SIDEBAND_OPEN_TIMEOUT_MS = 4_000;
+// A network blip closes only our side channel; the caller is still talking to
+// GPT-Live. Reattach quickly, or end the call before the silence gets long.
+const SIDEBAND_RECONNECT = { maxRetries: 3, initialDelay: 250, maxDelay: 1_000 };
+const SIDEBAND_RECONNECT_BUDGET_MS = 5_000;
 const GREETING_AUDIO_TIMEOUT_MS = 4_000;
 const GREETING_EVENT_ID = "kyra_initial_greeting";
 // GPT-Live exposes ordered audio deltas, not a response-complete event. This
@@ -239,6 +243,9 @@ export class LiveCallController {
   private readonly callerInputs: CallerInput[] = [];
   private readonly callerTranscriptIds = new Set<string>();
   private readonly callerTranscriptRanges = new Map<string, string>();
+  private readonly outputTranscriptIds = new Set<string>();
+  private readonly outputTranscriptRanges = new Map<string, string>();
+  private sidebandLostAt = 0;
   private latestMediaOffsetMs = 0;
   private lastOutputEndMs: number | undefined;
   private lastAuthorizedOutputInput: CallerInput | undefined;
@@ -289,7 +296,10 @@ export class LiveCallController {
 
   private async startSession(): Promise<void> {
     if (this.finished) return;
-    const socket = new SidebandWS(this.options.client, { session_id: this.options.sessionId });
+    const socket = new SidebandWS(this.options.client, { session_id: this.options.sessionId }, {
+      handshakeTimeout: SIDEBAND_OPEN_TIMEOUT_MS,
+      reconnect: { ...SIDEBAND_RECONNECT, onReconnecting: ({ attempt }) => this.keepReconnecting(attempt) ? undefined : { abort: true } },
+    });
     this.socket = socket;
     const startupFailure = new Promise<never>((_resolve, reject) => {
       this.startupFailureReject = (error) => reject(error);
@@ -298,7 +308,9 @@ export class LiveCallController {
       if (!this.acceptCallerTranscript(event)) return;
       this.appendTranscript("caller", event.delta, event.start_ms, event.end_ms);
     });
+    socket.on("reconnected", () => this.logHangup("live.sideband.reconnected", { downMs: Date.now() - this.sidebandLostAt }));
     socket.on("session.output_transcript.delta", (event) => {
+      if (this.isRepeatedOutputTranscript(event)) return;
       this.measure(() => this.latency.receptionistTranscript(event.start_ms, event.end_ms));
       this.appendTranscript("receptionist", event.delta, event.start_ms, event.end_ms);
     });
@@ -368,6 +380,23 @@ export class LiveCallController {
       this.abortStartup();
       throw failure;
     }
+  }
+
+  /** Only a live conversation is worth reattaching to; startup and closing have their own deadlines. */
+  private keepReconnecting(attempt: number): boolean {
+    if (attempt === 1) this.sidebandLostAt = Date.now();
+    const reconnect = this.ready && !this.finished && this.hangupState === "active" && Date.now() - this.sidebandLostAt < SIDEBAND_RECONNECT_BUDGET_MS;
+    this.logHangup("live.sideband.lost", { attempt, reconnect });
+    return reconnect;
+  }
+
+  /** OpenAI replays recent events to a sideband that attaches late, which would double the receptionist's words. */
+  private isRepeatedOutputTranscript(event: { event_id?: string; delta: string; start_ms: number; end_ms: number }): boolean {
+    const range = `${event.start_ms}:${event.end_ms}`;
+    if ((event.event_id && this.outputTranscriptIds.has(event.event_id)) || this.outputTranscriptRanges.get(range) === event.delta) return true;
+    if (event.event_id) this.outputTranscriptIds.add(event.event_id);
+    this.outputTranscriptRanges.set(range, event.delta);
+    return false;
   }
 
   private async waitForSidebandOpen(socket: SidebandWS): Promise<void> {
