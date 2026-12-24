@@ -5,9 +5,9 @@ vi.mock("@lobbystack/domain", () => ({ createAgentRule: mocks.create, updateAgen
 vi.mock("@/lib/domain-context", () => ({ createDomainContext: () => ({ role: "operator" }), createWorkerDomainContext: () => ({ role: "worker" }) }));
 vi.mock("@/lib/api-helpers", () => ({
   readJson: async (request: Request) => await request.json(),
-  withOperatorTransaction: async (_request: Request, callback: (input: { session: { user: { id: string } }; businessId: string }) => unknown) => {
+  requireOperatorBusiness: async () => {
     if (mocks.denied) throw Object.assign(new Error("Forbidden"), { status: 403 });
-    return await callback({ session: { user: { id: "owner" } }, businessId: "business" });
+    return { session: { user: { id: "owner" } }, businessId: "business" };
   },
   asApiResponse: (error: unknown) => new Response("Error", { status: (error as { status?: number }).status ?? 500 }),
 }));

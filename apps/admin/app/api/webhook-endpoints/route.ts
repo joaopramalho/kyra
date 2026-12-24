@@ -17,7 +17,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request);
-    const body = await readJson(request) as { url?: unknown; events?: unknown; description?: unknown };
+    const body = (await readJson(request) ?? {}) as { url?: unknown; events?: unknown; description?: unknown };
     const created = await createWebhookEndpoint(createDomainContext(), {
       businessId,
       manager: { kind: "operator", userId: session.user.id },

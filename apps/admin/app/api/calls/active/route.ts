@@ -10,16 +10,16 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
-      const ids = await getVoicePresenceCallIds(businessId);
-      if (ids.length) {
-        const completed = await tx.select({ id: calls.id }).from(calls).where(and(
-          eq(calls.businessId, businessId), inArray(calls.id, ids), isNotNull(calls.endedAt),
-        ));
-        await Promise.all(completed.map(({ id }) => removeCompletedVoicePresence({ businessId, callId: id })));
-      }
-      return { active: await countActiveVoiceCalls(businessId) };
-    }, { pilotCapability: "voice" }));
+    // Redis is read outside the transaction so a slow Redis can't hold a database connection.
+    const businessId = await withOperatorTransaction(request, async ({ businessId }) => businessId, { pilotCapability: "voice" });
+    const ids = await getVoicePresenceCallIds(businessId);
+    if (ids.length) {
+      const completed = await withOperatorTransaction(request, async ({ tx }) => await tx.select({ id: calls.id }).from(calls).where(and(
+        eq(calls.businessId, businessId), inArray(calls.id, ids), isNotNull(calls.endedAt),
+      )), { pilotCapability: "voice" });
+      await Promise.all(completed.map(({ id }) => removeCompletedVoicePresence({ businessId, callId: id })));
+    }
+    return NextResponse.json({ active: await countActiveVoiceCalls(businessId) });
   } catch (error) {
     return asApiResponse(error);
   }

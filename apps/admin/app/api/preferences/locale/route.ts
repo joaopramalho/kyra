@@ -20,7 +20,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const session = await requireApiSession(request);
-    const body = await readJson(request) as { locale?: string };
+    const body = (await readJson(request) ?? {}) as { locale?: string };
     if (body.locale !== "en" && body.locale !== "fr") return NextResponse.json({ error: "locale must be en or fr." }, { status: 400 });
     await getAuthDatabase().db.update(users).set({ preferredLocale: body.locale, updatedAt: new Date() }).where(eq(users.id, session.user.id));
     return NextResponse.json({ locale: body.locale });

@@ -15,9 +15,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "knowledge" });
-    const body = await readJson(request) as { businessId?: string; title?: string; sourceType?: string; sourceUrl?: string; onboarding?: boolean };
-    if (!body || !body.title || !body.sourceType) return NextResponse.json({ error: "title and sourceType are required." }, { status: 400 });
+    const body = (await readJson(request) ?? {}) as { businessId?: unknown; title?: unknown; sourceType?: unknown; sourceUrl?: unknown; onboarding?: unknown };
+    if (typeof body.title !== "string" || !body.title || typeof body.sourceType !== "string" || !body.sourceType) return NextResponse.json({ error: "title and sourceType are required." }, { status: 400 });
     if (body.businessId !== undefined && body.businessId !== businessId) return NextResponse.json({ error: "businessId does not match the active workspace." }, { status: 400 });
-    return NextResponse.json({ documentId: await createKnowledgeDocument(createDomainContext(), { userId: session.user.id, businessId, title: body.title, sourceType: body.sourceType, onboarding: body.onboarding === true, ...(body.sourceUrl ? { sourceUrl: body.sourceUrl } : {}) }) }, { status: 201 });
+    return NextResponse.json({ documentId: await createKnowledgeDocument(createDomainContext(), { userId: session.user.id, businessId, title: body.title, sourceType: body.sourceType, onboarding: body.onboarding === true, ...(typeof body.sourceUrl === "string" && body.sourceUrl ? { sourceUrl: body.sourceUrl } : {}) }) }, { status: 201 });
   } catch (error) { return asApiResponse(error); }
 }

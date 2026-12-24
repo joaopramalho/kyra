@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 
 import { businessInvitations, businessMemberships, users } from "@lobbystack/db";
 import { inviteMember, removeMember, revokeInvitation, updateMemberRole } from "@lobbystack/domain";
-import { asApiResponse, businessIdFromRequest, readJson, requireApiSession, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, businessIdFromRequest, jsonError, readJson, requireApiSession, withOperatorTransaction } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,7 @@ export async function PATCH(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { membershipId?: string; role?: string };
+    const body = (await readJson(request) ?? {}) as { membershipId?: string; role?: string };
     if (!businessId || !body.membershipId || !body.role || !["business_admin", "scheduler", "viewer"].includes(body.role)) return NextResponse.json({ error: "businessId, membershipId, and a permitted role are required." }, { status: 400 });
     await updateMemberRole(createDomainContext(), { userId: session.user.id, businessId, membershipId: body.membershipId, role: body.role as "business_admin" | "scheduler" | "viewer" });
     return NextResponse.json({ ok: true });
@@ -38,7 +38,7 @@ export async function DELETE(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { membershipId?: string; invitationId?: string };
+    const body = (await readJson(request) ?? {}) as { membershipId?: string; invitationId?: string };
     if (!businessId || (!body.membershipId && !body.invitationId)) return NextResponse.json({ error: "businessId and a membershipId or invitationId are required." }, { status: 400 });
     if (body.membershipId) await removeMember(createDomainContext(), { userId: session.user.id, businessId, membershipId: body.membershipId });
     else await revokeInvitation(createDomainContext(), { userId: session.user.id, businessId, invitationId: body.invitationId! });
@@ -50,12 +50,12 @@ export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
     const body = await readJson(request);
-    if (typeof body !== "object" || body === null || Array.isArray(body)) throw new Error("An invitation object is required.");
+    if (typeof body !== "object" || body === null || Array.isArray(body)) throw jsonError("An invitation object is required.");
     const input = body as Record<string, unknown>;
     const businessId = typeof input.businessId === "string" ? input.businessId : businessIdFromRequest(request);
-    if (!businessId) throw new Error("A businessId is required.");
-    if (typeof input.email !== "string" || !input.email.trim()) throw new Error("email is required.");
-    if (typeof input.role !== "string" || !roles.includes(input.role as InviteRole)) throw new Error("role is invalid.");
+    if (!businessId) throw jsonError("A businessId is required.");
+    if (typeof input.email !== "string" || !input.email.trim()) throw jsonError("email is required.");
+    if (typeof input.role !== "string" || !roles.includes(input.role as InviteRole)) throw jsonError("role is invalid.");
     return NextResponse.json(await inviteMember(createDomainContext(), { userId: session.user.id, businessId, email: input.email, role: input.role as InviteRole }), { status: 201 });
   } catch (error) {
     return asApiResponse(error);

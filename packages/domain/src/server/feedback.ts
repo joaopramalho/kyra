@@ -29,8 +29,8 @@ export async function submitFeedback(
 ): Promise<string> {
   return await withBusinessTransaction(context.db, { userId: input.userId, ...(input.businessId ? { businessId: input.businessId } : {}), actorType: "operator" }, async (tx) => {
     const message = input.message.trim();
-    if (!message) throw new Error("Feedback message is required.");
-    if (message.length > MAX_MESSAGE_LENGTH) throw new Error(`Feedback message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`);
+    if (!message) throw Object.assign(new Error("Feedback message is required."), { status: 400 });
+    if (message.length > MAX_MESSAGE_LENGTH) throw Object.assign(new Error(`Feedback message must be ${MAX_MESSAGE_LENGTH} characters or fewer.`), { status: 400 });
     const user = (await tx.select({ email: users.email, name: users.name }).from(users).where(eq(users.id, input.userId)).limit(1))[0];
     if (!user) throw new Error("User not found.");
     let businessName: string | undefined;

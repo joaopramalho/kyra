@@ -7,6 +7,7 @@ import { requireBusinessMembership, resolveLmcPilotPageAccess } from "@lobbystac
 import {
   hasPilotDashboardCapability,
   isPilotMode,
+  isUuid,
   type PilotDashboardCapability,
 } from "@lobbystack/shared";
 
@@ -68,9 +69,24 @@ export function mutationResponse<T extends Record<string, unknown> = Record<stri
   return NextResponse.json({ ok: true, ...(data ?? {}) } as ApiMutationPayload<T>, { status });
 }
 
+// Far above any form or pasted document, far below what would strain the server.
+const MAX_JSON_BYTES = 1_048_576;
+
 export async function readJson(request: Request): Promise<unknown> {
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (const reader = request.body?.getReader(); reader;) {
+    const part = await reader.read();
+    if (part.done) break;
+    size += part.value.byteLength;
+    if (size > MAX_JSON_BYTES) {
+      await reader.cancel();
+      throw jsonError("The request is too large.", 413, "request_too_large");
+    }
+    chunks.push(part.value);
+  }
   try {
-    return await request.json();
+    return JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) as unknown;
   } catch {
     throw jsonError("Invalid JSON body.", 400, "invalid_json");
   }
@@ -100,7 +116,9 @@ export async function requireProspectDemoOperator(request: Request): Promise<Non
 }
 
 export function businessIdFromRequest(request: Request): string | null {
-  return new URL(request.url).searchParams.get("businessId") ?? request.headers.get("x-business-id");
+  const businessId = new URL(request.url).searchParams.get("businessId") ?? request.headers.get("x-business-id");
+  if (businessId && !isUuid(businessId)) throw jsonError("businessId must be a UUID.", 400, "invalid_request");
+  return businessId;
 }
 
 export async function activeBusinessIdForUser(userId: string): Promise<string | null> {
@@ -169,6 +187,18 @@ export async function withOperatorTransaction<T>(
   });
 }
 
+/** Bad input that surfaces as a validation or database error rather than one with a status. */
+function invalidInputResponse(error: unknown): NextResponse | undefined {
+  if (!(error instanceof Error) || "status" in error) return undefined;
+  if (error.name === "ZodError") return jsonError("Check the submitted details and try again.", 400, "invalid_request");
+  // Drizzle wraps the PostgreSQL error in `cause`.
+  for (const candidate of [error, error.cause] as Array<{ code?: unknown; routine?: unknown } | null | undefined>) {
+    if (candidate?.code === "23505") return jsonError("That already exists.", 409, "conflict");
+    if (candidate?.code === "22P02" && candidate.routine === "string_to_uuid") return jsonError("One of the ids isn't valid.", 400, "invalid_request");
+  }
+  return undefined;
+}
+
 export function asApiResponse(error: unknown): NextResponse {
   if (error instanceof NextResponse) {
     return error;
@@ -176,6 +206,8 @@ export function asApiResponse(error: unknown): NextResponse {
   if (error instanceof Response) {
     return NextResponse.json({ error: "Request failed." }, { status: error.status });
   }
+  const invalidInput = invalidInputResponse(error);
+  if (invalidInput) return invalidInput;
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" ? error.status : 500;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : undefined;
   const message = status >= 500 ? "Request failed." : error instanceof Error ? error.message : "Request failed.";

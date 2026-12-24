@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { combineContacts, deleteContact, getContactDetail, setContactSmsManualBlock, setLeadOutcome } from "@lobbystack/domain";
 import { isLmcEmailLeadsEnabled } from "@lobbystack/shared";
 import { z } from "zod";
-import { asApiResponse, readJson, requireOperatorBusiness, withOperatorTransaction } from "@/lib/api-helpers";
+import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
 import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +17,9 @@ const notFound = () => NextResponse.json({ error: "Contact not found." }, { stat
 
 export async function GET(request: Request, context: { params: Promise<{ contactId: string }> }) {
   try {
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "contacts" });
     const { contactId } = await context.params;
-    const result = await withOperatorTransaction(request, async ({ session, businessId }) => await getContactDetail(createDomainContext(), { userId: session.user.id, businessId, contactId }), { pilotCapability: "contacts" });
+    const result = await getContactDetail(createDomainContext(), { userId: session.user.id, businessId, contactId });
     return result.contact
       ? NextResponse.json({ ...result, emailInbox: result.emailInbox && isLmcEmailLeadsEnabled() })
       : notFound();

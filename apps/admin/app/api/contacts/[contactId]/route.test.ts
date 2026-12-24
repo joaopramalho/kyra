@@ -7,7 +7,6 @@ vi.mock("@/lib/api-helpers", () => ({
   asApiResponse: (error: Error) => Response.json({ error: error.message }, { status: 500 }),
   readJson: (request: Request) => request.json(),
   requireOperatorBusiness: async () => ({ session: { user: { id: "user" } }, businessId: "business" }),
-  withOperatorTransaction: vi.fn(),
 }));
 
 import { PATCH } from "./route";

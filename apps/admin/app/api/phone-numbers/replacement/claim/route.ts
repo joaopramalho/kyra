@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   try {
     const session = await requireApiSession(request);
     const businessId = businessIdFromRequest(request);
-    const body = await readJson(request) as { claimToken?: string; idempotencyKey?: string };
+    const body = (await readJson(request) ?? {}) as { claimToken?: string; idempotencyKey?: string };
     if (!businessId || !body.claimToken) return NextResponse.json({ error: "businessId and claimToken are required." }, { status: 400 });
     const claimId = await reserveReplacementNumberClaim(createDomainContext(), { userId: session.user.id, businessId, claimToken: body.claimToken, claimTokenSecret: getNumberClaimTokenSecret(), idempotencyKey: body.idempotencyKey ?? randomUUID() });
     return NextResponse.json({ claimId }, { status: 202 });
