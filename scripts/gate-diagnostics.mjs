@@ -1,7 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
@@ -203,7 +203,11 @@ try {
   const httpEnvironment = { ...environment, OTEL_SDK_DISABLED: "true", LMC_PILOT_MODE: "true", LMC_FAKE_INBOUND_FIXTURE_FILE: fixture, TURNSTILE_SECRET_KEY: "" };
   const contexts = pilotAcceptanceContexts(tracked.filter(path => path.startsWith("tests/lmc/") && path.endsWith(".acceptance.ts")));
   summary.acceptanceContexts = contexts.map(context => ({ name: context.name, pilot: context.pilot, sourceFiles: context.files.length }));
-  for (const context of contexts.filter(c => (process.env.ONLY ?? "exhaustive").split(",").includes(c.name))) {
+  const order = (process.env.ONLY ?? "exhaustive").split(",").map(name => contexts.find(c => c.name === name));
+  let turn = 0;
+  for (const original of order) {
+    const context = { ...original, base: original.name, name: original.name + "-" + ++turn };
+    if (process.env.CLEAN === "1") rmSync(join(root, "apps/admin/.next/dev"), { recursive: true, force: true });
     phase = "context-infrastructure-" + context.name;
     const contextRedis = "lmc-ci-redis-" + context.name + "-" + token;
     docker(["run", "-d", "--name", contextRedis, "--label", label, "--publish", "127.0.0.1::6379", "redis:7.4-alpine@sha256:57e4255cc971b1c8d6f8a6ca283ac01bc3ecdd914273ef6bfaede87aaecd6541"]);
@@ -220,7 +224,7 @@ try {
     const contextEnvironment = { ...httpEnvironment, LMC_PILOT_MODE: String(context.pilot),
       ADMIN_PORT: String(appPort), APP_BASE_URL: base, AUTH_TRUSTED_ORIGINS: base,
       LMC_PUBLIC_BASE_URL: base, LMC_TEST_HTTP_BASE_URL: base, SERVICE_VERSION: version,
-      TRUSTED_CLIENT_IP_HEADER: context.name === "pilot" ? "x-real-ip" : "",
+      TRUSTED_CLIENT_IP_HEADER: context.base === "pilot" ? "x-real-ip" : "",
       REDIS_URL: contextRedisUrl, REDIS_TEST_URL: contextRedisUrl, LOBBYSTACK_TEST_REDIS_URL: contextRedisUrl };
     phase = "start-owned-http-" + context.name;
     const fd = openSync(join(privateRoot, `admin-${context.name}.log`), "wx", 0o600);
