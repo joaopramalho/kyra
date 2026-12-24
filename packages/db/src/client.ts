@@ -30,7 +30,13 @@ export type DatabaseClient = {
 };
 
 // Metadata identifies the connection capability; SQL session settings cannot grant it.
-const databaseSources = new WeakMap<Database, { role: DatabaseRole; source: Record<string, string | undefined> }>();
+type DatabaseOrigin = {
+  role: DatabaseRole;
+  source: Record<string, string | undefined>;
+  /** The app's internal system connections: opened on first use, closed with the app pool. */
+  system?: Promise<DatabaseClient> | undefined;
+};
+const databaseSources = new WeakMap<Database, DatabaseOrigin>();
 
 const poolWaitHistogram = getMeter("lobbystack-db").createHistogram("db.pool.wait_ms", {
   unit: "ms",
@@ -72,9 +78,45 @@ export function roleDatabaseUrl(role: DatabaseRole, source: Record<string, strin
   return url.toString();
 }
 
+// Requests give up long before a browser or a caller would; background jobs get longer.
+// Migrations, imports and exports have no limit. 0 means no limit.
+const SESSION_TIMEOUTS_MS: Record<DatabaseRole, { statement: number; idleInTransaction: number }> = {
+  lobbystack_app: { statement: 30_000, idleInTransaction: 60_000 },
+  lobbystack_auth: { statement: 30_000, idleInTransaction: 60_000 },
+  lobbystack_system: { statement: 30_000, idleInTransaction: 60_000 },
+  lobbystack_worker: { statement: 120_000, idleInTransaction: 60_000 },
+  lobbystack_dispatcher: { statement: 120_000, idleInTransaction: 60_000 },
+  lobbystack_migrator: { statement: 0, idleInTransaction: 0 },
+  lobbystack_readonly: { statement: 0, idleInTransaction: 0 },
+  lobbystack_finance_export: { statement: 0, idleInTransaction: 0 },
+};
+
+function timeoutSetting(value: string | undefined, fallback: number): number {
+  return value && /^\d+$/.test(value.trim()) ? Number(value) : fallback;
+}
+
+/** Adds the session settings to the connection's own `options`, which win when both set the same one. */
+function connectionSettings(role: DatabaseRole, source: Record<string, string | undefined>): Pick<PoolConfig, "connectionString" | "options"> {
+  const connectionString = roleDatabaseUrl(role, source);
+  const prefix = role.toUpperCase();
+  const defaults = SESSION_TIMEOUTS_MS[role];
+  const settings = [
+    // Compiling a dashboard query takes several times longer than running it at this data size.
+    "-c jit=off",
+    `-c statement_timeout=${timeoutSetting(source[`${prefix}_STATEMENT_TIMEOUT_MS`], defaults.statement)}`,
+    `-c idle_in_transaction_session_timeout=${timeoutSetting(source[`${prefix}_IDLE_IN_TRANSACTION_TIMEOUT_MS`], defaults.idleInTransaction)}`,
+  ].join(" ");
+  const url = URL.canParse(connectionString) ? new URL(connectionString) : undefined;
+  const existing = url?.searchParams.get("options");
+  if (!url || !existing) return { connectionString, options: settings };
+  // pg lets the URL's own value replace the pool option, so join them there.
+  url.searchParams.set("options", `${settings} ${existing}`);
+  return { connectionString: url.toString() };
+}
+
 function poolConfig(role: DatabaseRole, source: Record<string, string | undefined>): PoolConfig {
   return {
-    connectionString: roleDatabaseUrl(role, source),
+    ...connectionSettings(role, source),
     application_name: `lobbystack:${role}`,
     max: Number(source[`${role.toUpperCase()}_POOL_MAX`] ?? (role === "lobbystack_dispatcher" ? 4 : 12)),
     idleTimeoutMillis: 30_000,
@@ -92,10 +134,54 @@ export function createDatabaseClient(
   pool.on("error", (error) => {
     recordException(error, { service: "database", operation: "pool_error", role });
   });
+  pool.on("connect", (client) => {
+    // The pool only listens while a connection is idle. Without this, one that the
+    // server closes in the middle of a transaction would end the whole process.
+    client.on("error", (error) => {
+      recordException(error, { service: "database", operation: "connection_error", role });
+    });
+  });
 
   const db = drizzle(pool, { schema });
-  databaseSources.set(db, { role, source: { ...source } });
+  const origin: DatabaseOrigin = { role, source: { ...source } };
+  databaseSources.set(db, origin);
+  if (role === "lobbystack_app") {
+    const endPool = pool.end.bind(pool) as () => Promise<void>;
+    pool.end = (async (callback?: () => void) => {
+      const system = await origin.system?.catch(() => undefined);
+      await Promise.all([endPool(), system?.pool.end()]);
+      callback?.();
+    }) as Pool["end"];
+  }
   return { pool, db, role };
+}
+
+async function openSystemClient(source: Record<string, string | undefined>): Promise<DatabaseClient> {
+  const client = createDatabaseClient("lobbystack_system", { ...source, LOBBYSTACK_SYSTEM_POOL_MAX: source.LOBBYSTACK_SYSTEM_POOL_MAX ?? "4" });
+  try {
+    await assertDatabaseRole(client, { NODE_ENV: "production" });
+    return client;
+  } catch (error) {
+    await client.pool.end();
+    throw error;
+  }
+}
+
+/** Internal system work started from the app connection runs on its own login, never on the app's. */
+async function internalSystemClient(origin: DatabaseOrigin): Promise<DatabaseClient> {
+  const source = { ...process.env, ...origin.source };
+  const appTarget = new URL(roleDatabaseUrl("lobbystack_app", origin.source));
+  const systemTarget = new URL(roleDatabaseUrl("lobbystack_system", source));
+  if (appTarget.hostname !== systemTarget.hostname || appTarget.port !== systemTarget.port || appTarget.pathname !== systemTarget.pathname) {
+    throw new Error("LOBBYSTACK_SYSTEM_DATABASE_MISMATCH");
+  }
+  if (!origin.system) {
+    const opening = openSystemClient(source);
+    origin.system = opening;
+    // Check again on the next call instead of remembering a failure.
+    opening.catch(() => { if (origin.system === opening) origin.system = undefined; });
+  }
+  return await origin.system;
 }
 
 export function createDatabaseClients(
@@ -121,19 +207,7 @@ export async function withBusinessTransaction<T>(
 ): Promise<T> {
   const origin = databaseSources.get(db);
   if (context.actorType === "system" && origin?.role === "lobbystack_app") {
-    const source = { ...process.env, ...origin.source };
-    const appTarget = new URL(roleDatabaseUrl("lobbystack_app", origin.source));
-    const systemTarget = new URL(roleDatabaseUrl("lobbystack_system", source));
-    if (appTarget.hostname !== systemTarget.hostname || appTarget.port !== systemTarget.port || appTarget.pathname !== systemTarget.pathname) {
-      throw new Error("LOBBYSTACK_SYSTEM_DATABASE_MISMATCH");
-    }
-    const internal = createDatabaseClient("lobbystack_system", source);
-    try {
-      await assertDatabaseRole(internal, { NODE_ENV: "production" });
-      return await withBusinessTransaction(internal.db, context, callback, options);
-    } finally {
-      await internal.pool.end();
-    }
+    return await withBusinessTransaction((await internalSystemClient(origin)).db, context, callback, options);
   }
   const maxRetries = options.maxRetries ?? 3;
   const tracer = getTracer("lobbystack-db");
