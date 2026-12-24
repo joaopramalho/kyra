@@ -1,5 +1,8 @@
+"use client"
+
 import type { ReactNode } from "react"
 
+import { usePageTitle } from "@/lib/use-page-title"
 import { cn } from "@/lib/utils"
 
 type PageHeaderProps = {
@@ -10,6 +13,7 @@ type PageHeaderProps = {
 }
 
 export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
+  usePageTitle(typeof title === "string" ? title : null)
   return (
     <div className={cn("flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-6", className)}>
       <div className="flex min-w-0 flex-col gap-1">
