@@ -2,12 +2,12 @@ import { expect, test } from "@playwright/test";
 
 test("login and signup pages expose accessible auth forms", async ({ page }) => {
   await page.goto("/en/login");
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByLabel("Lead My Company")).toBeVisible();
   await expect(page.getByLabel("Email")).toBeVisible();
   await expect(page.getByLabel("Password")).toBeVisible();
   await expect(page.getByRole("link", { name: "Create one" })).toHaveAttribute("href", "/en/signup");
-  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCSS("border-radius", "26px");
+  await expect(page.getByRole("button", { name: "Sign in" })).toHaveCSS("border-radius", "14px");
 
   await page.goto("/en/signup");
   await expect(page.getByRole("heading", { name: "Create your account" })).toBeVisible();
@@ -32,7 +32,7 @@ test("an explicit query locale replaces a stale browser choice after redirect", 
   await page.goto("/login?lng=fr");
 
   await expect(page).toHaveURL(/\/fr\/login$/);
-  await expect(page.getByRole("heading", { name: "Bon retour" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
   await expect.poll(() => page.evaluate(() => localStorage.getItem("lobbystack.locale"))).toBe("fr");
 });
 
@@ -40,7 +40,7 @@ test("auth layout preserves the original mobile composition", async ({ page }) =
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/en/login");
 
-  await expect(page.getByRole("heading", { name: "Welcome back" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   const submitBox = await page.getByRole("button", { name: "Sign in" }).boundingBox();
   expect(submitBox?.width ?? 0).toBeGreaterThan(300);
   await expect(page.getByRole("contentinfo")).toContainText("Terms");
