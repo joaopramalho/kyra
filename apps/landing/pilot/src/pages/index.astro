@@ -12,6 +12,7 @@ import PhoneBar from "../components/PhoneBar.astro"
 import { bookingUrl, demoPhone } from "../../site.config.mjs"
 ---
 <Layout interactive title="Every missed call could be your next job" description="An AI receptionist for HVAC, plumbing and electrical companies. Lead My Company answers the calls you can't get to and hands you each one as a lead, ready to call back.">
+  <div class="opening">
   <section class="hero">
     <p class="eyebrow">AI receptionist for HVAC, plumbing and electrical companies</p>
     <h1>Every missed call could be your next job.</h1>
@@ -24,6 +25,7 @@ import { bookingUrl, demoPhone } from "../../site.config.mjs"
   </section>
 
   <ExampleCall />
+  </div>
   <Calculator />
   <Steps />
   <Control />
@@ -45,9 +47,11 @@ import { bookingUrl, demoPhone } from "../../site.config.mjs"
   import "../scripts/calculator.ts"
   import "../scripts/film.ts"
   import "../scripts/phoneBar.ts"
+  import "../scripts/tabs.ts"
 </script>
 <style>
-  .hero { padding: clamp(28px, 9vh, 104px) var(--gutter) clamp(24px, 5vh, 56px); background: var(--wash); }
+  .opening { padding: clamp(28px, 9vh, 104px) var(--gutter) clamp(72px, 12vh, 128px); background: var(--wash); }
+  .hero { padding-bottom: clamp(56px, 10vh, 104px); }
   .eyebrow { margin: 0 0 16px; font-size: clamp(16px, 1.4vw, 20px); font-weight: 600; line-height: 1.35; color: var(--blue); }
   h1 { margin: 0; max-width: 11.5em; font-size: clamp(42px, 7.4vw, 112px); font-weight: 600; line-height: 1; letter-spacing: -0.04em; text-wrap: balance; }
   .pitch { max-width: 30em; margin: clamp(16px, 3vh, 32px) 0 clamp(20px, 3vh, 32px); font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; color: var(--text); }
@@ -61,5 +65,12 @@ import { bookingUrl, demoPhone } from "../../site.config.mjs"
   .close .button.secondary { background: transparent; color: #fff; border-color: #8ea4ff; }
   .close .button.secondary:hover { background: #17244d; }
   .close :global(a:focus-visible) { outline-color: #fff; }
+  /* Desktop: ExampleCall's own box dissolves, so its lead card can sit beside the
+     hero while the call that produced it runs underneath. */
+  @media (min-width: 1024px) {
+    .opening { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); column-gap: clamp(40px, 6vw, 104px); align-items: center; padding-top: clamp(28px, 7vh, 72px); }
+    .hero { grid-column: 1; grid-row: 1; padding-bottom: 0; }
+    h1 { font-size: clamp(56px, 5.9vw, 96px); }
+  }
   @media (max-width: 560px) { .actions .button { width: 100%; justify-content: center; } }
 </style>

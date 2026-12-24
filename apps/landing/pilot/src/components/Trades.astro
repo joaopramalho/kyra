@@ -11,35 +11,39 @@ const calls = [
     <h2 id="trades-title">Built for the calls you get</h2>
     <p>Example calls, and what you’d get from each one.</p>
   </div>
-  <ul>
-    {calls.map(({ trade, said, lead }) => (
-      <li>
-        <h3>{trade}</h3>
-        <blockquote>“{said}”</blockquote>
-        <dl>{lead.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
-      </li>
-    ))}
-  </ul>
+  <!-- tabs.ts adds the tab roles and hides the calls not chosen. Without a script every call shows. -->
+  <div class="tabs" data-tabs aria-labelledby="trades-title" hidden>
+    {calls.map(({ trade }) => <button type="button" id={`tab-${trade.toLowerCase()}`} aria-controls={`call-${trade.toLowerCase()}`}>{trade}</button>)}
+  </div>
+  {calls.map(({ trade, said, lead }) => (
+    <div class="call" id={`call-${trade.toLowerCase()}`}>
+      <h3>{trade}</h3>
+      <blockquote>“{said}”</blockquote>
+      <dl>{lead.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    </div>
+  ))}
 </section>
 <style>
   .trades { padding: clamp(72px, 12vh, 128px) var(--gutter); }
-  .head { margin-bottom: clamp(32px, 5vh, 56px); }
+  .head { margin-bottom: 28px; }
   h2 { margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
   .head p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; color: var(--text); }
-  ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  li { display: grid; grid-template-rows: auto 1fr auto; gap: 16px; padding: 4px clamp(20px, 3vw, 48px); border-left: 1px solid var(--border); }
-  li:first-child { padding-left: 0; border-left: 0; }
-  li:last-child { padding-right: 0; }
-  h3 { margin: 0; font-size: 20px; font-weight: 600; color: var(--blue); }
-  blockquote { margin: 0 0 16px; font-family: var(--font-serif); font-size: clamp(26px, 2.4vw, 38px); line-height: 1.14; letter-spacing: -0.015em; }
-  dl { margin: 0; display: grid; gap: 12px; }
+  .tabs:not([hidden]) { display: flex; border-bottom: 1px solid var(--border); }
+  button { min-height: 48px; margin-bottom: -1px; padding: 0 clamp(12px, 2vw, 28px); border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+  button:hover { color: var(--blue); }
+  button[aria-selected="true"] { border-bottom-color: var(--blue); color: var(--blue); }
+  button:focus-visible, .call:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; border-radius: 8px; }
+  .call { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 20px clamp(32px, 6vw, 96px); align-items: center; padding: clamp(28px, 4vh, 44px) 0 0; }
+  .call[hidden] { display: none; }
+  h3 { grid-column: 1 / -1; margin: 0; font-size: 20px; font-weight: 600; color: var(--blue); }
+  .tabs:not([hidden]) ~ .call h3 { display: none; }
+  blockquote { margin: 0; font-family: var(--font-serif); font-size: clamp(28px, 3.4vw, 54px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
+  dl { margin: 0; display: grid; gap: 16px; }
   dt { font-size: 15px; color: var(--text); }
   dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
   @media (max-width: 860px) {
-    ul { grid-template-columns: minmax(0, 1fr); }
-    li, li:first-child, li:last-child { padding: 28px 0; border-left: 0; border-top: 1px solid var(--border); gap: 12px; }
-    li:last-child { padding-bottom: 0; }
-    blockquote { margin-bottom: 8px; }
-    dl { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+    .call { grid-template-columns: minmax(0, 1fr); }
+    dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
+  @media (max-width: 560px) { button { flex: 1 1 0; } }
 </style>

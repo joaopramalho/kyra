@@ -42,8 +42,9 @@ This supersedes the "Home page film" section above wherever they differ.
 - Colors live in `apps/landing/src/layouts/pilot.astro`: white and pale blue backgrounds, dark text, navy only behind the closing call to action. The contact and legal pages share them; their text did not change.
 - The logo file uses the approved light-background artwork. Its URL carries `?v=2`, so nobody sees a cached white-text logo on white.
 - `Control.astro` and `Questions.astro` describe current product behavior (pricing, transfer, emergencies, booking, Spanish). Check `packages/shared/src/assistant.ts` and `transferPolicy.ts` before editing them. The receptionist tells callers to call 911; it never calls 911 itself.
-- **Before launch:** `Control.astro` holds a visible photo placeholder (`data-placeholder="technician-photo"`). Replace it with a real photo, and add the file to `publicFiles` and the allowed extensions in `scripts/verify-pilot-static.mjs`.
-- Scripts on the home page: the calculator, the film player and `phoneBar.ts`, which hides the phone action bar while the same buttons are already on screen.
+- `photo/technician.webp` is AI-generated (ElevenLabs, 2026-12-24) and shows no real person or customer. Do not caption it as one. The gate lists every photo by name.
+- From 1024px the lead card sits beside the hero and the call runs underneath; below that they stack. Under 860px the calculator's result sits right below its sliders, so both fit one phone screen.
+- Scripts on the home page: the calculator, the film player, `tabs.ts` for the calls by trade (without it all three show) and `phoneBar.ts`, which hides the phone action bar while the same buttons are already on screen.
 
 ## Publishing
 

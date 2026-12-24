@@ -14,6 +14,8 @@ const fields = [
   ["Contact", "Mike, 555-0142"],
   ["Preferred time", "Tomorrow morning"],
 ] as const
+// Mike's number never breaks across lines.
+const keepNumber = (text: string) => text.split(/(555-0142)/).map((part) => part === "555-0142" ? <b>{part}</b> : part)
 ---
 <section class="example" aria-labelledby="example-title">
   <div class="head">
@@ -21,38 +23,54 @@ const fields = [
     <p>Example call</p>
   </div>
   <ol>
-    {lines.map(([who, text]) => <li class:list={{ ours: who !== "Caller" }}><span>{who}</span><p>{text}</p></li>)}
+    {lines.map(([who, text]) => <li class:list={{ ours: who !== "Caller" }}><span>{who}</span><p>{keepNumber(text)}</p></li>)}
   </ol>
   <div class="phone"><Ring /></div>
   <div class="card">
-    <h3>New lead</h3>
-    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    <div class="title"><h3>New lead</h3><span>Example</span><div class="mark"><Ring /></div></div>
+    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd>{keepNumber(value)}</dd></div>)}</dl>
     <p>Call Mike back when you’re off the ladder.</p>
   </div>
 </section>
 <style>
-  .example { padding: clamp(40px, 7vh, 72px) var(--gutter) clamp(72px, 12vh, 128px); background: var(--wash); display: grid; grid-template-columns: minmax(0, 6fr) auto minmax(0, 5fr); gap: 40px clamp(24px, 4vw, 64px); align-items: center; }
-  .head { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding-top: clamp(32px, 5vh, 56px); border-top: 1px solid var(--border); }
+  .example { display: grid; gap: 28px; }
+  .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding-top: clamp(32px, 5vh, 56px); border-top: 1px solid var(--border); }
   h2 { margin: 0; font-size: clamp(30px, 3.6vw, 54px); font-weight: 600; line-height: 1.06; letter-spacing: -0.03em; }
   .head p { margin: 0; font-size: 16px; font-weight: 600; color: var(--blue); }
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
   li span { font-size: 15px; color: var(--text); }
-  li p { margin: 4px 0 0; font-family: var(--font-serif); font-size: clamp(26px, 2.5vw, 38px); line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+  li p { margin: 4px 0 0; font-family: var(--font-serif); font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
+  b { font-weight: inherit; white-space: nowrap; }
   .ours span { color: var(--blue); font-weight: 600; }
-  .ours p { font-family: inherit; font-size: clamp(20px, 1.7vw, 25px); font-weight: 600; line-height: 1.3; color: var(--blue); }
-  .phone { width: clamp(88px, 10vw, 148px); }
-  .phone :global(svg) { display: block; width: 100%; height: auto; }
-  .card { padding: clamp(24px, 2.4vw, 36px); background: #fff; border: 1px solid var(--border); border-radius: 20px; }
-  h3 { margin: 0 0 16px; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
-  dl { margin: 0; }
+  .ours p { font-family: inherit; font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--blue); }
+  .phone { width: 88px; justify-self: center; }
+  .mark { display: none; width: 72px; margin: -8px -8px -8px auto; }
+  .phone :global(svg), .mark :global(svg) { display: block; width: 100%; height: auto; }
+  .card { padding: clamp(24px, 2.2vw, 32px); background: #fff; border: 1px solid var(--border); border-radius: 20px; }
+  .title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h3 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
+  .title span { font-size: 15px; font-weight: 600; color: var(--blue); }
+  dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
   dl div { padding: 12px 0; border-top: 1px solid var(--border); }
   dt { font-size: 15px; color: var(--text); }
-  dd { margin: 2px 0 0; font-size: 20px; font-weight: 600; line-height: 1.35; }
+  dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
   .card > p { margin: 0; padding-top: 16px; border-top: 1px solid var(--border); font-size: 16px; line-height: 1.5; color: var(--text); }
-  @media (max-width: 860px) {
-    .example { grid-template-columns: minmax(0, 1fr); gap: 28px; }
-    .phone { width: 88px; justify-self: center; }
-    dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-    dd { font-size: 18px; }
+  /* From 700px the ring moves into the card, which takes the call's place beside it. */
+  @media (min-width: 700px) {
+    .example { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: center; }
+    .head { grid-column: 1 / -1; }
+    .phone { display: none; }
+    .mark { display: block; }
+    dl { grid-template-columns: minmax(0, 1fr); }
+  }
+  /* On desktop index.astro's grid places the card beside the hero. */
+  @media (min-width: 1024px) {
+    .example { display: contents; }
+    .card { grid-column: 2; grid-row: 1; }
+    dd { font-size: 20px; }
+    .head { grid-row: 2; margin-top: clamp(48px, 8vh, 88px); }
+    ol { grid-column: 1 / -1; grid-row: 3; margin-top: 32px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(20px, 2.4vw, 40px); }
+    li p { font-size: clamp(20px, 1.8vw, 28px); line-height: 1.2; }
+    .ours p { font-size: clamp(17px, 1.35vw, 21px); }
   }
 </style>
