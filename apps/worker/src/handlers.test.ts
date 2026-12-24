@@ -7,7 +7,7 @@ import { vi } from "vitest";
 import type { JobEnvelope } from "@lobbystack/contracts";
 import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteSentProductEventsBefore, expireProspectDemos, generateAffiliatePayoutRun, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markNotificationSent, loadLiveCallForPricing, recordCallProviderPricing, recordProductEvent, recordSmsProviderPricing, reconcileBillingProviderEvent, releaseNotificationDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, loadUnsettledLiveTransfer, settleLiveTransfer, getCachedBusinessSnapshot } from "@lobbystack/domain";
 import { claimOperatorNotificationDelivery, loadOperatorNotificationDelivery, markOperatorNotificationSent, queueDailyOperatorSummaries } from "@lobbystack/domain";
-import { cancelRetiredPhoneVerificationSend, queueOnboardingFollowupEmail } from "@lobbystack/domain";
+import { cancelRetiredPhoneVerificationSend, isNotificationDeliveryUnsettled, isOperatorNotificationDeliveryUnsettled, markKnowledgeDocumentFailed, queueOnboardingFollowupEmail } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
 
 vi.mock("@lobbystack/domain", async (importOriginal) => {
@@ -28,6 +28,9 @@ vi.mock("@lobbystack/domain", async (importOriginal) => {
     markAppointmentChangeOtpSent: vi.fn(),
     claimNotificationDelivery: vi.fn(),
     claimOperatorNotificationDelivery: vi.fn(),
+    isNotificationDeliveryUnsettled: vi.fn(),
+    isOperatorNotificationDeliveryUnsettled: vi.fn(),
+    markKnowledgeDocumentFailed: vi.fn(),
     cancelRetiredPhoneVerificationSend: vi.fn(),
     queueOnboardingFollowupEmail: vi.fn(),
     claimNumberProvisioning: vi.fn(),
@@ -62,6 +65,7 @@ afterEach(() => {
 });
 
 import { handleJob } from "./handlers";
+import { RetryLaterError } from "./jobFailure";
 
 function billingJob(payload: Record<string, unknown>): JobEnvelope {
   return {
@@ -631,20 +635,90 @@ describe("worker handlers", () => {
     expect(queueDailyOperatorSummaries).toHaveBeenCalledWith(domain, { businessId });
   });
 
-  it("does not call a provider when another worker owns the notification lease", async () => {
+  it("retries later without calling a provider while another worker owns the notification lease", async () => {
     const businessId = randomUUID();
     const notificationId = randomUUID();
     vi.mocked(claimNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isNotificationDeliveryUnsettled).mockResolvedValue(true);
     const sendSms = vi.fn();
 
-    const result = await handleJob({ ...notificationJob({ notificationId }), businessId }, {
+    await expect(handleJob({ ...notificationJob({ notificationId }), businessId }, {
       domain: { db: undefined as never },
       twilio: { sendSms },
-    });
+    })).rejects.toThrow(RetryLaterError);
+
+    expect(sendSms).not.toHaveBeenCalled();
+    expect(resolveNotificationDelivery).not.toHaveBeenCalled();
+    expect(recordProductEvent).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ name: "workflow.failed" }));
+  });
+
+  it("skips a notification only once its delivery ended", async () => {
+    const businessId = randomUUID();
+    const notificationId = randomUUID();
+    vi.mocked(claimNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isNotificationDeliveryUnsettled).mockResolvedValue(false);
+    const sendSms = vi.fn();
+
+    const result = await handleJob({ ...notificationJob({ notificationId }), businessId }, { domain: { db: undefined as never }, twilio: { sendSms } });
 
     expect(result).toEqual({ status: "skipped", entityId: notificationId });
     expect(sendSms).not.toHaveBeenCalled();
-    expect(resolveNotificationDelivery).not.toHaveBeenCalled();
+  });
+
+  it("retries an owner alert that a dead run left claimed", async () => {
+    const businessId = randomUUID();
+    const deliveryId = randomUUID();
+    vi.mocked(claimOperatorNotificationDelivery).mockResolvedValue(false);
+    vi.mocked(isOperatorNotificationDeliveryUnsettled).mockResolvedValue(true);
+    const sendTemplate = vi.fn();
+    const job = { ...notificationJob({ operatorDeliveryId: deliveryId }), businessId };
+
+    await expect(handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } })).rejects.toThrow(RetryLaterError);
+    vi.mocked(isOperatorNotificationDeliveryUnsettled).mockResolvedValue(false);
+    await expect(handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } })).resolves.toEqual({ status: "skipped", entityId: deliveryId });
+    expect(sendTemplate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ code: "123456" }, 11 * 60_000, false],
+    [{ code: "123456" }, 9 * 60_000, true],
+    [{ url: "https://example.test/reset" }, 11 * 60_000, true],
+    [{ url: "https://example.test/reset" }, 61 * 60_000, false],
+  ])("sends a sign-in email only while it still works (%o after %i ms)", async (variables, age, sent) => {
+    const sendTemplate = vi.fn().mockResolvedValue({ messageId: "email-1" });
+    const job = { ...notificationJob({ template: "password_reset", to: "a@example.test", subject: "Reset", variables }), type: "email.send" as const, businessId: null };
+    await handleJob(job, { domain: { db: undefined as never }, email: { sendTemplate } }, { queuedAtMs: Date.now() - age });
+    expect(sendTemplate).toHaveBeenCalledTimes(sent ? 1 : 0);
+  });
+
+  it("does not record a workflow event for every live update", async () => {
+    const publish = vi.fn().mockResolvedValue(1);
+    await handleJob({ ...notificationJob({ type: "message.upserted" }), type: "realtime.publish" }, { domain: { db: undefined as never }, realtime: { publish } as never });
+    expect(publish).toHaveBeenCalledOnce();
+    expect(recordProductEvent).not.toHaveBeenCalled();
+  });
+
+  it("treats a missing Twilio price as not ready yet", async () => {
+    const twilio = { sendSms: vi.fn(), getCallPricing: vi.fn().mockResolvedValue({}), getMessagePricing: vi.fn().mockResolvedValue({ providerNumSegments: 1 }) };
+    await expect(handleJob(pricingJob("call.syncPrice", { providerCallId: "CA123", providerCallStatus: "completed" }), { domain: { db: undefined as never }, twilio })).rejects.toThrow(RetryLaterError);
+    await expect(handleJob(pricingJob("sms.syncPrice", { providerMessageId: "SM123", providerStatus: "delivered" }), { domain: { db: undefined as never }, twilio })).rejects.toThrow(RetryLaterError);
+  });
+
+  it("marks an unreadable document failed on the last attempt only", async () => {
+    const businessId = randomUUID();
+    const rows = Object.assign(Promise.resolve([{ objectKey: "key", contentType: "application/zip" }]), {});
+    const chain: Record<string, unknown> = {};
+    for (const method of ["select", "from", "innerJoin", "where"]) chain[method] = () => chain;
+    chain.limit = () => rows;
+    chain.execute = async () => undefined;
+    const domain = { db: { transaction: async (run: (tx: unknown) => Promise<unknown>) => await run(chain) } as never };
+    const job = { ...notificationJob({ documentId: "document-1" }), type: "knowledge.extractDocument" as const, queue: "bulk" as const, businessId };
+    const storage = { getObject: vi.fn().mockResolvedValue(new Uint8Array([1])) } as never;
+
+    await expect(handleJob(job, { domain, storage }, { isFinalAttempt: false })).rejects.toThrow("Unsupported");
+    expect(markKnowledgeDocumentFailed).not.toHaveBeenCalled();
+    await expect(handleJob(job, { domain, storage }, { isFinalAttempt: true })).rejects.toThrow("Unsupported");
+    expect(markKnowledgeDocumentFailed).toHaveBeenCalledWith(domain, { businessId, documentId: "document-1", error: "This file type isn't supported." });
   });
 
   it("releases the notification lease when provider delivery fails", async () => {

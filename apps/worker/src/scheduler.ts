@@ -1,13 +1,15 @@
+import type { ScheduleNeeds } from "@lobbystack/domain";
 import { createQueue, type JobQueue, type JobType } from "@lobbystack/jobs";
 
 export async function configureSchedulers(
   queues = new Map<JobQueue, ReturnType<typeof createQueue>>(),
   businessIds: readonly string[] = [],
+  loadNeeds?: (businessId: string) => Promise<ScheduleNeeds>,
 ): Promise<void> {
-  const schedules: Array<{ queue: JobQueue; name: string; type: JobType; every: number }> = [
+  const schedules: Array<{ queue: JobQueue; name: string; type: JobType; every: number; needs?: keyof ScheduleNeeds; formerQueue?: JobQueue }> = [
     { queue: "maintenance", name: "privacy-retention-sweep", type: "privacy.scrubMessage", every: 60 * 60_000 },
     { queue: "maintenance", name: "pending-upload-cleanup", type: "privacy.cleanupPendingUpload", every: 15 * 60_000 },
-    { queue: "default", name: "calendar-reconcile", type: "calendar.reconcileBusiness", every: 15 * 60_000 },
+    { queue: "calendar", name: "calendar-reconcile", type: "calendar.reconcileBusiness", every: 15 * 60_000, needs: "calendar", formerQueue: "default" },
     { queue: "maintenance", name: "phone-number-reclaim", type: "phoneNumber.reclaim", every: 60 * 60_000 },
     { queue: "maintenance", name: "operator-daily-summary", type: "notification.dailySummary", every: 60_000 },
     { queue: "maintenance", name: "telemetry-flush", type: "telemetry.flush", every: 60_000 },
@@ -15,7 +17,7 @@ export async function configureSchedulers(
     { queue: "maintenance", name: "unit-economics-rollup", type: "billing.refreshUnitEconomics", every: 60 * 60_000 },
     { queue: "maintenance", name: "api-retention", type: "api.retention", every: 60 * 60_000 },
     // Kyra Tier 3 automations + owner brief. Each send is claimed on a unique key, so ticks are cheap and safe.
-    { queue: "default", name: "assistant-sweep", type: "assistant.sweep", every: 5 * 60_000 },
+    { queue: "default", name: "assistant-sweep", type: "assistant.sweep", every: 5 * 60_000, needs: "automations" },
   ];
   const payoutQueue = queues.get("maintenance");
   if (payoutQueue) {
@@ -23,12 +25,20 @@ export async function configureSchedulers(
     await payoutQueue.upsertJobScheduler("affiliate-payout", { every: 24 * 60 * 60_000 }, { name: "affiliate.generatePayoutRun", data: { jobId: "affiliate-payout", type: "affiliate.generatePayoutRun", queue: "maintenance", businessId: null, payload: {}, trace: {}, idempotencyKey: "affiliate-payout", scheduled: true, recurring: true } });
   }
   for (const businessId of businessIds) {
+    // When unsure, keep the job: running it for nothing is cheap, missing it isn't.
+    const needs = await loadNeeds?.(businessId).catch(() => undefined);
     for (const schedule of schedules) {
       const queue = queues.get(schedule.queue);
       if (!queue) {
         continue;
       }
       const name = `${schedule.name}:${businessId}`;
+      // A schedule lives in Redis until removed, so the old queue would keep running it as well.
+      if (schedule.formerQueue) await queues.get(schedule.formerQueue)?.removeJobScheduler(name);
+      if (schedule.needs && needs?.[schedule.needs] === false) {
+        await queue.removeJobScheduler(name);
+        continue;
+      }
       await queue.upsertJobScheduler(name, { every: schedule.every }, { name: schedule.type, data: { jobId: name, type: schedule.type, queue: schedule.queue, businessId, payload: {}, trace: {}, idempotencyKey: name, scheduled: true, recurring: true } });
     }
   }

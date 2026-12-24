@@ -221,8 +221,8 @@ export async function finishLiveCall(context: DomainContext, input: { businessId
       if (seconds > 0 || input.end === "connection_lost") await enqueueLiveRecordingInTransaction(tx, { businessId: input.businessId, callId: input.callId, durationMs: Math.round((input.measuredSeconds ?? seconds) * 1_000), attempt: 0 });
       if (seconds === 0) return;
       // Twilio bills the SIP leg separately. Ask the worker to find that call and
-      // record Twilio's price, the way the Media Streams path did.
-      if (channel === "voice") await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, payload: { callId: input.callId, providerCallStatus: "completed" } });
+      // record Twilio's price, which Twilio publishes a few minutes after hangup.
+      if (channel === "voice") await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, availableAt: new Date(Date.now() + 5 * 60_000), payload: { callId: input.callId, providerCallStatus: "completed" } });
       await recordUnitEconomicsEventInTransaction(tx, {
         businessId: input.businessId,
         eventKey: `voice_ai:live_session:${input.callId}`,

@@ -48,6 +48,18 @@ export class SmtpEmailProvider {
   }
 }
 
+/** Says only whether the provider answered, and with which status. */
+class EmailProviderError extends Error {
+  override name = "EmailProviderError";
+  readonly status: number | undefined;
+  readonly code: string | undefined;
+
+  constructor(input: { status?: number; code?: string }) {
+    super("EMAIL_PROVIDER_UNAVAILABLE");
+    this.status = input.status;
+    this.code = input.code;
+  }
+}
 
 /**
  * Transactional email over Resend HTTPS. Reuses the SMTP provider's templates
@@ -91,18 +103,18 @@ export class ResendTransactionalEmailProvider {
         },
         body: JSON.stringify(payload),
       });
-      if (!response.ok) throw new Error("EMAIL_PROVIDER_UNAVAILABLE");
+      if (!response.ok) throw new EmailProviderError({ status: response.status });
       const result: unknown = await response.json();
       const messageId = result !== null && typeof result === "object" && "id" in result
         ? (result as { id: unknown }).id
         : undefined;
       if (typeof messageId !== "string" || messageId.length === 0) {
-        throw new Error("EMAIL_PROVIDER_UNAVAILABLE");
+        throw new EmailProviderError({});
       }
       return { messageId };
-    } catch {
+    } catch (error) {
       // Do not leak credentials, recipients or provider responses into job logs.
-      throw new Error("EMAIL_PROVIDER_UNAVAILABLE");
+      throw error instanceof EmailProviderError ? error : new EmailProviderError({ code: "EMAIL_NETWORK_ERROR" });
     }
   }
 }

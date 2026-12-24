@@ -218,7 +218,7 @@ export const outboxMessageSchema = z.object({
   trace: traceContextSchema,
 });
 
-export const jobQueues = ["critical", "default", "bulk", "maintenance"] as const;
+export const jobQueues = ["critical", "default", "calendar", "bulk", "maintenance"] as const;
 export type JobQueue = (typeof jobQueues)[number];
 
 export const jobTypes = [
