@@ -4,15 +4,16 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, Calendar, Ellipsis, Mail, MessageSquare, RotateCcw, ShieldBan, ShieldCheck, ThumbsDown, Trash2, Trophy, UsersRound } from "lucide-react";
+import { Calendar, Ellipsis, Mail, MessageSquare, RotateCcw, ShieldBan, ShieldCheck, ThumbsDown, Trash2, Trophy, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
+import { BackLink } from "@/components/back-link";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { LeadStatusBadge, type LeadStatus } from "@/components/lead-status";
+import { VisitStatusBadge } from "@/components/visit-status";
 import { PhoneLink } from "@/components/phone-link";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -52,26 +53,6 @@ type Detail = {
 
 function dateTime(value: string, locale: string, dateOnly = false): string {
   return new Intl.DateTimeFormat(locale, dateOnly ? { dateStyle: "medium" } : { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
-}
-
-function appointmentStatusVariant(status: string): "default" | "secondary" | "destructive" {
-  if (["cancelled", "canceled"].includes(status.toLowerCase())) return "destructive";
-  if (["confirmed", "completed"].includes(status.toLowerCase())) return "default";
-  return "secondary";
-}
-
-function humanize(value: string): string {
-  return value.trim().replace(/[_:]+/g, " ").replace(/\s+/g, " ").toLowerCase().replace(/^\w/, (character) => character.toUpperCase());
-}
-
-function appointmentStatusLabel(status: string, t: ReturnType<typeof useTranslation<"contacts">>["t"]): string {
-  const key = status.toLowerCase();
-  if (key === "booked") return t("detail.appointments.booked");
-  if (key === "confirmed") return t("detail.appointments.confirmed");
-  if (key === "completed") return t("detail.appointments.completed");
-  if (key === "cancelled" || key === "canceled") return t("detail.appointments.cancelled");
-  if (key === "pending") return t("detail.appointments.pending");
-  return humanize(status);
 }
 
 export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
@@ -125,10 +106,10 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   if (businesses.isLoading || detail.isLoading) return <DetailSkeleton />;
   const data = detail.data;
   if (businesses.isError || (detail.isError && requestStatus(detail.error) !== 404)) {
-    return <div className="flex flex-col gap-6"><BackLink label={t("detail.backToList")} /><LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : detail.refetch())} retrying={detail.isFetching} title={t("detail.loadFailed")} /></div>;
+    return <div className="flex flex-col gap-6"><BackLink href="/contacts">{t("detail.backToList")}</BackLink><LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : detail.refetch())} retrying={detail.isFetching} title={t("detail.loadFailed")} /></div>;
   }
   if (!data?.contact) {
-    return <div className="flex flex-col gap-6"><BackLink label={t("detail.backToList")} /><EmptyState title={t("detail.notFound")}>{t("detail.notFoundDescription")}</EmptyState></div>;
+    return <div className="flex flex-col gap-6"><BackLink href="/contacts">{t("detail.backToList")}</BackLink><EmptyState title={t("detail.notFound")}>{t("detail.notFoundDescription")}</EmptyState></div>;
   }
   const contact = data.contact;
   const phone = contact.phone ? formatPhoneNumberDisplay(contact.phone, i18n.language) : null;
@@ -142,7 +123,7 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-col gap-5">
-        <BackLink label={t("detail.backToList")} />
+        <BackLink href="/contacts">{t("detail.backToList")}</BackLink>
         <header className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
@@ -207,10 +188,6 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   );
 }
 
-function BackLink({ label }: { label: string }) {
-  return <Link className="type-body-muted inline-flex w-fit items-center gap-1.5 transition-colors hover:text-foreground" href="/contacts"><ArrowLeft className="size-4" />{label}</Link>;
-}
-
 function VisitRow({ visit, locale }: { visit: Detail["appointments"][number]; locale: string }) {
   const { t } = useTranslation("contacts");
   return (
@@ -220,7 +197,7 @@ function VisitRow({ visit, locale }: { visit: Detail["appointments"][number]; lo
         <p className="text-[15px] font-medium">{visit.serviceName}</p>
         <p className="text-sm text-muted-foreground">{t("detail.visitLine", { time: new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone: visit.timezone }).format(new Date(visit.startsAt)), staff: visit.staffName })}</p>
       </div>
-      <Badge variant={appointmentStatusVariant(visit.status)}>{appointmentStatusLabel(visit.status, t)}</Badge>
+      <VisitStatusBadge status={visit.status} />
     </div>
   );
 }

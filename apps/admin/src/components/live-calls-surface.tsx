@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import { CallRow, type CallSummary } from "@/components/call-row";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
+import { FilterTabs } from "@/components/filter-tabs";
 import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -76,15 +77,7 @@ export function LiveCallsSurface() {
       <PageHeader actions={<LiveCount businessId={businessId} />} description={t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <SearchField label={t("filters.searchPlaceholder")} onChange={(value) => { setTerm(value); setLimit(PAGE); }} value={term} />
-        <div aria-label={t("filters.result")} className="flex flex-wrap gap-1 max-md:rounded-2xl max-md:bg-muted max-md:p-1" role="group">
-          {filters.map(({ key }) => (
-            <button
-              aria-pressed={filter === key}
-              className="h-9 rounded-full px-3.5 text-sm max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px] font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background"
-              key={key} onClick={() => setFilter(key)} type="button"
-            >{t(`filters.${key}`)}</button>
-          ))}
-        </div>
+        <FilterTabs label={t("filters.result")} onChange={setFilter} options={filters.map(({ key }) => ({ value: key, label: t(`filters.${key}`) }))} value={filter} />
       </div>
       {failed ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : calls.refetch())} retrying={calls.isFetching || businesses.isFetching} title={t("page.loadFailed")} />
         : !calls.data ? <div className="flex flex-col gap-3"><Skeleton className="h-6 w-28" /><Skeleton className="h-80 rounded-xl" /></div>

@@ -19,12 +19,12 @@ export function SectionBlock({
   className,
 }: SectionBlockProps) {
   return (
-    <section className={`flex flex-col gap-5 outline-none ${className ?? ""}`} {...(id ? { id, tabIndex: -1 } : {})}>
+    <section className={`flex flex-col gap-3 outline-none ${className ?? ""}`} {...(id ? { id, tabIndex: -1 } : {})}>
       <div className="flex items-start justify-between gap-4">
-        <div className="flex flex-col gap-1">
+        <div>
           <h2 className="type-section-title">{title}</h2>
           {description && (
-            <p className="type-section-description">{description}</p>
+            <p className="mt-1 max-w-prose text-sm leading-6 text-muted-foreground">{description}</p>
           )}
         </div>
         {action && <div className="shrink-0">{action}</div>}

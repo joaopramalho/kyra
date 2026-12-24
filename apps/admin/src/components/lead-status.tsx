@@ -4,23 +4,23 @@ import { useTranslation } from "react-i18next";
 import { Globe, Mail, MessageSquare, Phone, UserRound } from "lucide-react";
 
 import type { LeadSource, LeadStatus } from "../../../../packages/domain/src/server/leads";
-import { cn } from "@/lib/utils";
+import { StatusPill, type StatusTone } from "./status-pill";
 
 export type { LeadSource, LeadStatus };
 
-const tones: Record<LeadStatus, string> = {
-  needs_reply: "bg-signal text-signal-foreground",
-  open: "bg-signal-soft text-accent-foreground",
-  booked: "bg-success-soft text-success",
-  won: "bg-success text-background",
-  lost: "bg-muted text-muted-foreground",
-  blocked: "bg-destructive/10 text-destructive",
+const tones: Record<LeadStatus, StatusTone> = {
+  needs_reply: "attention",
+  open: "open",
+  booked: "success",
+  won: "won",
+  lost: "quiet",
+  blocked: "danger",
 };
 const icons: Record<LeadSource, typeof Phone> = { call: Phone, sms: MessageSquare, web_chat: Globe, email: Mail };
 
 export function LeadStatusBadge({ status, className }: { status: LeadStatus; className?: string }) {
   const { t } = useTranslation("contacts");
-  return <span className={cn("inline-flex h-6 w-fit shrink-0 items-center rounded-full px-2.5 text-xs font-medium", tones[status], className)}>{t(`status.${status}`)}</span>;
+  return <StatusPill className={className} tone={tones[status]}>{t(`status.${status}`)}</StatusPill>;
 }
 
 /** How the person got in touch. Every way they used, because one lead can call and email. */
