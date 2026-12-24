@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   getCoreRowModel,
   useReactTable,
@@ -58,9 +59,11 @@ export function LiveContactsSurface() {
   const { t: tCalls } = useTranslation("calls");
   const telemetry = useTelemetry();
   const queryClient = useQueryClient();
-  const [search, setSearch] = useState("");
+  const linkedSearch = useSearchParams()?.get("search") ?? "";
+  const [search, setSearch] = useState(linkedSearch);
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
+  useEffect(() => { if (linkedSearch) { setSearch(linkedSearch); setFilter("all"); setPagination((current) => ({ ...current, pageIndex: 0 })); } }, [linkedSearch]);
   const [pendingBlock, setPendingBlock] = useState<PendingBlock | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
   const businesses = useQuery({

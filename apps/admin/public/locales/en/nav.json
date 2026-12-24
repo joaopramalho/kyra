@@ -23,14 +23,49 @@
     "openTasks_other": "{{count}} callers need you"
   },
   "search": {
-    "none": "Nothing found. Try a shorter name or part of the number.",
-    "placeholder": "Lead name, phone number or page",
+    "none": "Check the spelling, or try part of a name or phone number.",
+    "noneTitle": "Nothing matches “{{term}}”",
+    "placeholder": "Search leads, calls, appointments or settings",
     "open": "Search",
-    "pagesPlaceholder": "Find a page",
-    "pages": "Pages",
+    "pagesPlaceholder": "Find a page or setting",
+    "pages": "Go to",
+    "recentLeads": "Recent leads",
     "unnamed": "Unknown caller",
-    "failed": "Leads couldn't be searched. Check your connection and try again.",
-    "searching": "Searching…"
+    "failed": "Some results couldn't load.",
+    "searching": "Searching…",
+    "results": "Search results",
+    "count_one": "{{count}} result",
+    "count_other": "{{count}} results",
+    "allLeads_one": "See {{formatted}} matching lead",
+    "allLeads_other": "See all {{formatted}} matching leads",
+    "allCalls_one": "See {{formatted}} matching call",
+    "allCalls_other": "See all {{formatted}} matching calls",
+    "hint": {
+      "move": "Move",
+      "open": "Open",
+      "close": "Close"
+    },
+    "actions": {
+      "service": "Add a service",
+      "rule": "Add a rule",
+      "document": "Upload a document",
+      "website": "Import a website",
+      "text": "Write an answer"
+    },
+    "keywords": {
+      "greeting": "hello welcome first words say message intro",
+      "transfer": "forward human person live call phone number owner",
+      "language": "english french spanish locale",
+      "booking": "schedule appointments instant request approve off",
+      "profile": "company name address website timezone time zone type",
+      "hours": "opening hours open closed schedule days weekend",
+      "calendar": "google calendar sync connect availability",
+      "addService": "new job offer create price duration",
+      "addRule": "new instruction behavior create",
+      "addDocument": "new file pdf knowledge add",
+      "addWebsite": "new site url link knowledge add scan",
+      "addText": "new question faq knowledge add snippet"
+    }
   },
   "sidebar": {
     "businessSlugFallback": "Workspace console",

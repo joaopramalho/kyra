@@ -1,6 +1,8 @@
 import type { ReactNode } from "react";
 
 type SectionBlockProps = {
+  /** Lets search open this section directly. */
+  id?: string;
   title: string;
   description?: ReactNode;
   children: ReactNode;
@@ -9,6 +11,7 @@ type SectionBlockProps = {
 };
 
 export function SectionBlock({
+  id,
   title,
   description,
   children,
@@ -16,7 +19,7 @@ export function SectionBlock({
   className,
 }: SectionBlockProps) {
   return (
-    <section className={`flex flex-col gap-5 ${className ?? ""}`}>
+    <section className={`flex flex-col gap-5 outline-none ${className ?? ""}`} {...(id ? { id, tabIndex: -1 } : {})}>
       <div className="flex items-start justify-between gap-4">
         <div className="flex flex-col gap-1">
           <h2 className="type-section-title">{title}</h2>

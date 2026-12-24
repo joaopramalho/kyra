@@ -49,7 +49,7 @@ import {
 } from "@/components/ui/sidebar";
 import { LiveUpgradePlanProvider } from "./live-upgrade-plan-provider";
 import { BillingPastDueBanner, type BillingPermissions } from "./billing-past-due-banner";
-import { WorkspaceSearch } from "./workspace-search";
+import { WorkspaceSearchButton, WorkspaceSearchProvider } from "./workspace-search";
 import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
@@ -148,12 +148,12 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         defaultOpen={getSidebarDefaultOpen()}
         style={{ "--sidebar-width": "15.5rem" } as React.CSSProperties}
       >
-        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} presence={presence} openTasks={openTasks} search={<WorkspaceSearch links={links} businessId={pilotBusinessId} />} />
+        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} presence={presence} openTasks={openTasks} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
         >
-          <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} search={<WorkspaceSearch compact links={links} businessId={pilotBusinessId} />} />
+          <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} />
           {!pilotMode && <DashboardUtilityBar />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
@@ -165,9 +165,10 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
       </SidebarProvider>
     </div>
   );
+  const searchable = <WorkspaceSearchProvider businessId={pilotBusinessId} links={links}>{shell}</WorkspaceSearchProvider>;
   return pilotMode
-    ? <UpgradePlanDialogProvider onOpen={() => undefined}>{shell}</UpgradePlanDialogProvider>
-    : <LiveUpgradePlanProvider>{shell}</LiveUpgradePlanProvider>;
+    ? <UpgradePlanDialogProvider onOpen={() => undefined}>{searchable}</UpgradePlanDialogProvider>
+    : <LiveUpgradePlanProvider>{searchable}</LiveUpgradePlanProvider>;
 }
 
 function BillingBanner() {
@@ -260,14 +261,14 @@ function OpenTasksBadge({ count }: { count: number }) {
   return <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-signal px-1.5 text-xs font-semibold text-signal-foreground tabular-nums"><span aria-hidden="true">{count}</span><span className="sr-only">{t("items.openTasks", { count })}</span></span>;
 }
 
-function MobileHeader({ search, presence }: { search: React.ReactNode; presence: React.ReactNode }) {
+function MobileHeader({ presence }: { presence: React.ReactNode }) {
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: getBusinesses });
   const { t } = useTranslation("common");
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 md:hidden">
       {presence ?? <BrandMark />}
       <span className="ph-mask min-w-0 flex-1 truncate text-[15px] font-semibold">{selectActiveBusiness(businesses.data?.businesses)?.name ?? t("appName")}</span>
-      {search}
+      <WorkspaceSearchButton variant="icon" />
     </header>
   );
 }
@@ -295,13 +296,12 @@ function MobileTabBar({ items, openTasks }: { items: NavigationItem[]; openTasks
   );
 }
 
-function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presence }: {
+function ReplacementSidebar({ user, pilotMode, groups, openTasks, presence }: {
   presence: React.ReactNode;
   user: DashboardShellProps["user"];
   pilotMode: boolean;
   groups: Omit<ReturnType<typeof useNavigationGroups>, "sections">;
   openTasks: number;
-  search: React.ReactNode;
 }) {
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
@@ -317,7 +317,8 @@ function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presen
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" />
         </div>
         <WorkspaceSwitcher allowCreate={!pilotMode} />
-        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:hidden">{search}</div>
+        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:hidden"><WorkspaceSearchButton /></div>
+        <div className="hidden justify-center group-data-[collapsible=icon]:flex"><WorkspaceSearchButton variant="icon" /></div>
       </SidebarHeader>
       <SidebarContent>
         <NavigationGroup activeHref={activeHref} items={general} openTasks={openTasks} title={t("nav:sidebar.general")} />

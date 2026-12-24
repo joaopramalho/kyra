@@ -141,7 +141,7 @@ export function LiveBusinessSettingsSurface() {
 
   return <div className="flex flex-col gap-10">
     {!canManage ? <p className="text-sm text-muted-foreground">{t("businessProfile.readOnly")}</p> : null}
-    <SectionBlock title={t("businessProfile.title")} description={t("businessProfile.description")}>
+    <SectionBlock id="business-profile" title={t("businessProfile.title")} description={t("businessProfile.description")}>
       <Surface className="p-5">
         <form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); if (canManage) saveProfile.mutate(); }}>
           <FieldGroup className="grid gap-6 md:grid-cols-2">
@@ -160,7 +160,7 @@ export function LiveBusinessSettingsSurface() {
       </Surface>
     </SectionBlock>
 
-    <SectionBlock title={t("businessHours.title")} description={t("businessHours.description")}>
+    <SectionBlock id="business-hours" title={t("businessHours.title")} description={t("businessHours.description")}>
       <Surface className="divide-y divide-border">
         {hoursDraft.map((row, dayOfWeek) => {
           const day = t(`businessHours.days.${dayOfWeek}`);

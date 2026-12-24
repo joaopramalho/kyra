@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -18,6 +19,7 @@ import { dayKey, formatDayHeading } from "@/lib/duration";
 import { requestJson } from "@/lib/request-json";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { cn } from "@/lib/utils";
+import { phoneSearchTerm } from "@/lib/workspace-search";
 
 type Business = { businessId: string; active: boolean };
 
@@ -34,10 +36,12 @@ const filters: Array<{ key: "all" | "booked" | "message" | "transferred" | "fail
 
 export function LiveCallsSurface() {
   const { i18n, t } = useTranslation("calls");
-  const [term, setTerm] = useState("");
-  const [search, setSearch] = useState("");
+  const linkedSearch = useSearchParams()?.get("search") ?? "";
+  const [term, setTerm] = useState(linkedSearch);
+  const [search, setSearch] = useState(linkedSearch);
   const [limit, setLimit] = useState(PAGE);
   const [filter, setFilter] = useState<(typeof filters)[number]["key"]>("all");
+  useEffect(() => { if (linkedSearch) { setTerm(linkedSearch); setSearch(linkedSearch); setFilter("all"); setLimit(PAGE); } }, [linkedSearch]);
   useEffect(() => {
     const timer = setTimeout(() => setSearch(term.trim()), 250);
     return () => clearTimeout(timer);
@@ -48,7 +52,7 @@ export function LiveCallsSurface() {
   const refetchInterval = useLiveRefresh(businessId, "calls", callEvents);
   const calls = useQuery({
     queryKey: ["calls", businessId, search, limit],
-    queryFn: ({ signal }) => requestJson<{ calls: CallSummary[] }>(`/api/calls?businessId=${encodeURIComponent(businessId!)}&limit=${limit}${search ? `&search=${encodeURIComponent(search)}` : ""}`, { signal }),
+    queryFn: ({ signal }) => requestJson<{ calls: CallSummary[] }>(`/api/calls?businessId=${encodeURIComponent(businessId!)}&limit=${limit}${search ? `&search=${encodeURIComponent(phoneSearchTerm(search))}` : ""}`, { signal }),
     enabled: Boolean(businessId),
     placeholderData: keepPreviousData,
     refetchInterval,
