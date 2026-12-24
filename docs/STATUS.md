@@ -1,5 +1,7 @@
 # Pilot release gate
 
+> This page records the first release gate, for the email pilot. Inbound voice, calendar booking, Stripe billing and the operator console came later. The gate runs on every pull request, so its latest run is the current evidence.
+
 **Pilot engineering gate verified.** Features remain frozen; this is not a deployment or real-provider-connectivity claim.
 
 ## Done
