@@ -3,8 +3,8 @@ import "@/styles/global.css"
 import { brand } from "@lobbystack/shared/brand"
 import { bookingUrl, signInUrl } from "../../pilot/site.config.mjs"
 
-interface Props { title: string; description: string; interactive?: boolean }
-const { title, description, interactive = false } = Astro.props
+interface Props { title: string; description: string; interactive?: boolean; indexable?: boolean }
+const { title, description, interactive = false, indexable = true } = Astro.props
 const canonicalPath = Astro.url.pathname === "/404/" ? "/404.html" : Astro.url.pathname
 // Only pages that ship a bundled script may run one.
 const scriptSource = interactive ? "'self'" : "'none'"
@@ -16,10 +16,20 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
-    <meta name="robots" content="noindex, nofollow" />
+    {!indexable && <meta name="robots" content="noindex, nofollow" />}
     <meta name="theme-color" content="#060C1B" />
     <meta http-equiv="Content-Security-Policy" content={csp} />
     <link rel="canonical" href={new URL(canonicalPath, brand.url).toString()} />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={brand.name} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:url" content={new URL(canonicalPath, brand.url).toString()} />
+    <meta property="og:image" content={new URL("/brand/share.png", brand.url).toString()} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Every missed call could be your next job. Lead My Company." />
+    <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="preload" as="font" type="font/woff2" href="/fonts/geist-latin-wght-normal.woff2" crossorigin="anonymous" />
     <title>{title} | {brand.name}</title>

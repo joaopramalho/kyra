@@ -31,4 +31,15 @@ This supersedes the "no JavaScript" and "18 files" statements above. The home pa
 - Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. That is the Google Calendar booking page, which opens on Google's site; its hours and form are managed there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
 - Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
 - Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values.
-- Unchanged: no forms, analytics or outbound connections, and all pages remain noindex.
+- Unchanged: no forms, analytics or outbound connections.
+
+## Publishing
+
+This section supersedes the noindex, robots and `[FILL]` notes above.
+
+- `Dockerfile.landing` builds the site, runs the gate and starts `apps/landing/server.mjs`, a small server with no dependencies, environment variables or secrets. It applies `_headers` and `_redirects`, sends `www` to the bare domain, answers `/health` and returns a real 404.
+- Pages are indexable, with `sitemap.xml` and a link-preview image (`brand/share.png`). The server adds `noindex` on every host except `leadmycompany.com`, so a preview address stays out of search. Only `404.html` is noindex in the HTML.
+- The gate now rejects any `[FILL]`, a blocked robots file, a stale sitemap or a noindex page.
+- Railway: create a service from this repository with `Dockerfile.landing` and health check `/health`. Set its watch paths to `/apps/landing/**`, `/packages/shared/**`, `/pnpm-lock.yaml` and `/Dockerfile.landing`. Check it on its Railway address, then move `leadmycompany.com` from `lmc-legal`. Keep `lmc-legal` running until the new site is confirmed: moving the domain back is the rollback.
+- The terms and privacy text was compared with the text live on `lmc-legal` on 2026-12-24 and matches.
+- `admin`, the worker and `migrator` have no watch paths, so every push to `lmc/v1` redeploys them, including pushes that only change this site.

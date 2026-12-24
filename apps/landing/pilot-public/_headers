@@ -3,7 +3,6 @@
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: DENY
-  X-Robots-Tag: noindex, nofollow
   Strict-Transport-Security: max-age=31536000
 
 /_astro/*

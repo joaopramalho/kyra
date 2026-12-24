@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - "apps/landing/**"
+      - "Dockerfile.landing"
       - "LICENSE"
       - "NOTICE"
       - "THIRD_PARTY_NOTICES.md"
@@ -11,6 +12,7 @@ on:
   pull_request:
     paths:
       - "apps/landing/**"
+      - "Dockerfile.landing"
       - "LICENSE"
       - "NOTICE"
       - "THIRD_PARTY_NOTICES.md"

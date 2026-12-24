@@ -7,9 +7,9 @@ import test from "node:test";
 import { verifyPilotStatic } from "./verify-pilot-static.mjs";
 
 const source=fileURLToPath(new URL("../dist",import.meta.url));
-test("published pilot artifact has six pages, one remaining placeholder page and preserved attribution",async()=>{
+test("published pilot artifact has six finished pages and preserved attribution",async()=>{
   const report=await verifyPilotStatic(source);
-  assert.equal(report.pages,6);assert.equal(report.placeholderPages,1);assert.equal(report.requiredAttributions,5);
+  assert.equal(report.pages,6);assert.equal(report.requiredAttributions,5);
   assert.equal(report.scripts,1);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
 });
 
@@ -26,12 +26,15 @@ for(const [name,mutate,reason] of [
   ["a script on another host",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace(/src="\/_astro\/([^"]+\.js)"/,'src="https://example.invalid/_astro/$1"'));},/ACTIVE_PUBLIC_ELEMENT/],
   ["inherited company claims",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8"))+"LobbyStack");},/INHERITED_PUBLIC_TEXT/],
   ["external images",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace("/brand/lmc-logo.svg","https://example.invalid/logo.svg"));},/EXTERNAL_STATIC_REFERENCE/],
-  ["removed placeholders",async root=>{const file=join(root,"cookie-policy/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("[FILL]","Example"));},/MISSING_LMC_PLACEHOLDER/],
+  ["an unfinished page",async root=>{const file=join(root,"cookie-policy/index.html");await writeFile(file,(await readFile(file,"utf8")).replace("Cookie Policy</h1>","[FILL]</h1>"));},/UNRESOLVED_PLACEHOLDER/],
   ["a changed booking link",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("calendar.app.google/","calendar.app.google/x"));},/EXTERNAL_STATIC_REFERENCE/],
   ["a changed contact detail",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("tel:+17542191002","tel:+15550100"));},/EXTERNAL_STATIC_REFERENCE/],
   ["a missing company address",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("22790-735",""));},/MISSING_CONTACT_DETAIL/],
-  ["unresolved legal placeholder",async root=>{const file=join(root,"terms/index.html");await writeFile(file,(await readFile(file,"utf8")).replace("Terms and Conditions","[FILL]"));},/UNRESOLVED_LEGAL_PLACEHOLDER/],
+  ["unresolved legal placeholder",async root=>{const file=join(root,"terms/index.html");await writeFile(file,(await readFile(file,"utf8")).replace("Terms and Conditions","[FILL]"));},/UNRESOLVED_PLACEHOLDER/],
   ["missing required SMS disclosure",async root=>{const file=join(root,"privacy/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("STOP","REMOVED"));},/MISSING_LEGAL_DISCLOSURE/],
+  ["a page hidden from search",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace("</head>",'<meta name="robots" content="noindex"></head>'));},/MISSING_PILOT_PAGE_CONTROL/],
+  ["blocked crawling",async root=>writeFile(join(root,"robots.txt"),"User-agent: *\nDisallow: /\n"),/INDEXING_BLOCKED/],
+  ["a stale sitemap",async root=>{const file=join(root,"sitemap.xml");await writeFile(file,(await readFile(file,"utf8")).replace("/contact/","/book/"));},/SITEMAP_OUT_OF_DATE/],
   ["changed license notices",async root=>writeFile(join(root,"attributions/NOTICE.txt"),"Changed notice"),/ALTERED_REQUIRED_ATTRIBUTION/],
   ["changed font bytes",async root=>writeFile(join(root,"fonts/geist-latin-wght-normal.woff2"),"Changed font"),/ALTERED_LOCAL_FONT/],
 ])test(`rejects ${name} in the deployable directory`,async()=>{

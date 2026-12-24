@@ -1,4 +1,28 @@
 ---
 import Layout from "@/layouts/pilot.astro"
+import { contactEmail } from "../../site.config.mjs"
 ---
-<Layout title="Cookie policy" description="Cookie policy for Lead My Company."><section class="document"><h1>Cookie policy</h1><h2>LMC legal entity</h2><p>[FILL]</p><h2>Cookie information</h2><p>[FILL]</p><h2>Contact</h2><p>[FILL]</p><h2>Effective date</h2><p>[FILL]</p></section></Layout>
+<Layout title="Cookie Policy" description="Which cookies and browser storage Lead My Company uses, and why.">
+  <section class="document">
+    <h1>Cookie Policy</h1>
+    <p><strong>Lead My Company</strong><br />Effective date: December 24, 2026<br />Last updated: December 24, 2026</p>
+
+    <h2>1. This Website</h2>
+    <p>leadmycompany.com does not set cookies, does not use browser storage, and does not run analytics or advertising trackers. The numbers you enter in the missed-call calculator stay in your browser and are not sent to us.</p>
+    <p>Our hosting provider processes technical information, such as IP addresses, to deliver pages and keep the site secure.</p>
+
+    <h2>2. The Lead My Company App</h2>
+    <p>If you sign in at app.leadmycompany.com, the app uses cookies and browser storage to:</p>
+    <ul><li>Keep you signed in and protect your account.</li><li>Remember preferences such as language, theme, and menu layout.</li><li>Keep your place in steps such as sign-up and verification.</li></ul>
+    <p>Blocking them may prevent you from signing in or using parts of the app.</p>
+
+    <h2>3. Other Services</h2>
+    <p>"Book a demo" opens a Google Calendar page. Google may set its own cookies there, under its own privacy policy.</p>
+
+    <h2>4. Your Choices</h2>
+    <p>You can delete or block cookies in your browser settings. If we add optional analytics or other non-essential technologies, we will update this policy and offer consent choices where the law requires them.</p>
+
+    <h2>5. Contact</h2>
+    <p>Lead My Company is operated by BONSES INOVA SIMPLES (I.S.), registered in Brazil under CNPJ 68.814.207/0001-33. Email <a href={`mailto:${contactEmail}`}>{contactEmail}</a> with any questions. Our <a href="/privacy/">Privacy Policy</a> explains how we handle personal information.</p>
+  </section>
+</Layout>

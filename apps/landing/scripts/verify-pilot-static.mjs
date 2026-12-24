@@ -30,7 +30,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
         await walk(path);continue;
       }
       if(!info.isFile())fail(`NON_FILE_IN_STATIC_ARTIFACT:${label}`);
-      if(!/\.(?:html|css|svg|woff2?|txt)$/.test(name)&&!["_headers","_redirects"].includes(name)&&!scriptFile.test(label))fail(`UNEXPECTED_STATIC_FILE:${label}`);
+      if(!/\.(?:html|css|svg|woff2?|txt)$/.test(name)&&!["_headers","_redirects"].includes(name)&&!["sitemap.xml","brand/share.png"].includes(label)&&!scriptFile.test(label))fail(`UNEXPECTED_STATIC_FILE:${label}`);
       if(upstream.test(label))fail(`INHERITED_ASSET_NAME:${label}`);
       files.push(label);
     }
@@ -39,7 +39,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
   const html=files.filter(file=>file.endsWith(".html")).sort();
   if(JSON.stringify(html)!==JSON.stringify([...pilotPages].sort()))fail("UNEXPECTED_PUBLIC_PAGE_INVENTORY");
   const fileSet=new Set(files);
-  const publicFiles=new Set(["_headers","_redirects","robots.txt","favicon.svg","brand/lmc-logo.svg",...fonts.keys(),...attributionFiles.keys()]);
+  const publicFiles=new Set(["_headers","_redirects","robots.txt","sitemap.xml","brand/share.png","favicon.svg","brand/lmc-logo.svg",...fonts.keys(),...attributionFiles.keys()]);
   for(const file of files)if(!pilotPages.includes(file)&&!publicFiles.has(file)&&!/^_astro\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.css$/.test(file)&&!scriptFile.test(file))fail(`UNDECLARED_STATIC_ASSET:${file}`);
   for(const [path,source] of fonts)if(!(await readFile(join(root,path))).equals(await readFile(join(repo,source))))fail("ALTERED_LOCAL_FONT");
   for(const [path,source] of attributionFiles){
@@ -55,10 +55,10 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
     const target=htmlPath(decodeURIComponent(url.pathname));
     if(!fileSet.has(target))fail(`MISSING_STATIC_REFERENCE:${from}:${target}`);
   }
-  let placeholderPages=0;
+  for(const path of ["sitemap.xml","brand/share.png"])if(!fileSet.has(path))fail(`MISSING_PUBLIC_FILE:${path}`);
   const loadedScripts=new Set();
   for(const file of files){
-    if(attributionFiles.has(file)||/\.woff2?$/.test(file))continue;
+    if(attributionFiles.has(file)||/\.(?:woff2?|png)$/.test(file))continue;
     const text=await readFile(join(root,file),"utf8");
     if(upstream.test(text))fail(`INHERITED_PUBLIC_TEXT:${file}`);
     if(/DATABASE_URL|postgres(?:ql)?:|REDIS_URL|GOOGLE_CLIENT_SECRET|RESEND_API_KEY|OPENAI_API_KEY/.test(text))fail(`RUNTIME_CONFIGURATION_IN_STATIC_ARTIFACT:${file}`);
@@ -92,17 +92,12 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
       if(node.tagName==="meta"&&attrs.name==="robots"&&attrs.content?.includes("noindex"))noindex=true;
       if(node.tagName==="meta"&&attrs["http-equiv"]?.toLowerCase()==="content-security-policy"&&attrs.content?.includes(`script-src ${scriptPages.has(file)?"'self'":"'none'"};`)&&attrs.content?.includes("connect-src 'none'")&&attrs.content?.includes("form-action 'none'"))csp=true;
     });
-    if(h1!==1||!noindex||!csp)fail(`MISSING_PILOT_PAGE_CONTROL:${file}`);
-    if(file==="cookie-policy/index.html"){
-      if(!text.includes("[FILL]"))fail(`MISSING_LMC_PLACEHOLDER:${file}`);
-      placeholderPages++;
-    }
+    if(h1!==1||noindex!==(file==="404.html")||!csp)fail(`MISSING_PILOT_PAGE_CONTROL:${file}`);
+    if(text.includes("[FILL]"))fail(`UNRESOLVED_PLACEHOLDER:${file}`);
     if(file==="contact/index.html"){
-      if(text.includes("[FILL]"))fail(`UNRESOLVED_CONTACT_PLACEHOLDER:${file}`);
       for(const required of ["BONSES INOVA SIMPLES (I.S.)","68.814.207/0001-33","22790-735",contactEmail,demoPhone.href])if(!text.includes(required))fail(`MISSING_CONTACT_DETAIL:${file}:${required}`);
     }
     if(["privacy/index.html","terms/index.html"].includes(file)){
-      if(text.includes("[FILL]"))fail(`UNRESOLVED_LEGAL_PLACEHOLDER:${file}`);
       for(const required of ["BONSES INOVA SIMPLES (I.S.)","68.814.207/0001-33","joao@leadmycompany.com","STOP","HELP"]){
         if(!text.includes(required))fail(`MISSING_LEGAL_DISCLOSURE:${file}:${required}`);
       }
@@ -111,8 +106,11 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
   for(const file of files)if(scriptFile.test(file)&&!loadedScripts.has(file))fail(`UNREFERENCED_SCRIPT:${file}`);
   const headers=await readFile(join(root,"_headers"),"utf8"),robots=await readFile(join(root,"robots.txt"),"utf8");
   if(!headers.includes("script-src 'self';")||!headers.includes("frame-ancestors 'none'")||!headers.includes("X-Content-Type-Options: nosniff"))fail("MISSING_STATIC_HOST_HEADERS");
-  if(!robots.includes("Disallow: /"))fail("PILOT_INDEXING_NOT_DISABLED");
-  return {status:"passed",pages:html.length,files:files.length,placeholderPages,requiredAttributions:attributionFiles.size,serverFiles:0,scripts:loadedScripts.size,externalRequests:0};
+  if(/Disallow: \//.test(robots)||/noindex/i.test(headers)||!robots.includes(`Sitemap: ${site}/sitemap.xml`))fail("INDEXING_BLOCKED");
+  const listed=[...(await readFile(join(root,"sitemap.xml"),"utf8")).matchAll(/<loc>([^<]+)<\/loc>/g)].map(match=>match[1]).sort();
+  const expected=pilotPages.filter(page=>page!=="404.html").map(page=>`${site}/${page.replace(/index\.html$/,"")}`).sort();
+  if(JSON.stringify(listed)!==JSON.stringify(expected))fail("SITEMAP_OUT_OF_DATE");
+  return {status:"passed",pages:html.length,files:files.length,requiredAttributions:attributionFiles.size,serverFiles:0,scripts:loadedScripts.size,externalRequests:0};
 }
 
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
