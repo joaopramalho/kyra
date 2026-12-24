@@ -89,7 +89,7 @@ async function scanOutbox(context: Context, now: Date, resolveIfOpen: (incident:
   if (waiting?.delayed) await recordOperationalIncident(context, { ...delayed, severity: "critical", description: `${waiting.delayed} queued message(s) are more than 5 minutes late. Check Redis and the worker.` });
   else await resolveIfOpen(delayed);
   const abandoned = { ...outbox, category: "outbox_dead_lettered", fingerprintKey: "dead-lettered" };
-  if (waiting?.abandoned) await recordOperationalIncident(context, { ...abandoned, severity: "critical", description: `${waiting.abandoned} queued message(s) failed every attempt in the last 7 days and were not delivered: ${waiting.topics}.` });
+  if (waiting?.abandoned) await recordOperationalIncident(context, { ...abandoned, severity: "error", description: `${waiting.abandoned} queued message(s) failed every attempt in the last 7 days and were not delivered: ${waiting.topics}.` });
   else await resolveIfOpen(abandoned);
 }
 

@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { networkInterfaces } from "node:os";
 
 import { isPilotMode, PILOT_WORKER_HEALTH_PATHS } from "@lobbystack/shared";
 
@@ -13,8 +14,13 @@ export type WorkerHealthState = {
 export type ExtraRouteHandler = (request: IncomingMessage, response: ServerResponse) => Promise<boolean>;
 
 export function startHealthServer(port: number, state: WorkerHealthState, extraRoutes?: ExtraRouteHandler): Server {
-  const server = createServer(async (request, response) => {
-    const path = new URL(request.url ?? "/", "http://localhost").pathname;
+  const handle = async (request: IncomingMessage, response: ServerResponse) => {
+    const path = URL.parse(request.url ?? "/", "http://localhost")?.pathname;
+    if (path === undefined) {
+      response.writeHead(400);
+      response.end();
+      return;
+    }
     if (isPilotMode(process.env)) {
       // This is the only non-health route exposed in pilot mode. The handler
       // supplied by index.ts is the verified attach wrapper, which checks the
@@ -52,8 +58,15 @@ export function startHealthServer(port: number, state: WorkerHealthState, extraR
     }
     response.writeHead(404);
     response.end();
-  });
+  };
+  // An unhandled rejection would stop the process and every call on it.
+  const server = createServer((request, response) => void handle(request, response).catch(() => {
+    if (!response.headersSent) response.writeHead(500);
+    response.end();
+  }));
   // "::" accepts IPv4 too; Railway private networking reaches the worker over IPv6.
-  server.listen(port, "::");
+  // A machine without IPv6 can't open it.
+  const hasIpv6 = Object.values(networkInterfaces()).flat().some((address) => address?.family === "IPv6");
+  server.listen(port, hasIpv6 ? "::" : "0.0.0.0");
   return server;
 }

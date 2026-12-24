@@ -27,6 +27,7 @@ vi.mock("@lobbystack/domain", async (importOriginal) => {
     markBillingCheckoutFailed: vi.fn(),
     markAppointmentChangeOtpSent: vi.fn(),
     claimNotificationDelivery: vi.fn(),
+    markNotificationSkipped: vi.fn(),
     claimOperatorNotificationDelivery: vi.fn(),
     isNotificationDeliveryUnsettled: vi.fn(),
     isOperatorNotificationDeliveryUnsettled: vi.fn(),
@@ -747,6 +748,22 @@ describe("worker handlers", () => {
       twilio: { sendSms },
     })).rejects.toThrow(error);
     expect(releaseNotificationDelivery).toHaveBeenCalledWith({ db: undefined as never }, { businessId, notificationId });
+  });
+
+  it.each([
+    ["a number the provider refuses", Object.assign(new Error("not a mobile number"), { status: 400, code: 21614 }), true],
+    ["a text the provider never confirmed", Object.assign(new Error("timeout"), { name: "AxiosError", code: "ECONNABORTED" }), true],
+    ["a provider outage", Object.assign(new Error("try later"), { status: 503 }), false],
+    ["a connection that never opened", Object.assign(new Error("connect"), { name: "AxiosError", code: "ECONNREFUSED" }), false],
+  ])("decides once whether to try again after %s", async (_label, error, final) => {
+    const businessId = randomUUID();
+    const notificationId = randomUUID();
+    vi.mocked(claimNotificationDelivery).mockResolvedValue(true);
+    vi.mocked(releaseNotificationDelivery).mockClear();
+    vi.mocked(resolveNotificationDelivery).mockResolvedValue({ kind: "ready", delivery: { notificationId, businessId, channel: "sms", kind: "appointment_confirmation", to: "+15555550123", from: "+15555550124", subject: "s", body: "b" } });
+    const failure = await handleJob({ ...notificationJob({ notificationId }), businessId }, { domain: { db: undefined as never }, twilio: { sendSms: vi.fn().mockRejectedValue(error) } }).catch((reason: unknown) => reason as Error);
+    expect((failure as Error).constructor.name).toBe(final ? "UnrecoverableError" : "Error");
+    expect(vi.mocked(releaseNotificationDelivery).mock.calls.length).toBe(final ? 0 : 1);
   });
 
   it("emits workflow.started for an event-driven business-scoped job", async () => {

@@ -25,6 +25,7 @@ import { createLiveRecordingSource } from "./liveRecording";
 import { createTransferLookup } from "./transferCheck";
 import { createVerifiedLiveAttachHandler } from "./verifiedLiveAttach";
 import { OutboxDispatcher } from "./outboxDispatcher";
+import { untilAvailable } from "./withRetry";
 import { getWorkerStartupMode } from "./maintenance";
 import { configureSchedulers } from "./scheduler";
 import { getWorkerSnapshotCache } from "./snapshot-cache";
@@ -132,7 +133,7 @@ async function main(): Promise<void> {
   await initializeTelemetry({ serviceName: "lobbystack-worker" });
   const database = createDatabaseClient("lobbystack_worker");
   const dispatcherDatabase = createDatabaseClient("lobbystack_dispatcher");
-  await Promise.all([assertDatabaseRole(database), assertDatabaseRole(dispatcherDatabase)]);
+  await untilAvailable("The database", async () => await Promise.all([assertDatabaseRole(database), assertDatabaseRole(dispatcherDatabase)]));
   const state = { ready: false, redis: false, database: false, storage: false, activeJobs: 0 };
   const workerInstanceId = randomUUID();
   const workerStartedAt = new Date();
@@ -168,7 +169,7 @@ async function main(): Promise<void> {
     const businessRows = await withDispatcherTransaction(dispatcherDatabase.db, async (tx) => await tx.select({ id: businesses.id }).from(businesses));
     await configureSchedulers(queues, businessRows.map((business) => business.id), async (businessId) => await loadScheduleNeeds({ db: database.db }, { businessId }));
   };
-  await refreshSchedulers();
+  await untilAvailable("The job queue", refreshSchedulers);
   const schedulerRefresh = setInterval(() => void refreshSchedulers().catch((error) => console.error("scheduler refresh failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), 5 * 60_000);
   schedulerRefresh.unref();
   const embeddings = createEmbeddingProvider();
@@ -207,7 +208,8 @@ async function main(): Promise<void> {
       }
     }
   }
-  await storage.ensureReady();
+  // Calls are already being answered here. The health check reports storage until it is back.
+  await storage.ensureReady().catch((error) => console.error("storage is not ready", redactOtelExceptionText(error instanceof Error ? error.message : String(error))));
   const liveRecordings = createLiveRecordingSource();
   const assistantDomain = { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) };
   const assistantResponder = createAssistantResponder(assistantDomain);

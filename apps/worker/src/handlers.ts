@@ -1,3 +1,4 @@
+import { UnrecoverableError } from "bullmq";
 import { createHash, randomUUID } from "node:crypto";
 import Redis from "ioredis";
 import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
@@ -16,7 +17,8 @@ import type { SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
 import { extractDocumentText } from "./documentExtraction";
-import { RetryLaterError } from "./jobFailure";
+import { RetryLaterError, isFinalRefusal, mayHaveBeenAccepted } from "./jobFailure";
+import { withRetry } from "./withRetry";
 import { checkLiveTransfer, createTransferLookup } from "./transferCheck";
 import { saveLiveRecording, type LiveRecordingSource } from "./liveRecording";
 import { handleAssistantJob, isAssistantJob, type AssistantSmsResponder, type CallbackDialer, type TwilioMediaClient } from "./assistantJobs";
@@ -613,9 +615,9 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
           await markOperatorNotificationSkipped(dependencies.domain, { businessId, deliveryId: operatorDeliveryId, error: "SMS consent or destination changed before delivery." });
           return { status: "skipped", entityId: operatorDeliveryId };
         }
+        let providerMessageId: string;
+        let usageEventId: string | undefined;
         try {
-          let providerMessageId: string;
-          let usageEventId: string | undefined;
           if (delivery.channel === "sms") {
             const sender = dependencies.twilioAlerts?.from === delivery.sender ? dependencies.twilioAlerts : dependencies.twilio;
             if (!sender || !delivery.sender) throw new Error("Operator SMS delivery is not configured.");
@@ -632,15 +634,21 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
             if (!dependencies.email) throw new Error("Operator email delivery is not configured.");
             providerMessageId = (await dependencies.email.sendTemplate({ template: "operator_alert", to: delivery.destination, subject: delivery.subject, variables: { message: delivery.body }, idempotencyKey: `operator-notification:${delivery.id}` })).messageId;
           }
-          await markOperatorNotificationSent(dependencies.domain, { businessId, deliveryId: delivery.id, providerMessageId });
-          if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
-          return { status: "completed", entityId: delivery.id };
         } catch (error) {
           await recordNotificationDeliveryFailed(dependencies, { businessId, kind: delivery.eventKind });
           if (delivery.channel === "sms" && dependencies.domain.db) await correctAlertSmsUsage(dependencies.domain, { businessId, sourceKey: `alert_sms:operator_notification:${delivery.id}`, segments: 0 }).catch(() => undefined);
+          const stop = reasonToStop(delivery.channel, error);
+          if (stop) {
+            await markOperatorNotificationSkipped(dependencies.domain, { businessId, deliveryId: delivery.id, error: stop });
+            throw new UnrecoverableError(stop);
+          }
           await releaseOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: delivery.id, error: "Provider delivery failed." });
           throw error;
         }
+        // It went out, so a database error from here on must not send it again.
+        await withRetry(async () => await markOperatorNotificationSent(dependencies.domain, { businessId, deliveryId: delivery.id, providerMessageId }));
+        if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
+        return { status: "completed", entityId: delivery.id };
       }
       if (!dependencies.twilio && !dependencies.email) return { status: "skipped", entityId: String(job.payload.notificationId ?? "") };
       const notificationId = String(job.payload.notificationId ?? "");
@@ -660,9 +668,9 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         return { status: "skipped", entityId: resolution.notificationId };
       }
       const delivery = resolution.delivery;
+      let providerMessageId: string;
+      let usageEventId: string | undefined;
       try {
-        let providerMessageId: string;
-        let usageEventId: string | undefined;
         if (delivery.channel === "sms") {
           if (!dependencies.twilio || !delivery.from) {
             await markNotificationSkipped(dependencies.domain, { businessId, notificationId: delivery.notificationId });
@@ -686,15 +694,20 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
           const sent = await dependencies.email.sendTemplate({ template: "operator_alert", to: delivery.to, subject: delivery.subject, variables: { message: delivery.body }, idempotencyKey: `notification:${delivery.notificationId}` });
           providerMessageId = sent.messageId;
         }
-        await markNotificationSent(dependencies.domain, { businessId: delivery.businessId, notificationId: delivery.notificationId, providerMessageId });
-        if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
-        return { status: "completed", entityId: delivery.notificationId };
       } catch (error) {
         await recordNotificationDeliveryFailed(dependencies, { businessId, kind: delivery.kind, ...(delivery.relatedId ? { appointmentId: delivery.relatedId } : {}) });
         if (delivery.channel === "sms" && dependencies.domain.db) await correctAlertSmsUsage(dependencies.domain, { businessId, sourceKey: `alert_sms:notification:${delivery.notificationId}`, segments: 0 }).catch(() => undefined);
+        const stop = reasonToStop(delivery.channel, error);
+        if (stop) {
+          await markNotificationSkipped(dependencies.domain, { businessId, notificationId: delivery.notificationId });
+          throw new UnrecoverableError(stop);
+        }
         await releaseNotificationDelivery(dependencies.domain, { businessId, notificationId: delivery.notificationId });
         throw error;
       }
+      await withRetry(async () => await markNotificationSent(dependencies.domain, { businessId: delivery.businessId, notificationId: delivery.notificationId, providerMessageId }));
+      if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
+      return { status: "completed", entityId: delivery.notificationId };
       }
     case "notification.dailySummary": {
       const businessId = businessIdOrThrow(job);
@@ -909,6 +922,13 @@ async function updateWebsiteIngestion(db: Database, input: { businessId: string;
 
 // The other run may have died mid-send. Its lease ends within a minute, and
 // then a retry of this job takes the delivery over.
+/** Why a failed notification must not be tried again, or null when it may. */
+function reasonToStop(channel: string, error: unknown): string | null {
+  if (isFinalRefusal(error)) return "The provider refused this message.";
+  if (channel === "sms" && mayHaveBeenAccepted(error)) return "The provider didn't confirm this text, so it was not sent twice.";
+  return null;
+}
+
 function deliveryInProgress(id: string): RetryLaterError {
   return new RetryLaterError(`Notification ${id} is still being sent by another run.`);
 }

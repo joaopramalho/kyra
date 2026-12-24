@@ -75,6 +75,23 @@ export function classifyProviderFailure(provider: Provider, error: unknown): Pro
   return null;
 }
 
+/** The provider answered and said no, for example to an invalid number or an opted-out person. Asking again can't help. */
+export function isFinalRefusal(error: unknown): boolean {
+  const status = errorChain(error).map(httpStatus).find((value) => value !== undefined);
+  return status !== undefined && status >= 400 && status < 500 && ![401, 403, 408, 409, 425, 429].includes(status);
+}
+
+const NEVER_CONNECTED = new Set(["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN"]);
+const CONNECTION_LOST = new Set(["ECONNRESET", "ECONNABORTED", "ETIMEDOUT", "EPIPE"]);
+
+/** The provider may have the request but never answered. A text has no idempotency key, so sending it again could repeat it. */
+export function mayHaveBeenAccepted(error: unknown): boolean {
+  const chain = errorChain(error);
+  const code = (item: object) => String(property(item, "code") ?? "");
+  if (chain.some((item) => httpStatus(item) !== undefined || NEVER_CONNECTED.has(code(item)))) return false;
+  return chain.some((item) => isNetworkFailure("twilio", item) || CONNECTION_LOST.has(code(item)));
+}
+
 /** Jobs that retry for hours are reported here, long before their last try. */
 const EARLY_REPORT_ATTEMPT = 5;
 

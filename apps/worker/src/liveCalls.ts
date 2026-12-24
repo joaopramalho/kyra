@@ -1,3 +1,4 @@
+import { withRetry } from "./withRetry";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -69,20 +70,6 @@ function endFromCloseReason(reason: string | undefined): LiveCallEnd {
     case "content": return "content_blocked";
     default: return "connection_lost";
   }
-}
-
-const WRITE_RETRY_DELAYS_MS = [250, 1_000, 3_000];
-
-/** Nothing else saves these writes, so a database blip must not lose them. Each one is safe to repeat. */
-async function withRetry<T>(write: () => Promise<T>): Promise<T> {
-  for (const delay of WRITE_RETRY_DELAYS_MS) {
-    try {
-      return await write();
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, delay));
-    }
-  }
-  return await write();
 }
 
 type RequestedLiveCallEnd = Exclude<LiveCallEnd, "transferred">;
@@ -392,6 +379,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         void pending.finally(() => finishing.delete(pending));
       },
     });
+    // Shutdown has already listed the calls to end, and nothing awaited since then may add one.
+    if (closing) throw new LiveCallStartupError("sideband_connection_failed", "worker_shutting_down");
     active.set(request.sessionId, { request, controller });
     setPresence(request, true);
     const cancelStartup = () => controller?.cancelStartup();

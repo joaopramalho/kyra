@@ -7,8 +7,10 @@ import type { DomainContext } from "./context";
 // Every try touches its row, and tries are never more than 15 minutes apart
 // (NOTIFICATION_RETRY_MAX_DELAY_MS), so a row this quiet has no live job.
 const STRANDED_AFTER_MS = 30 * 60_000;
-// Older than this, an alert is history rather than news.
-const GIVE_UP_AFTER_MS = 24 * 60 * 60_000;
+// Older than this, an alert is history rather than news. The last round adds
+// about 6.5 hours, which keeps every try inside the 24 hours that Resend
+// remembers an idempotency key for.
+const GIVE_UP_AFTER_MS = 16 * 60 * 60_000;
 const BATCH = 100;
 
 /**
