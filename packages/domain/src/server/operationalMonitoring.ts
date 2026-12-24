@@ -116,7 +116,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const callsMonth = await tx.select({ count: sql<number>`count(*)::int`, minutes: sql<number>`coalesce(sum(${calls.providerDurationSeconds}),0)::float / 60` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, monthStart), lt(calls.startedAt, monthEnd), eq(calls.billingExcluded, false), sql`${calls.status} <> 'blocked'`));
       const failedCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, recentCallCutoff), sql`(${calls.status} in ('failed','busy','no_answer','undelivered') or ${calls.disposition} in ('connection_lost','setup_failed'))`));
       const staleCalls = await tx.select({ count: sql<number>`count(*)::int` }).from(calls).where(and(eq(calls.businessId, businessId), isNull(calls.endedAt), lt(calls.startedAt, staleCallCutoff), sql`${calls.status} <> 'blocked'`, sql`(${calls.providerReconciledAt} is null or ${calls.providerReconciledAt} < ${new Date(now.getTime() - 5 * 60_000)} or ${calls.providerReconciliationStatus} not in ('queued','ringing','initiated','accepted','in-progress'))`));
-      const calendars = await tx.select({ id: calendarConnections.id, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, hasRefreshToken: sql<boolean>`${calendarConnections.encryptedRefreshToken} is not null`, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
+      const calendars = await tx.select({ id: calendarConnections.id, staffId: calendarConnections.staffId, status: calendarConnections.status, expiresAt: calendarConnections.tokenExpiresAt, hasRefreshToken: sql<boolean>`${calendarConnections.encryptedRefreshToken} is not null`, lastSyncedAt: calendarConnections.lastSyncedAt, lastSyncError: calendarConnections.lastSyncError }).from(calendarConnections).where(eq(calendarConnections.businessId, businessId));
       const monthEvents = await tx.select({ kind: unitEconomicsEvents.eventKind, cost: unitEconomicsEvents.costUsd }).from(unitEconomicsEvents).where(and(eq(unitEconomicsEvents.businessId, businessId), gte(unitEconomicsEvents.occurredAt, monthStart)));
       const [revenue] = await tx.select({
         cents: sql<number>`coalesce(sum(case when lower(${billingTransactions.currency}) = 'usd' then
@@ -165,7 +165,9 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
     // A raised limit or a new month answers the client's request.
     if (!observed.voiceLimitReached) await resolveOperationalIncident(context.dispatcher, { businessId, ...VOICE_LIMIT_REQUEST });
     for (const calendar of observed.calendars) {
-      const disconnected = calendarRequiresReauthorization(calendar, now);
+      // A calendar that another one replaced for the same staff member needs nothing from anyone.
+      const replaced = calendar.status === "disconnected" && observed.calendars.some((other) => other.status !== "disconnected" && other.staffId === calendar.staffId);
+      const disconnected = !replaced && calendarRequiresReauthorization(calendar, now);
       await report("calendar_disconnected", calendar.id, disconnected ? "error" : "warning", "A connected calendar needs attention or reauthorization.", disconnected);
       const syncFailed = Boolean(calendar.lastSyncError);
       await report("calendar_sync_failed", calendar.id, syncFailed ? "error" : "warning", "Calendar synchronization has a recorded failure.", syncFailed);

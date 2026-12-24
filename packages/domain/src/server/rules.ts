@@ -1,9 +1,16 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne } from "drizzle-orm";
 
 import { agentRules, enqueueOutbox, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 
 import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
+import { MAX_AGENT_RULES_PER_SNAPSHOT } from "../snapshot";
 import type { DomainContext } from "./context";
+
+/** The receptionist only reads this many active rules, so one more would be saved but never followed. */
+async function requireActiveRuleRoom(tx: DatabaseTransaction, input: { businessId: string; ruleId?: string }): Promise<void> {
+  const [active] = await tx.select({ count: count() }).from(agentRules).where(and(eq(agentRules.businessId, input.businessId), eq(agentRules.active, true), input.ruleId ? ne(agentRules.id, input.ruleId) : undefined));
+  if (Number(active?.count ?? 0) >= MAX_AGENT_RULES_PER_SNAPSHOT) throw Object.assign(new Error(`You can have up to ${MAX_AGENT_RULES_PER_SNAPSHOT} active rules. Turn one off first.`), { status: 400 });
+}
 
 export type AgentRule = typeof agentRules.$inferSelect;
 
@@ -20,6 +27,7 @@ export async function createAgentRule(
 ): Promise<string> {
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
+    if (input.active !== false) await requireActiveRuleRoom(tx, input);
     const [last] = await tx.select({ sortOrder: agentRules.sortOrder }).from(agentRules).where(eq(agentRules.businessId, input.businessId)).orderBy(desc(agentRules.sortOrder)).limit(1);
     const [rule] = await tx.insert(agentRules).values({ businessId: input.businessId, title: input.title.trim(), content: input.content.trim(), active: input.active ?? true, sortOrder: (last?.sortOrder ?? -1) + 1 }).returning({ id: agentRules.id });
     if (!rule) throw new Error("Agent rule could not be created.");
@@ -41,6 +49,7 @@ export async function updateAgentRule(
       updatedAt: new Date(),
     };
     if (Object.keys(values).length === 1) throw new Error("At least one rule field is required.");
+    if (input.active === true) await requireActiveRuleRoom(tx, input);
     const [rule] = await tx.update(agentRules).set(values).where(and(eq(agentRules.id, input.ruleId), eq(agentRules.businessId, input.businessId))).returning({ id: agentRules.id });
     if (!rule) throw new Error("Agent rule not found.");
     await publishRulesChanged(tx, input.businessId, rule.id, `agent-rule:${rule.id}:updated:${Date.now()}`);

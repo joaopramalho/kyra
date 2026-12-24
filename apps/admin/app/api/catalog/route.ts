@@ -35,7 +35,7 @@ export async function POST(request: Request) {
     if (!Number.isInteger(durationMinutes) || durationMinutes < 1 || durationMinutes > 1_440) throw new Error("durationMinutes is invalid.");
     if (input.active !== undefined && typeof input.active !== "boolean") throw new Error("active is invalid.");
     const name = requiredString(input.name, "name", 160);
-    const slug = requiredString(input.slug ?? name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, ""), "slug", 160);
+    const slug = requiredString(input.slug ?? name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 120), "slug", 120);
     const description = input.description === undefined || input.description === null ? undefined : requiredString(input.description, "description", 2_000);
     const intakePolicy = input.intakePolicy === undefined ? undefined : serviceIntakePolicySchema.parse(input.intakePolicy) as unknown as ServiceIntakePolicy;
     const serviceId = await createService(createDomainContext(), { userId: session.user.id, businessId, name, slug, durationMinutes, ...(typeof input.active === "boolean" ? { active: input.active } : {}), ...(description ? { description } : {}), ...(intakePolicy ? { intakePolicy } : {}) });

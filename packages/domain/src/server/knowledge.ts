@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { and, asc, desc, eq, ilike, sql } from "drizzle-orm";
+import { and, asc, desc, eq, ilike, inArray, sql } from "drizzle-orm";
 
 import { agentRules, businessContextSnapshots, businessHours, businesses, closures, enqueueOutbox, knowledgeChunks, knowledgeDocuments, knowledgeSnippets, phoneNumbers, receptionistProfiles, services, storageObjects, websiteIngestionJobs, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 import { normalizeAppointmentChangePolicy, normalizeBookingMode, normalizeTransferMode, type BusinessContextSnapshot } from "@lobbystack/shared";
@@ -507,6 +507,8 @@ export async function loadLatestBusinessSnapshot(
   });
 }
 
+const SNAPSHOTS_KEPT_PER_BUSINESS = 20;
+
 export async function refreshBusinessSnapshot(
   context: DomainContext,
   input: { businessId: string },
@@ -568,6 +570,9 @@ export async function refreshBusinessSnapshot(
       transferPolicy: { mode: normalizeTransferMode(currentProfile?.transferMode), ...(currentProfile?.transferNumber ? { transferNumber: currentProfile.transferNumber } : {}) },
     });
     await tx.insert(businessContextSnapshots).values({ businessId: input.businessId, version, snapshot: builtSnapshot as unknown as Record<string, unknown> });
+    // Only the latest is read; a few more help when looking into a recent call.
+    const outdated = await tx.select({ id: businessContextSnapshots.id }).from(businessContextSnapshots).where(eq(businessContextSnapshots.businessId, input.businessId)).orderBy(desc(businessContextSnapshots.generatedAt), desc(businessContextSnapshots.version)).limit(1_000).offset(SNAPSHOTS_KEPT_PER_BUSINESS);
+    if (outdated.length) await tx.delete(businessContextSnapshots).where(and(eq(businessContextSnapshots.businessId, input.businessId), inArray(businessContextSnapshots.id, outdated.map((row) => row.id))));
     await enqueueOutbox(tx, {
       topic: "realtime.publish",
       businessId: input.businessId,
