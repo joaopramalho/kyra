@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { appointments, auditLogs, businessMemberships, businesses, calendarConnections, contacts, createDatabaseClient, outboxMessages, services, staff, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { connectCalendar, disconnectCalendar, queueUnsyncedAppointmentSyncs, selectCalendar } from "./calendar";
+import { assignCalendarStaff, connectCalendar, findCoveringCalendar, disconnectCalendar, queueUnsyncedAppointmentSyncs, selectCalendar } from "./calendar";
 
 // Explicit opt-in only; never fall back to DATABASE_URL or load an env file.
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -91,6 +91,34 @@ describe.skipIf(!testUrl)("calendar backfill against dedicated PostgreSQL roles"
 
       expect(await asWorker(tx, (db) => queueUnsyncedAppointmentSyncs({ db }, { businessId, connectionId: connection!.id }))).toBe(0);
       expect(await queuedSyncs(tx, businessId)).toEqual([]);
+    });
+  });
+
+  it("never lets a disconnected calendar push out a working one", async () => {
+    await rollbackTest(async (tx) => {
+      const { businessId, userId, firstStaffId, secondStaffId } = await workspace(tx);
+      const context = { db: tx as unknown as Database };
+      const connect = async (values: Partial<typeof calendarConnections.$inferInsert>) => (await tx.insert(calendarConnections).values({ businessId, ownerUserId: userId, provider: "google", externalAccountId: `${randomUUID()}@example.invalid`, selectedCalendarId: "calendar@group.calendar.google.com", ...values }).returning())[0]!;
+      const working = await connect({ staffId: firstStaffId, status: "connected" });
+      const gone = await connect({ staffId: secondStaffId, status: "disconnected" });
+      await expect(assignCalendarStaff(context, { userId, businessId, connectionId: gone.id, staffId: firstStaffId })).rejects.toThrow("Calendar connection not found.");
+      await expect(selectCalendar(context, { userId, businessId, connectionId: gone.id, calendarId: "other@group.calendar.google.com" })).rejects.toThrow("Calendar connection not found.");
+      expect(await findCoveringCalendar(tx, { businessId, staffId: firstStaffId })).toMatchObject({ id: working.id });
+      expect(await findCoveringCalendar(tx, { businessId, staffId: secondStaffId })).toBeNull();
+    });
+  });
+
+  it("doesn't trust a reconnected calendar until it syncs again", async () => {
+    await rollbackTest(async (tx) => {
+      const { businessId, userId } = await workspace(tx);
+      const context = { db: tx as unknown as Database };
+      const account = { userId, businessId, provider: "google", externalAccountId: "owner@example.invalid" };
+      const connectionId = await connectCalendar(context, account);
+      await tx.update(calendarConnections).set({ selectedCalendarId: "calendar@group.calendar.google.com", lastSyncedAt: new Date() }).where(eq(calendarConnections.id, connectionId));
+      await disconnectCalendar(context, { userId, businessId, connectionId });
+      expect(await connectCalendar(context, account)).toBe(connectionId);
+      const [row] = await tx.select({ status: calendarConnections.status, lastSyncedAt: calendarConnections.lastSyncedAt }).from(calendarConnections).where(eq(calendarConnections.id, connectionId));
+      expect(row).toEqual({ status: "connected", lastSyncedAt: null });
     });
   });
 

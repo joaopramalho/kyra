@@ -23,6 +23,13 @@ export async function lockAppointmentCalendarEvent(tx: DatabaseTransaction, appo
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`calendar:appointment:${appointmentId}`}, 0))`);
 }
 
+/** The calendar that covers a staff member now, or null. */
+export async function findCoveringCalendar(tx: DatabaseTransaction, input: { businessId: string; staffId: string }): Promise<{ id: string; calendarId: string } | null> {
+  const [connection] = await tx.select({ id: calendarConnections.id, calendarId: calendarConnections.selectedCalendarId }).from(calendarConnections)
+    .where(and(eq(calendarConnections.businessId, input.businessId), ne(calendarConnections.status, "disconnected"), isNotNull(calendarConnections.selectedCalendarId), or(isNull(calendarConnections.staffId), eq(calendarConnections.staffId, input.staffId)))).orderBy(...coveringCalendarOrder).limit(1);
+  return connection?.calendarId ? { id: connection.id, calendarId: connection.calendarId } : null;
+}
+
 export type PreviousCalendarEvent = { connectionId: string; calendarId: string; eventId: string };
 
 /**
@@ -126,6 +133,8 @@ export async function connectCalendar(
           ...(input.encryptedRefreshToken !== undefined ? { encryptedRefreshToken: input.encryptedRefreshToken } : {}),
           ...(input.tokenExpiresAt !== undefined ? { tokenExpiresAt: new Date(input.tokenExpiresAt) } : {}),
           status: "connected",
+          // Disconnecting removed its busy times, so it isn't up to date until the next sync.
+          lastSyncedAt: null,
           updatedAt: new Date(),
         },
       }).returning({ id: calendarConnections.id });
@@ -321,7 +330,7 @@ export async function assignCalendarStaff(
       if (!member) throw new Error("Staff member not found.");
     }
     await changeCalendarCoverageInTransaction(tx, input, async () => {
-      const changed = await tx.update(calendarConnections).set({ staffId: input.staffId, updatedAt: new Date() }).where(and(eq(calendarConnections.id, input.connectionId), eq(calendarConnections.businessId, input.businessId))).returning({ id: calendarConnections.id });
+      const changed = await tx.update(calendarConnections).set({ staffId: input.staffId, updatedAt: new Date() }).where(and(eq(calendarConnections.id, input.connectionId), eq(calendarConnections.businessId, input.businessId), ne(calendarConnections.status, "disconnected"))).returning({ id: calendarConnections.id });
       if (!changed.length) throw new Error("Calendar connection not found.");
       await replaceCalendarsInScope(tx, input);
     });
@@ -338,7 +347,7 @@ export async function selectCalendar(
     assertCertificationCalendar(input.calendarId);
     if (!input.calendarId.trim() || input.calendarId.length > 255) throw new Error("A valid calendar selection is required.");
     await changeCalendarCoverageInTransaction(tx, input, async () => {
-      const changed = await tx.update(calendarConnections).set({ selectedCalendarId: input.calendarId.trim(), status: "syncing", lastSyncedAt: null, lastSyncError: null, updatedAt: new Date() }).where(and(eq(calendarConnections.id, input.connectionId), eq(calendarConnections.businessId, input.businessId))).returning({ id: calendarConnections.id });
+      const changed = await tx.update(calendarConnections).set({ selectedCalendarId: input.calendarId.trim(), status: "syncing", lastSyncedAt: null, lastSyncError: null, updatedAt: new Date() }).where(and(eq(calendarConnections.id, input.connectionId), eq(calendarConnections.businessId, input.businessId), ne(calendarConnections.status, "disconnected"))).returning({ id: calendarConnections.id });
       if (!changed.length) throw new Error("Calendar connection not found.");
       await replaceCalendarsInScope(tx, input);
     });

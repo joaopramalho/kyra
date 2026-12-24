@@ -8,6 +8,7 @@ import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import { computeAvailability } from "../availability";
 import { requireBusinessMembership } from "../authz";
+import { findCoveringCalendar, type PreviousCalendarEvent } from "./calendar";
 import type { DomainContext } from "./context";
 import { recordCallOutcomeInTransaction } from "./callOutcome";
 import { consumeAppointmentChangeVerificationInTransaction } from "./appointmentChanges";
@@ -571,6 +572,11 @@ export async function rescheduleEmailAppointmentInTransaction(
   const [updated]=await tx.update(appointments).set({startsAt:new Date(slot.startsAt),endsAt:new Date(slot.endsAt),staffId:slot.staffId,calendarSyncState:"pending",revision:sql`${appointments.revision}+1`,updatedAt:input.now}).where(and(eq(appointments.businessId,input.businessId),eq(appointments.id,current.id))).returning({revision:appointments.revision,calendarExternalId:appointments.calendarExternalId});
   if(!updated)throw new Error("LMC_APPOINTMENT_CHANGE_FAILED");
   await dropMirroredEvent(tx,input.businessId,updated.calendarExternalId);
+  if(slot.staffId!==current.staffId&&updated.calendarExternalId){
+    const [from,to]=[await findCoveringCalendar(tx,{businessId:input.businessId,staffId:current.staffId}),await findCoveringCalendar(tx,{businessId:input.businessId,staffId:slot.staffId})];
+    // Left behind, the old event would keep blocking the first staff member.
+    if(from&&(from.id!==to?.id||from.calendarId!==to.calendarId))await enqueueOutbox(tx,{topic:"calendar.syncAppointment",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:calendar:remove_previous:${updated.revision}`,payload:{appointmentId:current.id,action:"remove_previous",previousEvent:{connectionId:from.id,calendarId:from.calendarId,eventId:updated.calendarExternalId} satisfies PreviousCalendarEvent}});
+  }
   await enqueueOutbox(tx,{topic:"calendar.syncAppointment",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:calendar:reschedule:${updated.revision}`,payload:{appointmentId:current.id,action:"reschedule"}});
   await enqueueOutbox(tx,{topic:"realtime.publish",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:updated:${updated.revision}`,payload:{type:"appointment.updated",entityId:current.id,revision:updated.revision}});
   await tx.insert(auditLogs).values({businessId:input.businessId,eventType:"email.appointment.rescheduled",entityType:"appointment",entityId:current.id,payload:{source:"email",contactId:contact.id,startsAt:slot.startsAt},createdAt:input.now});
