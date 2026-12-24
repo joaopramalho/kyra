@@ -25,9 +25,37 @@ function workerUrl(): string {
   return process.env.WORKER_INTERNAL_URL ?? `http://127.0.0.1:${process.env.WORKER_PORT ?? 3002}`;
 }
 
+// A deploy leaves a moment when the old worker refuses calls and the new one isn't up.
+const ATTACH_RETRY_DELAYS_MS = [500, 1_000, 1_000];
+
+function isConnectionRefused(error: unknown): boolean {
+  const cause = error instanceof Error ? error.cause : undefined;
+  return typeof cause === "object" && cause !== null && "code" in cause && cause.code === "ECONNREFUSED";
+}
+
+/**
+ * Only when no worker has taken the call. After a timeout one may already be
+ * talking to the caller, so asking again could put a second voice on the line.
+ */
+function noWorkerTookCall(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error.code === "worker_connection_refused" || error.code === "worker_shutting_down");
+}
+
 // OpenAI replays only the last 3 seconds to a late sideband, so the worker must
 // attach right after the session exists. This is a direct call, not a queued job.
 export async function attachWorkerToLiveSession(input: WorkerAttachInput): Promise<void> {
+  for (const delay of ATTACH_RETRY_DELAYS_MS) {
+    try {
+      return await requestWorkerAttach(input);
+    } catch (error) {
+      if (!noWorkerTookCall(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  return await requestWorkerAttach(input);
+}
+
+async function requestWorkerAttach(input: WorkerAttachInput): Promise<void> {
   const token = process.env.INTERNAL_SERVICE_TOKEN;
   if (!token) throw new Error("INTERNAL_SERVICE_TOKEN is not set.");
   const requestId = randomUUID();
@@ -46,6 +74,7 @@ export async function attachWorkerToLiveSession(input: WorkerAttachInput): Promi
     error.requestId = requestId;
     error.reason = "worker_attach_transport_failed";
     if (timedOut) error.code = "worker_attach_timeout";
+    else if (isConnectionRefused(cause)) error.code = "worker_connection_refused";
     throw error;
   }
   if (!response.ok) {

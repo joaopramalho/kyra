@@ -130,7 +130,7 @@ function logSetupFailure(reason: string, input: { sessionId: string; businessId:
 
 // Every call LMC turns away reaches the owner. A failure here can't change what
 // already happened to the caller, so it's only logged.
-async function reportUnansweredCall(input: { sessionId: string; businessId: string; from: string | undefined; reason: "usage_limit" | "technical_problem" }): Promise<void> {
+async function reportUnansweredCall(input: { sessionId: string; businessId: string; from: string | undefined; reason: "usage_limit" | "concurrent_limit" | "technical_problem" }): Promise<void> {
   await recordUnansweredCall(createWorkerDomainContext(), { businessId: input.businessId, reason: input.reason, ...(input.from ? { from: input.from } : {}) })
     .catch((error) => logSetupFailure("unanswered_call_not_recorded", { sessionId: input.sessionId, businessId: input.businessId }, error, "unanswered_call"));
 }
@@ -153,11 +153,12 @@ async function answerCall(client: LiveClient, input: { sessionId: string; busine
   try {
     call = await startLivePhoneCall(domain, { businessId: input.businessId, sessionId: input.sessionId, from: input.from ?? "unknown", to: input.to });
   } catch (error) {
-    if (error !== null && typeof error === "object" && "code" in error && (error.code === "voice_limit_reached" || error.code === "operational_call_limit_reached")) {
+    const code = error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
+    if (code === "voice_limit_reached" || code === "operational_call_limit_reached" || code === "concurrent_call_limit_reached") {
       // 486 Busy Here: the caller hears a busy signal rather than an answer
       // the business can't pay for.
       await client.live.sessions.reject(input.sessionId, { status_code: 486 });
-      await reportUnansweredCall({ ...input, reason: "usage_limit" });
+      await reportUnansweredCall({ ...input, reason: code === "concurrent_call_limit_reached" ? "concurrent_limit" : "usage_limit" });
       return new NextResponse(null, { status: 200 });
     }
     throw error;
@@ -202,6 +203,12 @@ async function answerCall(client: LiveClient, input: { sessionId: string; busine
   } catch (error) {
     // Without the worker nobody answers delegations, so end the call cleanly.
     const attach = error && typeof error === "object" && "reason" in error && typeof error.reason === "string" ? error.reason : undefined;
+    if (attach === "caller_hung_up") {
+      // Nothing went wrong and the session is already closed: only the record is left to close.
+      console.info(JSON.stringify({ event: "live.setup.caller_hung_up", sessionId: input.sessionId, businessId: input.businessId, callId: call.callId }));
+      await finishLiveCall(domain, { businessId: input.businessId, callId: call.callId, seconds: 0, end: "caller_hung_up" }).catch((finalizeError) => logSetupFailure("setup_failure_finalize_failed", { sessionId: input.sessionId, businessId: input.businessId }, finalizeError, "call_finalize"));
+      return new NextResponse(null, { status: 200 });
+    }
     logSetupFailure(attach ?? "worker_attach_failed", { sessionId: input.sessionId, businessId: input.businessId }, error, "worker_attach");
     await hangupAfterSetupFailure(client, { sessionId: input.sessionId, businessId: input.businessId }, attach ?? "worker_attach_failed");
     await finishLiveCall(domain, { businessId: input.businessId, callId: call.callId, seconds: 0, end: "setup_failed" }).catch((finalizeError) => logSetupFailure("setup_failure_finalize_failed", { sessionId: input.sessionId, businessId: input.businessId }, finalizeError, "call_finalize"));

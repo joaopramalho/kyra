@@ -5,9 +5,11 @@ import { calls, contacts, enqueueOutbox, withBusinessTransaction } from "@lobbys
 import { applyNonAiUsageInTransaction, reserveOutboundCallAttempt } from "./billing";
 import type { DomainContext } from "./context";
 import { recordProspectDemoCallOutcome } from "./demos";
-import { recordUnitEconomicsEvent } from "./unitEconomics";
+import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { enqueueUsageSyncInTransaction } from "./usage";
+import { enqueueLiveRecordingInTransaction } from "./liveRecording";
 import { enqueueLiveTransferCheck } from "./liveTransferOutcome";
+import { takeMessageForStaff } from "./receptionistActions";
 import { completeCall, setTransferState, startCall, upsertTranscript } from "./voice";
 
 // Phone calls answered by GPT-Live over OpenAI SIP. OpenAI hosts the audio; we
@@ -165,6 +167,30 @@ export async function blockLiveCaller(context: DomainContext, input: { businessI
   });
 }
 
+// These transfers have a callback request already, a queued check that saves one, or somebody who answered.
+const HANDLED_TRANSFER_STATES = ["preparing", "submitted", "timed_out", "outcome_unknown", "unanswered", "unconfirmed", "completed"];
+
+/**
+ * Asks the team to call back someone whose phone call dropped. It runs before the
+ * call is closed, so a crash in between repeats it instead of losing the caller,
+ * and its key keeps it to one request and one alert.
+ */
+async function saveDroppedCallFollowUp(context: DomainContext, input: { businessId: string; callId: string }): Promise<void> {
+  const call = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => (await tx.select({ conversationId: calls.conversationId, transferState: calls.transferState, callerPhone: contacts.phone })
+    .from(calls).leftJoin(contacts, eq(contacts.id, calls.contactId))
+    .where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId), eq(calls.transport, "voice"), isNull(calls.endedAt))).limit(1))[0]);
+  if (!call || HANDLED_TRANSFER_STATES.includes(call.transferState ?? "")) return;
+  await takeMessageForStaff(context, {
+    ...input,
+    channel: "voice",
+    message: "This call was cut off before it finished. Please call them back.",
+    dedupeKey: `call:${input.callId}:dropped`,
+    automatic: true,
+    ...(call.callerPhone ? { callbackPhone: call.callerPhone } : {}),
+    ...(call.conversationId ? { conversationId: call.conversationId } : {}),
+  });
+}
+
 /**
  * Finalizes the call once: status, duration, billable minutes (calls under 10
  * seconds and spam aren't billed) and the GPT-Live cost. `seconds` is the
@@ -175,10 +201,12 @@ export async function blockLiveCaller(context: DomainContext, input: { businessI
  * is how long the call ran; the short-call exemption uses the shorter of the two,
  * so an abandoned call isn't charged OpenAI's minimum.
  */
-export async function finishLiveCall(context: DomainContext, input: { businessId: string; callId: string; seconds: number; measuredSeconds?: number; end: LiveCallEnd; endedAt?: Date; channel?: "voice" | "web_voice" }) {
+export async function finishLiveCall(context: DomainContext, input: { businessId: string; callId: string; seconds: number; measuredSeconds?: number; end: LiveCallEnd; endedAt?: Date; channel?: "voice" | "web_voice"; /** The conversation was already closing, so a lost connection cut nothing off. */ closing?: boolean }) {
   const seconds = Math.max(0, input.seconds);
+  const channel = input.channel ?? "voice";
   const status = input.end === "transferred" ? "transferred" : input.end === "blocked_contact" ? "blocked" : "completed";
   const costUsd = (seconds / 60) * LIVE_PRICING.usdPerMinute;
+  if ((input.end === "connection_lost" || input.end === "session_expired") && !input.closing && channel === "voice") await saveDroppedCallFollowUp(context, { businessId: input.businessId, callId: input.callId });
   const completed = await completeCall(context, {
     businessId: input.businessId,
     callId: input.callId,
@@ -188,34 +216,33 @@ export async function finishLiveCall(context: DomainContext, input: { businessId
     providerDurationSeconds: Math.ceil(seconds),
     mediaDurationSeconds: Math.max(0, input.measuredSeconds ?? seconds),
     providerCostUsd: costUsd,
+    onCompleted: async (tx) => {
+      // A dropped call may have a recording even when nobody reported how long it ran.
+      if (seconds > 0 || input.end === "connection_lost") await enqueueLiveRecordingInTransaction(tx, { businessId: input.businessId, callId: input.callId, durationMs: Math.round((input.measuredSeconds ?? seconds) * 1_000), attempt: 0 });
+      if (seconds === 0) return;
+      // Twilio bills the SIP leg separately. Ask the worker to find that call and
+      // record Twilio's price, the way the Media Streams path did.
+      if (channel === "voice") await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, payload: { callId: input.callId, providerCallStatus: "completed" } });
+      await recordUnitEconomicsEventInTransaction(tx, {
+        businessId: input.businessId,
+        eventKey: `voice_ai:live_session:${input.callId}`,
+        eventKind: "voice_ai",
+        channel,
+        costUsd,
+        quantity: seconds,
+        quantityUnit: "second",
+        provider: "openai",
+        model: "gpt-live-1",
+        operation: "live_session",
+        pricingVersion: LIVE_PRICING.version,
+        pricingSource: LIVE_PRICING.source,
+        pricingEffectiveDate: LIVE_PRICING.effectiveDate,
+        pricingRates: { usdPerMinute: LIVE_PRICING.usdPerMinute },
+        callId: input.callId,
+      });
+    },
   });
-  if (!completed) return completed;
   // No-op unless the call belongs to a prospect demo.
-  await recordProspectDemoCallOutcome(context, { businessId: input.businessId, callId: input.callId, status, disposition: DISPOSITIONS[input.end], providerDurationSeconds: Math.ceil(seconds) });
-  if (seconds === 0) return completed;
-  // Twilio bills the SIP leg separately. Ask the worker to find that call and
-  // record Twilio's price, the way the Media Streams path did.
-  if ((input.channel ?? "voice") === "voice") {
-    await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-      await enqueueOutbox(tx, { topic: "call.syncPrice", businessId: input.businessId, aggregateType: "call", aggregateId: input.callId, dedupeKey: `call:${input.callId}:live-price`, payload: { callId: input.callId, providerCallStatus: "completed" } });
-    });
-  }
-  await recordUnitEconomicsEvent(context, {
-    businessId: input.businessId,
-    eventKey: `voice_ai:live_session:${input.callId}`,
-    eventKind: "voice_ai",
-    channel: input.channel ?? "voice",
-    costUsd,
-    quantity: seconds,
-    quantityUnit: "second",
-    provider: "openai",
-    model: "gpt-live-1",
-    operation: "live_session",
-    pricingVersion: LIVE_PRICING.version,
-    pricingSource: LIVE_PRICING.source,
-    pricingEffectiveDate: LIVE_PRICING.effectiveDate,
-    pricingRates: { usdPerMinute: LIVE_PRICING.usdPerMinute },
-    callId: input.callId,
-  });
+  if (completed) await recordProspectDemoCallOutcome(context, { businessId: input.businessId, callId: input.callId, status, disposition: DISPOSITIONS[input.end], providerDurationSeconds: Math.ceil(seconds) });
   return completed;
 }

@@ -212,7 +212,11 @@ export async function rescheduleForCaller(
 
 export async function takeMessageForStaff(
   context: DomainContext,
-  input: { businessId: string; message: string; channel: ReceptionistChannel; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; requestKind?: "appointment_request"; callId?: string; conversationId?: string },
+  input: { businessId: string; message: string; channel: ReceptionistChannel; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; requestKind?: "appointment_request"; callId?: string; conversationId?: string;
+    /** Repeating a call with the same key saves and alerts once. */
+    dedupeKey?: string;
+    /** Written by the system about the call, so it must not read as a message the caller left. */
+    automatic?: boolean },
 ) {
   // Emergencies use their own alert, which reaches the owner's phone by default.
   const alert = { eventKind: input.urgency === "urgent" ? "emergency" as const : "voiceMessage" as const, ...staffMessageAlert(input) };
@@ -228,6 +232,7 @@ export async function takeMessageForStaff(
       direction: "inbound",
       channel: "dashboard",
       operatorAlert: alert,
+      ...(input.dedupeKey ? { providerMessageId: input.dedupeKey } : {}),
     });
   }
   const task = await createVoiceFollowUpTask(context, {
@@ -240,6 +245,7 @@ export async function takeMessageForStaff(
     ...(input.urgency ? { urgency: input.urgency } : {}),
     ...(input.callbackWindow ? { callbackWindow: input.callbackWindow } : {}),
     ...(input.requestKind ? { requestKind: input.requestKind } : {}),
+    ...(input.automatic ? { automatic: true } : {}),
   });
   if (inVisitorThread) await queueOperatorAlert(context, { businessId: input.businessId, eventKey: `${alert.eventKind}:${task.inboxItemId}`, ...alert });
   return { ok: true as const, inboxItemId: task.inboxItemId };
@@ -247,6 +253,7 @@ export async function takeMessageForStaff(
 
 const UNANSWERED_REASONS = {
   usage_limit: "The monthly call limit was reached, so the call wasn't answered.",
+  concurrent_limit: "As many calls as your plan allows at once were already in progress, so the call wasn't answered.",
   technical_problem: "A technical problem stopped the call from being answered.",
 } as const;
 

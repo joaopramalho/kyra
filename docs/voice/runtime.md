@@ -46,7 +46,7 @@ Once attached, the worker owns the call until OpenAI closes the session. It:
 - transfers phone calls with a SIP REFER to the destination number, then [checks whether anyone answered](#know-whether-a-transfer-was-answered)
 - ends the call after 75 seconds of silence, or at the duration limit: 30 minutes for phone calls, and the plan's remaining minutes for browser calls
 - records the final call state, billed seconds, and estimated cost
-- copies OpenAI's stored recording into LobbyStack storage, where it follows the plan's retention
+- queues the `call.saveRecording` job, which copies OpenAI's stored recording into LobbyStack storage, where it follows the plan's retention. The job is queued with the call's final record, so a restart can't lose it, and it tries for about two hours
 - reports the call to the dashboard's live-call count
 
 If the worker can't attach, the admin hangs up the session and records the call as `setup_failed`, so nothing talks or bills without the worker.
@@ -76,6 +76,7 @@ The admin and worker read these variables:
 | `WORKER_INTERNAL_URL` | admin | Private URL of the worker's HTTP port, for example `http://worker:3002`. |
 | `TWILIO_SIP_TRUNK_SID` | worker | Adds new phone numbers to the SIP trunk. The worker refuses to provision a number without it. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | operator scripts | Authenticated Twilio API access for the explicit, dry-run-by-default number migration script. Never expose these to the browser. |
+| `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` | worker | How long a deploy waits for calls in progress. Set it to `1830`. See [Deploy without cutting off callers](#deploy-without-cutting-off-callers). |
 | `WEB_CALL_MAX_DURATION_MS` | admin | Optional cap on browser call length. |
 | `WEB_CALL_PUBLIC_BUSINESS_SLUG`, `WEB_CALL_ALLOWED_ORIGINS` | admin | The business the landing demo calls, and the sites allowed to start it. |
 | `AI_CHAT_MODEL`, `AI_CHAT_REASONING_EFFORT` | admin, worker | The agent's model and, on OpenAI, its reasoning effort. Leave both blank for `gpt-6-luna` on `high`. |
@@ -86,6 +87,12 @@ The worker listens on its health port for `/internal/live/attach`. Keep that por
 Phone sessions use the existing 30-minute hard maximum and 75-second silence timeout in the worker. Each inbound phone call reserves/settles usage through the existing per-business voice billing path, persists transcript and provider usage, and queues the Twilio price reconciliation separately. Do not change those controls to bypass billing. Session closure, caller hangup, worker disconnect, duplicate webhook delivery, transfer, and retry recovery remain handled by the existing live-call controller/worker.
 
 In LMC pilot mode, inbound phone calls additionally require the tenant's `businesses.lmc_voice_enabled` flag and the assigned phone number's existing `phone_numbers.voice_enabled` flag. The LMC flag defaults to `false` and is changed only by an authenticated platform administrator in the client's managed-onboarding screen. This is separate from the missed-call callback preference (`voiceCallbackEnabled`), which governs outbound callbacks and does not enable inbound calls.
+
+### Deploy without cutting off callers
+
+When a deploy replaces the worker, the old one stops taking calls and waits for the calls it holds. Railway kills it after `RAILWAY_DEPLOYMENT_DRAINING_SECONDS`, so the worker stops waiting 15 seconds earlier to save what's left. A phone call can run 30 minutes, so a value that never cuts one off is 1,800 + 15 = 1,815 seconds. Use `1830` for some margin. The old worker exits as soon as its last call ends, so most deploys don't take that long.
+
+If the variable is unset, or 15 or less, a deploy hangs up on every caller at once. The worker logs `live.drain.too_short` at startup in production when the value doesn't cover a full call. A phone call that is cut off is recorded as `connection_lost`, and the team gets a callback request and an alert.
 
 ## Set up the phone path
 

@@ -15,6 +15,8 @@ export const queueForJobType: Record<JobType, JobQueue> = {
   "sms.syncPrice": "critical",
   "call.syncPrice": "critical",
   "call.checkTransfer": "critical",
+  // Holds a whole WAV in memory, so it needs the queue that runs two at a time.
+  "call.saveRecording": "bulk",
   "billing.syncUsage": "critical",
   "billing.reconcile": "default",
   "billing.refreshUnitEconomics": "maintenance",
