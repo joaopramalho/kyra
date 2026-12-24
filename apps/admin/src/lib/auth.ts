@@ -225,7 +225,7 @@ export async function setPasswordAfterVerification(email: string, hash: string):
     const updated = await tx.update(accounts).set({ password: hash, updatedAt: new Date() }).where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential"))).returning({ id: accounts.id });
     if (updated.length) await tx.update(users).set({ passwordHash: hash, passwordAlgorithm: "lobbystack-scrypt-v1", updatedAt: new Date() }).where(eq(users.id, user.id));
   });
-  await (await getAuth().$context).internalAdapter.deleteSessions(user.id);
+  await (await getAuth().$context).internalAdapter.deleteUserSessions(user.id);
 }
 
 async function rehashLegacyPassword(userId: string, password: string): Promise<void> {

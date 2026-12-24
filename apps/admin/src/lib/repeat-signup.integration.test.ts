@@ -52,7 +52,13 @@ describe.skipIf(!url)("signing up again before verifying the email", () => {
     const later = await signUp("Later-Stranger-3");
     expect((await send("email-otp/verify-email", { email, otp: "000000" }, later)).status).not.toBe(200);
     const otp = await getAuth().api.createVerificationOTP({ body: { email, type: "email-verification" } });
+    const [user] = await admin.db.select({ id: users.id }).from(users).where(eq(users.email, email));
+    const { internalAdapter } = await getAuth().$context;
+    const earlier = await internalAdapter.createSession(user!.id);
+    const problems = vi.spyOn(console, "error");
     expect((await send("email-otp/verify-email", { email, otp }, owner)).status).toBe(200);
+    expect(problems).not.toHaveBeenCalled();
+    expect(await internalAdapter.findSession(earlier.token)).toBeNull();
     expect(await signIn("Mailbox-Owner-2")).toBe(200);
     expect(await signIn("Earlier-Stranger-1")).toBe(401);
     expect(await signIn("Later-Stranger-3")).toBe(401);
