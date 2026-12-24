@@ -8,10 +8,6 @@ export type RlsContext = {
   actorType: ActorType;
 };
 
-export const EMPTY_RLS_CONTEXT: RlsContext = {
-  actorType: "system",
-};
-
 export function contextValue(value: string | undefined): string {
   return value ?? "";
 }

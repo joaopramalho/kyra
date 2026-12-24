@@ -1,15 +1,15 @@
-import { and, asc, eq, gt, ilike, or } from "drizzle-orm";
+import { and,eq,gt,ilike,or } from "drizzle-orm";
 import { DateTime } from "luxon";
 
-import { appointments, receptionistProfiles, services, withBusinessTransaction } from "@lobbystack/db";
-import { normalizeAppointmentChangePolicy, type HoursWindow } from "@lobbystack/shared";
+import { appointments,receptionistProfiles,services,withBusinessTransaction } from "@lobbystack/db";
+import { normalizeAppointmentChangePolicy,type HoursWindow } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import { createAppointmentChangeVerification } from "./appointmentChanges";
-import { bookAppointment, cancelAppointmentForCaller, findAvailability, rescheduleAppointmentForCaller } from "./booking";
+import { bookAppointment,cancelAppointmentForCaller,findAvailability,rescheduleAppointmentForCaller } from "./booking";
 import { recordCallSchedulingProgress } from "./callOutcome";
 import type { DomainContext } from "./context";
-import { appendMessage, getOrCreateConversation } from "./conversations";
+import { appendMessage,getOrCreateConversation } from "./conversations";
 import { queueOperatorAlert } from "./notifications";
 import { recordProductEvent } from "./productEvents";
 import { staffMessageAlert } from "./staffAlerts";
@@ -118,17 +118,6 @@ export async function findOpenings(
     timezone: input.timezone,
     openings: openings.sort().map((startsAt) => ({ startsAt, displayTime: DateTime.fromISO(startsAt).setZone(input.timezone).toFormat("cccc LLL d, h:mm a") })),
   };
-}
-
-export async function checkOpening(
-  context: DomainContext,
-  input: { businessId: string; serviceName: string; startsAt: string; timezone: string; callId?: string },
-) {
-  const service = await resolveActiveService(context, input.businessId, input.serviceName);
-  if (!service) return { ok: false as const, reason: "Service is not available." };
-  const slots = await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt: input.startsAt, timezone: input.timezone });
-  if (input.callId) await recordCallSchedulingProgress(context, { businessId: input.businessId, callId: input.callId, serviceName: service.name, startsAt: input.startsAt });
-  return { ok: true as const, serviceName: service.name, available: slots.length > 0 };
 }
 
 export async function bookForCaller(

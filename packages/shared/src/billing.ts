@@ -29,12 +29,6 @@ export type HostedCheckoutPlanIntervals = Record<
 export const billingAddonSlugs = ["ai_sms"] as const;
 export type BillingAddonSlug = (typeof billingAddonSlugs)[number];
 
-export const smsCapabilities = ["alert", "ai"] as const;
-export type SmsCapability = (typeof smsCapabilities)[number];
-
-export const smsSenderRoles = ["platform_alert", "business_ai"] as const;
-export type SmsSenderRole = (typeof smsSenderRoles)[number];
-
 export const billingUsageKinds = [
   "voice_seconds",
   "alert_sms_segments",
@@ -55,9 +49,6 @@ export function isPaidSubscription(plan: string | null | undefined, state: strin
   return ["starter", "pro", "enterprise"].includes(plan ?? "") && (liveSubscriptionStates as readonly string[]).includes(state ?? "");
 }
 
-export const billingTransactionKinds = ["order", "refund"] as const;
-export type BillingTransactionKind = (typeof billingTransactionKinds)[number];
-
 export const billingErrorCodes = {
   voiceLimitReached: "voice_limit_reached",
   alertSmsLimitReached: "alert_sms_limit_reached",
@@ -66,14 +57,6 @@ export const billingErrorCodes = {
   dedicatedNumberRequiresPaidPlan: "dedicated_number_requires_paid_plan",
   chatAiLimitReached: "chat_ai_limit_reached",
 } as const;
-
-export type BillingErrorCode =
-  (typeof billingErrorCodes)[keyof typeof billingErrorCodes];
-
-export type UsageBillingErrorCode = Exclude<
-  BillingErrorCode,
-  typeof billingErrorCodes.dedicatedNumberRequiresPaidPlan
->;
 
 export const billingMeterEventNames = {
   voiceMinutes: "billing.voice_minutes",
@@ -295,12 +278,6 @@ export function getBillingPeriodChargeCents(input: {
   return planConfig.monthlyChargeCents;
 }
 
-export function isHostedBillingPlan(
-  plan: BillingPlanSlug,
-): plan is CloudBillingPlanSlug {
-  return plan !== "self_host";
-}
-
 export type PolarMeteredUsagePayload = {
   eventName:
     (typeof billingMeterEventNames)[keyof typeof billingMeterEventNames];
@@ -340,77 +317,11 @@ export function getPolarMeteredUsagePayload(
   }
 }
 
-export type BillingUsageSnapshot = {
-  periodKey: string;
-  resetAt: string;
-  knowledgeStorageBytesUsed: number;
-  knowledgeStorageBytesIncluded: number | null;
-  voiceSecondsUsed: number;
-  alertSmsSegmentsUsed: number;
-  outboundCallAttemptsUsed: number;
-  aiSmsSegmentsUsed: number;
-  chatAiTokensUsed: number;
-  voiceSecondsIncluded: number | null;
-  alertSmsSegmentsIncluded: number | null;
-  outboundCallAttemptsIncluded: number | null;
-  chatAiTokensIncluded: number | null;
-  voiceSecondsRemaining: number | null;
-  alertSmsSegmentsRemaining: number | null;
-  outboundCallAttemptsRemaining: number | null;
-  voiceBlocked: boolean;
-  alertSmsBlocked: boolean;
-  outboundCallAttemptsBlocked: boolean;
-  chatAiBlocked: boolean;
-  knowledgeStorageBlocked: boolean;
-};
-
-export type BillingTransactionSummary = {
-  kind: BillingTransactionKind;
-  sourceId: string;
-  status: string;
-  amountCents: number;
-  currency: string;
-  description: string | null;
-  occurredAt: string;
-  invoiceUrl: string | null;
-};
-
-export type BillingStatus = {
-  plan: BillingPlanSlug;
-  billingKey: string;
-  subscriptionState: string;
-  billingInterval: BillingInterval | null;
-  activeAddons: Array<BillingAddonSlug>;
-  aiSmsEnabled: boolean;
-  aiSmsReady: boolean;
-  overagesBillable: boolean;
-  overageSpendingCapCents: number | null;
-  overageSpendCents: number;
-  overageSpendCentsComplete: boolean;
-  overageSpendingCapReached: boolean;
-  monthlyChargeCents: number | null;
-  billingPeriodChargeCents: number | null;
-  billingContactEmail: string | null;
-  billingContactName: string | null;
-  includedBusinessNumbers: number | null;
-  phoneNumberReclaimScheduledAt: number | null;
-  hasBillingManagementAccess: boolean;
-  hasCustomerPortalAccess: boolean;
-  hasCheckoutAccess: boolean;
-  availableCheckoutPlans: Array<HostedCheckoutPlanSlug>;
-  availableCheckoutIntervals: HostedCheckoutPlanIntervals;
-  canPurchaseAiSmsAddon: boolean;
-  usage: BillingUsageSnapshot;
-  recentTransactions: Array<BillingTransactionSummary>;
-};
-
 // Voice usage exemptions. Restored from the pre-PostgreSQL billing rules, which the
 // plan comparison and the public pricing pages still advertise.
 export const MIN_BILLABLE_VOICE_DURATION_SECONDS = 10;
 
 export const nonBillableCallDispositions = ["spam_ended"] as const;
-export type NonBillableCallDisposition = (typeof nonBillableCallDispositions)[number];
-
 export function isNonBillableCallDisposition(disposition: string | null | undefined): boolean {
   return typeof disposition === "string" && (nonBillableCallDispositions as readonly string[]).includes(disposition);
 }

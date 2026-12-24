@@ -7,21 +7,6 @@ export const traceContextSchema = z.object({
 
 export type TraceContextCarrier = z.infer<typeof traceContextSchema>;
 
-export const errorResponseSchema = z.object({
-  error: z.string(),
-  code: z.string().optional(),
-  requestId: z.string().optional(),
-});
-
-export const pageRequestSchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-  cursor: z.string().min(1).optional(),
-});
-
-export const businessIdQuerySchema = z.object({
-  businessId: z.string().uuid(),
-});
-
 export const twilioSmsInboundSchema = z.object({
   From: z.string().min(3).max(32),
   To: z.string().min(3).max(32),
@@ -55,15 +40,6 @@ export const resendWebhookSchema = z.object({
   created_at: z.string().datetime().optional(),
   data: z.record(z.string(), z.unknown()),
 }).passthrough();
-
-export const providerEventSchema = z.object({
-  provider: z.enum(["twilio", "polar", "google_calendar", "resend"]),
-  providerEventId: z.string().min(1).max(255),
-  eventType: z.string().min(1).max(160),
-  occurredAt: z.string().datetime().optional(),
-  businessId: z.string().uuid().optional(),
-  payload: z.record(z.string(), z.unknown()),
-});
 
 const uploadContentTypes = {
   knowledge: new Set(["text/plain", "text/markdown", "text/x-markdown", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/jpeg", "image/png", "image/webp", "image/tiff"]),
@@ -202,11 +178,6 @@ export const snapshotSchema = z.object({
   }),
 });
 
-export const traceCarrierSchema = traceContextSchema.extend({
-  traceId: z.string().regex(/^[\da-f]{32}$/i).optional(),
-  spanId: z.string().regex(/^[\da-f]{16}$/i).optional(),
-});
-
 export const outboxMessageSchema = z.object({
   id: z.string().uuid(),
   topic: z.string().min(1).max(160),
@@ -293,17 +264,6 @@ export const authzRoleSchema = z.enum([
 ]);
 
 export type AuthzRole = z.infer<typeof authzRoleSchema>;
-
-export const apiHealthSchema = z.object({
-  ok: z.boolean(),
-  service: z.string(),
-  version: z.string(),
-  checks: z.record(z.string(), z.enum(["ok", "degraded", "failed"])),
-});
-
-export function parseOrThrow<T>(schema: z.ZodType<T>, value: unknown): T {
-  return schema.parse(value);
-}
 
 export * from "./lmc";
 

@@ -1,6 +1,6 @@
 import { z } from "zod/v4";
 
-import { PUBLIC_API_VERSION, WEBHOOK_TEST_EVENT_TYPE, apiKeyScopes, webhookEventTypes, weekdays } from "./constants";
+import { PUBLIC_API_VERSION,WEBHOOK_TEST_EVENT_TYPE,apiKeyScopes,webhookEventTypes,weekdays } from "./constants";
 
 // The v1 public contract. Responses built by packages/domain are typed from
 // these schemas, and the OpenAPI document is generated from them, so the docs,
@@ -279,8 +279,6 @@ export const apiWebhookEventSchemas = {
 
 export const apiWebhookTestEventSchema = eventEnvelope(WEBHOOK_TEST_EVENT_TYPE, z.object({ endpoint_id: id, message: z.string() }));
 
-export const apiKeyScopeSchema = z.enum(apiKeyScopes);
-
 export type ApiMe = z.infer<typeof apiMeSchema>;
 export type ApiBusiness = z.infer<typeof apiBusinessSchema>;
 export type ApiBusinessUpdate = z.infer<typeof apiBusinessUpdateSchema>;
@@ -299,8 +297,6 @@ export type ApiMessage = z.infer<typeof apiMessageSchema>;
 export type ApiKnowledgeEntry = z.infer<typeof apiKnowledgeEntrySchema>;
 export type ApiKnowledgeEntryCreate = z.infer<typeof apiKnowledgeEntryCreateSchema>;
 export type ApiWebhookEndpoint = z.infer<typeof apiWebhookEndpointSchema>;
-export type ApiWebhookEndpointCreate = z.infer<typeof apiWebhookEndpointCreateSchema>;
-export type ApiWebhookEndpointUpdate = z.infer<typeof apiWebhookEndpointUpdateSchema>;
 export type ApiWebhookEventPayload = {
   id: string;
   type: string;

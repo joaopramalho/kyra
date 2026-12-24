@@ -1,14 +1,14 @@
-import { and, eq, lt, or, sql } from "drizzle-orm";
+import { and,eq,lt,or,sql } from "drizzle-orm";
 
-import { billingAccounts, billingCheckoutRequests, billingTransactions, billingUsageEvents, businesses, enqueueOutbox, providerEvents, users, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { billingErrorCodes, billingPlanCatalog, billingPlanSlugs, isPaidSubscription, type BillingPlanSlug } from "@lobbystack/shared";
+import { billingAccounts,billingCheckoutRequests,billingTransactions,billingUsageEvents,businesses,enqueueOutbox,providerEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { billingErrorCodes,billingPlanCatalog,billingPlanSlugs,isPaidSubscription,type BillingPlanSlug } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import type { DomainContext } from "./context";
 import { recordAffiliateCommissionInTransaction } from "./affiliates";
 import { recordProductEventInTransaction } from "./productEvents";
 import { requireBusinessAdmin } from "../authz";
-import { correctUsageInTransaction, enqueueUsageSyncInTransaction, getUsageStatusInTransaction, reserveUsageInTransaction, type NonAiBillingUsageKind, type UsageReservationResult } from "./usage";
+import { correctUsageInTransaction,enqueueUsageSyncInTransaction,getUsageStatusInTransaction,reserveUsageInTransaction,type NonAiBillingUsageKind,type UsageReservationResult } from "./usage";
 import { requireTenantCapability } from "./tenant-capabilities";
 
 export type BillingCheckoutTarget = "starter" | "pro";
@@ -295,47 +295,6 @@ function isBillingCheckoutTarget(value: string): value is BillingCheckoutTarget 
 
 function isBillingInterval(value: string): value is BillingInterval {
   return value === "monthly" || value === "annual";
-}
-
-export async function ensureBillingAccount(
-  context: DomainContext,
-  input: { businessId: string; billingKey: string; plan?: string },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const [account] = await tx.insert(billingAccounts).values({ businessId: input.businessId, billingKey: input.billingKey, ...(input.plan !== undefined ? { plan: input.plan } : {}) }).onConflictDoUpdate({ target: billingAccounts.businessId, set: { billingKey: input.billingKey, ...(input.plan !== undefined ? { plan: input.plan } : {}), updatedAt: new Date() } }).returning({ id: billingAccounts.id });
-    if (!account) {
-      throw new Error("Billing account could not be created.");
-    }
-    return account.id;
-  });
-}
-
-export async function recordUsage(
-  context: DomainContext,
-  input: { businessId: string; periodKey: string; sourceKey: string; usageKind: string; quantity: number; sync?: boolean },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const { sync = true, ...values } = input;
-    const [event] = await tx.insert(billingUsageEvents).values({ ...values, syncStatus: sync ? "pending" : "skipped" }).onConflictDoNothing().returning({ id: billingUsageEvents.id });
-    if (!event) {
-      const existing = await tx.select({ id: billingUsageEvents.id }).from(billingUsageEvents).where(and(eq(billingUsageEvents.businessId, input.businessId), eq(billingUsageEvents.sourceKey, input.sourceKey))).limit(1);
-      if (!existing[0]) {
-        throw new Error("Usage event could not be recorded.");
-      }
-      return existing[0].id;
-    }
-    if (sync) {
-      await enqueueOutbox(tx, {
-        topic: "billing.syncUsage",
-        businessId: input.businessId,
-        aggregateType: "billing_usage_event",
-        aggregateId: event.id,
-        dedupeKey: `billing-usage:${event.id}:sync`,
-        payload: { usageEventId: event.id },
-      });
-    }
-    return event.id;
-  });
 }
 
 export async function getBillingUsageStatus(

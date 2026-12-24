@@ -1,12 +1,11 @@
-import { randomUUID } from "node:crypto";
 
 import { sql } from "drizzle-orm";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool, type PoolConfig } from "pg";
+import { drizzle,type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { Pool,type PoolConfig } from "pg";
 
-import { getMeter, getTracer, recordException } from "@lobbystack/telemetry/node";
+import { getMeter,getTracer,recordException } from "@lobbystack/telemetry/node";
 
-import { rlsContextStatements, type RlsContext } from "./rls/context";
+import { rlsContextStatements,type RlsContext } from "./rls/context";
 import { schema } from "./schema";
 import { instrumentPool } from "./instrumentation";
 
@@ -184,21 +183,6 @@ async function internalSystemClient(origin: DatabaseOrigin): Promise<DatabaseCli
   return await origin.system;
 }
 
-export function createDatabaseClients(
-  source: Record<string, string | undefined> = process.env,
-): Record<DatabaseRole, DatabaseClient> {
-  return {
-    lobbystack_migrator: createDatabaseClient("lobbystack_migrator", source),
-    lobbystack_auth: createDatabaseClient("lobbystack_auth", source),
-    lobbystack_app: createDatabaseClient("lobbystack_app", source),
-    lobbystack_system: createDatabaseClient("lobbystack_system", source),
-    lobbystack_worker: createDatabaseClient("lobbystack_worker", source),
-    lobbystack_dispatcher: createDatabaseClient("lobbystack_dispatcher", source),
-    lobbystack_readonly: createDatabaseClient("lobbystack_readonly", source),
-    lobbystack_finance_export: createDatabaseClient("lobbystack_finance_export", source),
-  };
-}
-
 export async function withBusinessTransaction<T>(
   db: Database,
   context: RlsContext,
@@ -317,10 +301,3 @@ export async function databaseHealthCheck(client: DatabaseClient): Promise<{
   }
 }
 
-export async function closeDatabaseClients(clients: Record<DatabaseRole, DatabaseClient>): Promise<void> {
-  await Promise.all(Object.values(clients).map((client) => client.pool.end()));
-}
-
-export function newRequestId(): string {
-  return randomUUID();
-}

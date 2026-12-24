@@ -48,8 +48,6 @@ export function buildVoiceSystemPrompt(
   ].join("\n");
 }
 
-export const VOICE_GROUNDING_VERSION = "hybrid-v2";
-
 export function buildVoiceKnowledgeContext(snapshot: BusinessContextSnapshot): string {
   const entries = [
     ...(snapshot.knowledgeSnippets ?? []).map(snippet => `Curated FAQ: ${JSON.stringify({ title: snippet.title, content: snippet.content })}`),

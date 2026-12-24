@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
-import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, outboxMessages, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { and,desc,eq,gte,inArray,isNull,lt,lte,ne,or,sql } from "drizzle-orm";
+import { billingTransactions,calendarConnections,calls,operationalAlertDeliveries,operationalIncidents,outboxMessages,platformAdminAuditEvents,providerEvents,stripeWebhookEvents,tenantOperationalLimits,unitEconomicsEvents,workerHeartbeats,withBusinessTransaction,withDispatcherTransaction,type Database,type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
-import { isVoiceLimitReachedInTransaction, VOICE_LIMIT_REQUEST } from "./voiceLimit";
+import { isVoiceLimitReachedInTransaction,VOICE_LIMIT_REQUEST } from "./voiceLimit";
 
 type Context = { db: Database; now?: () => Date };
 type OperationalScannerContext = { worker: Context; dispatcher: Context; now?: () => Date };
@@ -25,15 +25,6 @@ export type OperationalAlertThresholds = {
   repeatedJobFailures: number;
   staleCallMinutes: number;
   excessiveProviderCostPercentOfRevenue: number;
-};
-
-export const DEFAULT_OPERATIONAL_ALERT_THRESHOLDS: OperationalAlertThresholds = {
-  cooldownMinutes: 30,
-  repeatedCallFailures: 5,
-  repeatedCallWindowMinutes: 15,
-  repeatedJobFailures: 3,
-  staleCallMinutes: 30,
-  excessiveProviderCostPercentOfRevenue: 50,
 };
 
 export function calendarRequiresReauthorization(input: { status: string; expiresAt: Date | null; hasRefreshToken: boolean }, now = new Date()) {

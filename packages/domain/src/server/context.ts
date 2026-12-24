@@ -1,5 +1,4 @@
-import type { Database, DatabaseTransaction, RlsContext } from "@lobbystack/db";
-import { withBusinessTransaction } from "@lobbystack/db";
+import type { Database } from "@lobbystack/db";
 
 import type { SnapshotCacheClient } from "./snapshotCache";
 
@@ -9,19 +8,3 @@ export type DomainContext = {
   snapshotCache?: SnapshotCacheClient;
 };
 
-export type DomainActor = RlsContext & {
-  userId?: string;
-  businessId: string;
-};
-
-export async function inBusiness<T>(
-  context: DomainContext,
-  actor: DomainActor,
-  callback: (tx: DatabaseTransaction) => Promise<T>,
-): Promise<T> {
-  return await withBusinessTransaction(context.db, {
-    userId: actor.userId,
-    businessId: actor.businessId,
-    actorType: actor.actorType,
-  }, callback);
-}

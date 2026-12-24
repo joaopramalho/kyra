@@ -1,4 +1,4 @@
-import { maskString, redactCheckoutUrls, redactOtelAttributes, redactSignedStorageUrls, shouldRedactKey } from "./redaction";
+import { maskString,redactCheckoutUrls,redactOtelAttributes,redactSignedStorageUrls,shouldRedactKey } from "./redaction";
 
 export type DeploymentMode =
   | "cloud"
@@ -279,32 +279,6 @@ export type ClassifyProviderErrorInput = {
   message?: string;
   status?: number;
 };
-
-export type TelemetryRequirementKey =
-  | keyof TelemetryContext
-  | "deploymentMode"
-  | "pathname"
-  | "countryCode"
-  | "selectionMode"
-  | "numberKind"
-  | "section"
-  | "contentType"
-  | "providerStatus"
-  | "setting"
-  | "contactId"
-  | "inboxItemId"
-  | "hasMedia"
-  | "serviceId"
-  | "sourceChannel"
-  | "staffId"
-  | "workflowName"
-  | "latencyBucket"
-  | "toolName"
-  | "backlogBucket"
-  | "monthKey"
-  | "plan"
-  | "prospectDemoId"
-  | "campaignId";
 
 export const TELEMETRY_REQUIRED_PROPERTIES_BY_EVENT = {
   "web.auth.login_succeeded": ["deploymentMode", "pathname"],
@@ -1286,10 +1260,6 @@ export function getPostHogDistinctIdForBusinessSystem(businessId: string): strin
 
 export function getPostHogBusinessGroupKey(businessId: string): string {
   return `business:${businessId}`;
-}
-
-export function isTelemetryEventName(value: string): value is TelemetryEventName {
-  return TELEMETRY_EVENT_NAMES.includes(value as TelemetryEventName);
 }
 
 export function getTelemetryRequiredProperties(

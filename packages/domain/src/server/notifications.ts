@@ -1,48 +1,15 @@
 import { OPERATOR_SMS_DISCLOSURE_VERSION } from "@lobbystack/shared";
-import { and, eq, gte, inArray, lte, lt, or, sql } from "drizzle-orm";
+import { and,eq,gte,inArray,lte,lt,or,sql } from "drizzle-orm";
 import { DateTime } from "luxon";
-import { isTerminalTwilioMessageStatus, mapTwilioStatusToNotificationStatus, shouldApplyNotificationStatusTransition } from "@lobbystack/shared";
+import { isTerminalTwilioMessageStatus,mapTwilioStatusToNotificationStatus,shouldApplyNotificationStatusTransition } from "@lobbystack/shared";
 
-import { appointments, billingAccounts, businesses, contacts, enqueueOutbox, notifications, operatorNotificationDeliveries, operatorNotificationPreferences, phoneNumbers, services, smsConsentEvents, users, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { appointments,billingAccounts,businesses,contacts,enqueueOutbox,notifications,operatorNotificationDeliveries,operatorNotificationPreferences,phoneNumbers,services,smsConsentEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
 
 import { requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { applyNonAiUsageInTransaction } from "./billing";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
-
-export async function scheduleNotification(
-  context: DomainContext,
-  input: { businessId: string; channel: string; kind: string; relatedId?: string; scheduledFor: string },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const [notification] = await tx.insert(notifications).values({
-      businessId: input.businessId,
-      channel: input.channel,
-      kind: input.kind,
-      ...(input.relatedId !== undefined ? { relatedId: input.relatedId } : {}),
-      scheduledFor: new Date(input.scheduledFor),
-      status: "pending",
-    }).onConflictDoNothing().returning({ id: notifications.id });
-    if (!notification) {
-      const existing = await tx.select({ id: notifications.id }).from(notifications).where(and(eq(notifications.businessId, input.businessId), eq(notifications.kind, input.kind), input.relatedId ? eq(notifications.relatedId, input.relatedId) : undefined)).limit(1);
-      if (!existing[0]) {
-        throw new Error("Notification could not be scheduled.");
-      }
-      return existing[0].id;
-    }
-    await enqueueOutbox(tx, {
-      topic: "notification.dispatch",
-      businessId: input.businessId,
-      aggregateType: "notification",
-      aggregateId: notification.id,
-      dedupeKey: `notification:${notification.id}:dispatch`,
-      availableAt: new Date(input.scheduledFor),
-      payload: { notificationId: notification.id },
-    });
-    return notification.id;
-  });
-}
 
 // Caller must hold the appointment row lock, and commit the schedule change in
 // this same transaction. A new delivery ID fences even legacy queued jobs.

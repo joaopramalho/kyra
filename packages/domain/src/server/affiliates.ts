@@ -1,8 +1,7 @@
-import { and, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and,eq,gte,inArray,lte,sql } from "drizzle-orm";
 
-import { affiliateAttributions, affiliateClicks, affiliateCommissions, affiliatePayoutItems, affiliatePayoutRuns, affiliateProfileStats, affiliateProfiles, affiliateVoidedSources, users, withBusinessTransaction, withDispatcherTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { affiliateAttributions,affiliateClicks,affiliateCommissions,affiliatePayoutItems,affiliatePayoutRuns,affiliateProfileStats,affiliateProfiles,affiliateVoidedSources,users,withBusinessTransaction,withDispatcherTransaction,type DatabaseTransaction } from "@lobbystack/db";
 
-import { requireBusinessAdmin } from "../authz";
 import type { DomainContext } from "./context";
 
 const COMMISSION_RATE = 0.2;
@@ -53,17 +52,6 @@ function addMonths(date: Date, months: number): Date {
 function previousMonthKey(date = new Date()): string {
   const previous = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 1));
   return `${previous.getUTCFullYear()}-${String(previous.getUTCMonth() + 1).padStart(2, "0")}`;
-}
-
-export async function createAffiliateProfile(
-  context: DomainContext,
-  input: { userId: string; referralCode: string; payoutEmail?: string },
-): Promise<string> {
-  return await withBusinessTransaction(context.db, { userId: input.userId, actorType: "system" }, async (tx) => {
-    const [profile] = await tx.insert(affiliateProfiles).values({ userId: input.userId, referralCode: input.referralCode, ...(input.payoutEmail !== undefined ? { payoutEmail: input.payoutEmail } : {}) }).returning({ id: affiliateProfiles.id });
-    if (!profile) throw new Error("Affiliate profile could not be created.");
-    return profile.id;
-  });
 }
 
 /**
@@ -224,13 +212,6 @@ export async function recordAffiliateCommissionInTransaction(
   return commission.id;
 }
 
-export async function recordAffiliateCommission(
-  context: DomainContext,
-  input: AffiliateTransactionInput,
-): Promise<string | null> {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => await recordAffiliateCommissionInTransaction(tx, input));
-}
-
 export async function generateAffiliatePayoutRun(
   context: DomainContext,
   input: { periodKey?: string; createdAt?: string } = {},
@@ -309,11 +290,3 @@ export async function markAffiliatePayoutItemPaid(
   });
 }
 
-export async function requireAffiliateAdmin(
-  context: DomainContext,
-  input: { userId: string; businessId: string },
-): Promise<void> {
-  await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
-  });
-}

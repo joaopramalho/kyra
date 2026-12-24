@@ -1,18 +1,16 @@
-import { and, asc, eq, gt, gte, inArray, lt, or, sql } from "drizzle-orm";
+import { and,asc,eq,gt,gte,inArray,lt,or,sql } from "drizzle-orm";
 
-import { appointments, contacts, services, type DatabaseTransaction } from "@lobbystack/db";
+import { appointments,contacts,services,type DatabaseTransaction } from "@lobbystack/db";
 
 import {
-  appointmentSearchRanges,
-  classifyPersonNameMatch,
-  inspectAppointmentTimeFact,
-  normalizeComparable,
-  normalizePersonNameForSearch,
-  serviceNamesMatch,
-  substantiveServiceNameFactMatches,
-  type PersonNameMatch,
+appointmentSearchRanges,
+classifyPersonNameMatch,
+inspectAppointmentTimeFact,normalizePersonNameForSearch,
+serviceNamesMatch,
+substantiveServiceNameFactMatches,
+type PersonNameMatch
 } from "./appointmentFacts";
-import { contactPhoneMatchesCaller, contactPhoneMatchesCallerValue } from "./contactPhone";
+import { contactPhoneMatchesCaller,contactPhoneMatchesCallerValue } from "./contactPhone";
 
 const MAX_LOOKUP_CANDIDATES = 200;
 
@@ -26,14 +24,6 @@ export type AppointmentChangeLookupInput = {
   timezone?: string;
   now?: Date;
 };
-
-export type AppointmentLookupReason =
-  | "matched"
-  | "ambiguous"
-  | "no_match"
-  | "insufficient_facts"
-  | "invalid_facts"
-  | "candidate_limit";
 
 type LookupRow = {
   id: string;

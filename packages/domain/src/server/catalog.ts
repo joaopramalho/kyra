@@ -1,10 +1,10 @@
-import { and, asc, count, eq, ilike, inArray } from "drizzle-orm";
-import { defaultAppointmentChangePolicy, serviceIntakePolicySchema, type ServiceIntakePolicy } from "@lobbystack/shared";
+import { and,asc,count,eq,ilike,inArray } from "drizzle-orm";
+import { defaultAppointmentChangePolicy,serviceIntakePolicySchema,type ServiceIntakePolicy } from "@lobbystack/shared";
 
-import { enqueueOutbox, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { agentRules, businesses, businessHours, closures, phoneNumbers, receptionistProfiles, services, staff, staffServiceAssignments } from "@lobbystack/db";
+import { enqueueOutbox,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { agentRules,businesses,businessHours,closures,phoneNumbers,receptionistProfiles,services,staff,staffServiceAssignments } from "@lobbystack/db";
 
-import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
+import { requireBusinessAdmin,requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 
 export async function listCatalog(
@@ -163,22 +163,3 @@ export async function replaceBusinessHoursInTransaction(
   });
 }
 
-export async function saveHours(
-  context: DomainContext,
-  input: { userId: string; businessId: string; dayOfWeek: number; openMinutes: number; closeMinutes: number },
-): Promise<void> {
-  await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
-    await tx.insert(businessHours).values(input).onConflictDoUpdate({
-      target: [businessHours.businessId, businessHours.dayOfWeek],
-      set: { openMinutes: input.openMinutes, closeMinutes: input.closeMinutes, updatedAt: new Date() },
-    });
-    await enqueueOutbox(tx, {
-      topic: "snapshot.refresh",
-      businessId: input.businessId,
-      aggregateType: "business_hours",
-      dedupeKey: `hours:${input.businessId}:${input.dayOfWeek}:${Date.now()}`,
-      payload: { businessId: input.businessId, reason: "hours_updated" },
-    });
-  });
-}

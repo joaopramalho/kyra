@@ -9,20 +9,8 @@ export type TerminalTwilioCallReconciliationFields = {
   disposition?: string;
 };
 
-const TERMINAL_TWILIO_CALL_STATUSES = new Set([
-  "busy",
-  "canceled",
-  "completed",
-  "failed",
-  "no-answer",
-]);
-
 export function normalizeTwilioCallStatus(status: string): string {
   return status.trim().toLowerCase();
-}
-
-export function isTerminalTwilioCallStatus(status: string): boolean {
-  return TERMINAL_TWILIO_CALL_STATUSES.has(normalizeTwilioCallStatus(status));
 }
 
 export function mapTwilioCallStatusToDisposition(status: string): string {

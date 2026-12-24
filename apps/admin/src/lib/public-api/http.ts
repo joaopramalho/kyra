@@ -1,22 +1,22 @@
-import { after, NextResponse } from "next/server";
+import { after,NextResponse } from "next/server";
 
 import {
-  bearerToken,
-  idempotencyRequestHash,
-  PublicApiError,
-  resolveApiKey,
-  runIdempotent,
-  touchApiKeyLastUsed,
-  validateIdempotencyKey,
-  type ApiKeyCaller,
-  type DomainContext,
-  type ResolvedApiKey,
+bearerToken,
+idempotencyRequestHash,
+PublicApiError,
+resolveApiKey,
+runIdempotent,
+touchApiKeyLastUsed,
+validateIdempotencyKey,
+type ApiKeyCaller,
+type DomainContext,
+type ResolvedApiKey,
 } from "@lobbystack/domain";
-import { apiOperations, isUuid, parseApiInput, type ApiErrorCode, type ApiOperationId } from "@lobbystack/shared";
+import { apiOperations,isUuid,parseApiInput,type ApiErrorCode,type ApiOperationId } from "@lobbystack/shared";
 
 import { createWorkerDomainContext } from "../domain-context";
 import { reportServerError } from "../error-reporting";
-import { enforceApiRateLimit, type RateLimitDecision } from "./rate-limit";
+import { enforceApiRateLimit,type RateLimitDecision } from "./rate-limit";
 
 // Request pipeline for /api/v1: bearer key -> scope -> rate limit ->
 // idempotency -> handler -> `{ data }` or `{ error: { code, message } }`.
@@ -50,8 +50,6 @@ function runAfterResponse(task: () => Promise<unknown> | unknown): void {
     void Promise.resolve().then(task).catch(() => undefined);
   }
 }
-
-export const V1_METHODS = ["GET", "POST", "PATCH", "PUT", "DELETE"] as const;
 
 /** A handler for methods a v1 route doesn't support: 405 in the v1 error shape, with Allow. */
 export function methodNotAllowed(allowed: readonly string[]): () => Response {

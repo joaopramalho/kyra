@@ -26,8 +26,6 @@ export const lmcTenantSeedSchema = z.object({
   calendar: z.object({ connectionId: z.string().uuid(), staffId: z.string().uuid(), calendarId: z.string().trim().min(1).max(255) }).strict(),
   settings,
 }).strict();
-export type LmcTenantSeed = z.infer<typeof lmcTenantSeedSchema>;
-
 export const lmcTenantIdentitySchema = z.object({ tenantId: z.string().uuid(), userId: z.string().uuid() }).strict();
 export const lmcTenantBootstrapSchema = z.object({
   userId: z.string().uuid(),
