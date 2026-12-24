@@ -63,6 +63,7 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
 
     const managedDenials = [
       { pattern: "/api/internal/superadmin/clients", path: "/api/internal/superadmin/clients", method: "POST" },
+      { pattern: "/api/internal/superadmin/operations", path: "/api/internal/superadmin/operations", method: "PATCH" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", path: `/api/internal/superadmin/clients/${a.tenantId}/draft`, method: "GET" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", path: `/api/internal/superadmin/clients/${a.tenantId}/draft`, method: "HEAD" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", path: `/api/internal/superadmin/clients/${a.tenantId}/draft`, method: "PUT" },
@@ -91,6 +92,7 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
     }
 
     for (const target of [
+      { pattern: "/api/internal/superadmin/operations", path: "/api/internal/superadmin/operations", allow: ["OPTIONS", "PATCH"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", path: `/api/internal/superadmin/clients/${a.tenantId}/draft`, allow: ["GET", "HEAD", "OPTIONS", "PUT"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/invite", path: `/api/internal/superadmin/clients/${a.tenantId}/invite`, allow: ["OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, allow: ["GET", "HEAD", "OPTIONS", "POST"] },

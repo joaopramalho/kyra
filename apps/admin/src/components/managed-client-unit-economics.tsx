@@ -1,46 +1,99 @@
+import type { ReactNode } from "react";
 import type { readManagedClientUnitEconomics } from "@lobbystack/domain";
-import { Surface } from "@/components/ui/surface";
-import { ManagedRevenueClassification } from "@/components/managed-revenue-classification";
+
 import { ManagedProviderCostReconciliation } from "@/components/managed-provider-cost-reconciliation";
+import { ManagedRevenueClassification } from "@/components/managed-revenue-classification";
+import { Surface } from "@/components/ui/surface";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { translateInternal } from "@/lib/internal-translations";
+import type { SupportedLocale } from "@/lib/locale";
+import { cn } from "@/lib/utils";
 
 type Data = Awaited<ReturnType<typeof readManagedClientUnitEconomics>>;
-function money(cents: number | null, currency: string | null) {
-  if (cents === null || !currency) return "Unavailable";
-  try { return new Intl.NumberFormat(undefined, { style: "currency", currency: currency.toUpperCase() }).format(cents / 100); }
-  catch { return `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`; }
+type Month = Data["months"][number];
+
+/** What is known so far, even while some charges are still missing. */
+export const knownCost = (month: Pick<Month, "providerUsage">) => {
+  const priced = month.providerUsage.filter((usage) => usage.eventCount > usage.missingCostEventCount);
+  return priced.length ? priced.reduce((sum, usage) => sum + (usage.costUsd ?? usage.actualCostUsd + usage.estimatedCostUsd), 0) : null;
+};
+
+export function ManagedClientUnitEconomics({ data, locale }: { data: Data; locale: SupportedLocale }) {
+  const t = (key: string, values?: Record<string, string | number>) => translateInternal(locale, key, values);
+  // A month with nothing recorded only adds a row of dashes.
+  const months = data.months.filter((month, index) => index === 0 || month.collectedRevenueCents !== null || month.refundCents !== null || knownCost(month) !== null || month.missingCostEventCount > 0);
+  const now = months[0]!;
+  const usd = (value: number | null) => value === null ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: "USD", ...(value !== 0 && Math.abs(value) < 0.1 ? { maximumFractionDigits: 4 } : {}) }).format(value);
+  const cents = (value: number | null, currency: string | null) => value === null || !currency ? "—" : new Intl.NumberFormat(locale, { style: "currency", currency: currency.toUpperCase() }).format(value / 100);
+  const monthName = (key: string) => new Intl.DateTimeFormat(locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${key}-01T00:00:00Z`));
+  const left = (month: Month) => month.estimatedOperatingContributionUsd ?? month.directContributionUsd ?? null;
+  const transactions = data.months.flatMap((month) => month.revenueTransactions).filter((transaction) => transaction.category !== "recurring");
+  const missing = data.months.flatMap((month) => month.costReconciliationEvents);
+  const lines: Array<{ key: string; value: (month: Month) => string }> = [
+    { key: "recurring", value: (month) => cents(month.recurringRevenueCents, month.currency) },
+    { key: "setup", value: (month) => cents(month.setupFeeRevenueCents, month.currency) },
+    { key: "oneTime", value: (month) => cents(month.oneTimeRevenueCents, month.currency) },
+    { key: "unclassified", value: (month) => cents(month.unclassifiedRevenueCents, month.currency) },
+    { key: "discounts", value: (month) => cents(month.discountsCents, month.currency) },
+    { key: "infrastructure", value: (month) => usd(month.estimatedSharedInfraCostUsd) },
+    { key: "operating", value: (month) => usd(month.estimatedOperatingContributionUsd) },
+  ];
+  const costHint = now.missingCostEventCount ? t("money.partial", { count: now.missingCostEventCount }) : now.estimatedProviderCostUsd ? t("money.estimated") : undefined;
+  return (
+    <div className="flex flex-col gap-8">
+      <section className="flex flex-col gap-3">
+        <div><h2 className="type-section-title">{t("money.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("money.thisMonth", { month: monthName(now.monthKey) })}{data.billingHistoryAvailable ? "" : `. ${t("money.noPayments")}`}</p></div>
+        <Surface>
+          <dl className="grid grid-cols-1 gap-px bg-border sm:grid-cols-3">
+            <Stat label={t("money.collected")} value={now.collectedRevenueCents === null ? t("money.nothing") : cents(now.collectedRevenueCents, now.currency)} />
+            <Stat hint={costHint} label={t("money.cost")} value={knownCost(now) === null ? t("money.nothing") : usd(knownCost(now))} />
+            <Stat hint={left(now) === null ? t("money.leftUnknown") : t("money.leftHint")} label={t("money.left")} value={usd(left(now))} />
+          </dl>
+        </Surface>
+      </section>
+
+      <ManagedRevenueClassification tenantId={data.tenantId} transactions={transactions} />
+      <ManagedProviderCostReconciliation events={missing} tenantId={data.tenantId} />
+
+      <section className="flex flex-col gap-3">
+        <h2 className="type-section-title">{t("money.byMonth")}</h2>
+        <Surface><div className="overflow-x-auto">
+          <Table>
+            <TableHeader><TableRow>{["month", "collected", "refunds", "commission", "costs", "left"].map((column, index) => <TableHead className={cn("px-5", index > 0 && "text-right")} key={column}>{t(`money.column.${column}`)}</TableHead>)}</TableRow></TableHeader>
+            <TableBody>{months.map((month) => (
+              <TableRow key={month.monthKey}>
+                <TableCell className="px-5 font-medium">{monthName(month.monthKey)}</TableCell>
+                {[cents(month.collectedRevenueCents, month.currency), cents(month.refundCents, month.currency), cents(month.affiliateCommissionAccruedCents, month.currency), usd(knownCost(month)), usd(left(month))].map((value, index) => <TableCell className="px-5 text-right tabular-nums" key={index}>{value}{index === 3 && month.missingCostEventCount ? <span className="block text-muted-foreground">{t("money.partial", { count: month.missingCostEventCount })}</span> : null}</TableCell>)}
+              </TableRow>
+            ))}</TableBody>
+          </Table>
+        </div></Surface>
+        <details className="text-sm">
+          <summary className="w-fit cursor-pointer font-medium">{t("money.breakdown")}</summary>
+          <div className="mt-3 flex flex-col gap-6">
+            <Surface><div className="overflow-x-auto">
+              <Table>
+                <TableHeader><TableRow><TableHead className="px-5"><span className="sr-only">{t("money.breakdown")}</span></TableHead>{months.map((month) => <TableHead className="px-5 text-right" key={month.monthKey}>{monthName(month.monthKey)}</TableHead>)}</TableRow></TableHeader>
+                <TableBody>{lines.map((line) => <TableRow key={line.key}><TableCell className="px-5">{t(`money.line.${line.key}`)}</TableCell>{months.map((month) => <TableCell className="px-5 text-right tabular-nums" key={month.monthKey}>{line.value(month)}</TableCell>)}</TableRow>)}</TableBody>
+              </Table>
+            </div></Surface>
+            {months.some((month) => month.providerUsage.some((usage) => usage.eventCount)) ? (
+              <div className="flex flex-col gap-3"><h3 className="font-medium">{t("money.providerTitle")}</h3>
+                {months.filter((month) => month.providerUsage.some((usage) => usage.eventCount)).map((month) => (
+                  <div key={month.monthKey}><p className="text-muted-foreground">{monthName(month.monthKey)}</p><ul>{month.providerUsage.filter((usage) => usage.eventCount).map((usage) => <li key={usage.provider}>{t("money.providerRow", { provider: providerName(usage.provider), cost: usd(usage.costUsd ?? knownCost({ providerUsage: [usage] })), count: usage.eventCount })}</li>)}</ul></div>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </details>
+      </section>
+    </div>
+  );
 }
 
-export function ManagedClientUnitEconomics({ data }: { data: Data }) {
-  // Months with nothing recorded only add rows of "Unavailable".
-  const months = data.months.filter((month, index) => index === 0 || month.collectedRevenueCents !== null || month.actualProviderCostUsd !== null || month.estimatedProviderCostUsd !== null || month.revenueTransactions.length > 0);
-  return <Surface id="unit-economics" className="p-5 sm:p-6">
-    <div><h2 className="type-section-title">Revenue and costs</h2><p className="mt-1 text-sm text-muted-foreground">Direct contribution leaves out infrastructure, taxes and unrecorded discounts, so it isn’t net profit.</p></div>
-    {!data.billingHistoryAvailable && <p className="mt-4 rounded-md border border-border p-3 text-sm text-muted-foreground">No payments are linked to this client yet.</p>}
-    <div className="mt-4 overflow-x-auto">
-      <table className="w-full min-w-[1450px] text-left text-sm">
-        <thead><tr className="border-b border-border text-xs text-muted-foreground"><th className="py-2 pr-4">Month</th><th className="py-2 pr-4">Collected</th><th className="py-2 pr-4">Recurring</th><th className="py-2 pr-4">Setup fees</th><th className="py-2 pr-4">Other one time</th><th className="py-2 pr-4">Unclassified</th><th className="py-2 pr-4">Discounts</th><th className="py-2 pr-4">Refunds</th><th className="py-2 pr-4">Affiliate commission</th><th className="py-2 pr-4">Actual provider costs</th><th className="py-2 pr-4">Estimated provider costs</th><th className="py-2 pr-4">Shared infrastructure estimate</th><th className="py-2 pr-4">Cost completeness</th><th className="py-2 pr-4">Direct contribution margin</th><th className="py-2">Estimated operating contribution</th></tr></thead>
-        <tbody>{months.map((month) => <tr className="border-b border-border/70 align-top" key={month.monthKey}>
-          <th className="py-3 pr-4 font-medium">{month.monthKey}</th>
-          <td className="py-3 pr-4">{money(month.collectedRevenueCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.recurringRevenueCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.setupFeeRevenueCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.oneTimeRevenueCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.unclassifiedRevenueCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.discountsCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.refundCents, month.currency)}</td>
-          <td className="py-3 pr-4">{money(month.affiliateCommissionAccruedCents, month.currency)}{month.affiliateCommissionPaidCents !== null && <span className="block text-xs text-muted-foreground">{money(month.affiliateCommissionPaidCents, month.currency)} paid</span>}</td>
-          <td className="py-3 pr-4">{month.actualProviderCostUsd === null ? "Unknown" : `$${month.actualProviderCostUsd.toFixed(4)} USD`}</td>
-          <td className="py-3 pr-4">{month.estimatedProviderCostUsd === null ? "Unknown" : `$${month.estimatedProviderCostUsd.toFixed(4)} USD`}</td>
-          <td className="py-3 pr-4">{month.estimatedSharedInfraCostUsd === null ? "Unconfigured or unknown" : `$${month.estimatedSharedInfraCostUsd.toFixed(2)} USD`}</td>
-          <td className="py-3 pr-4">{month.costCompleteness.replaceAll("_", " ")}<span className="block text-xs text-muted-foreground">{month.missingCostEventCount} missing, {month.unclassifiedCostBasisCount} uncertain</span></td>
-          <td className="py-3 pr-4">{month.directContributionUsd === null ? <span className="text-muted-foreground">Unavailable: actual costs incomplete or estimated</span> : <span>${month.directContributionUsd.toFixed(2)} USD<span className="block text-xs text-muted-foreground">actual direct costs before tax</span></span>}</td>
-          <td className="py-3">{month.estimatedOperatingContributionUsd === null ? <span className="text-muted-foreground">Unavailable: classify revenue and configure complete cost estimates</span> : <span>${month.estimatedOperatingContributionUsd.toFixed(2)} USD<span className="block text-xs text-muted-foreground">estimated after direct costs and shared infrastructure; before tax and other overhead</span></span>}</td>
-        </tr>)}</tbody>
-      </table>
-    </div>
-    <p className="mt-3 text-xs text-muted-foreground">Setup fees and other one time revenue require explicit provider metadata or an internal classification. Unknown revenue remains unclassified and blocks contribution figures. Discounts are displayed separately from amounts collected. Direct contribution requires actual provider costs; estimated operating contribution also requires recorded AI costs and a historical shared infrastructure estimate. Neither measure is net profit.</p>
-    <ManagedRevenueClassification tenantId={data.tenantId} transactions={data.months.flatMap((month) => month.revenueTransactions)} />
-    <ManagedProviderCostReconciliation tenantId={data.tenantId} events={data.months.flatMap((month) => month.costReconciliationEvents)} />
-    <div className="mt-4 grid gap-3 sm:grid-cols-2">{data.months.map((month) => month.providerUsage.length > 0 ? <div className="rounded-lg border border-border p-3" key={`${month.monthKey}-providers`}><h3 className="text-sm font-medium">Provider usage, {month.monthKey}</h3><ul className="mt-2 space-y-1 text-xs text-muted-foreground">{month.providerUsage.map((provider) => <li key={provider.provider}><span className="font-medium text-foreground">{provider.provider}</span> · {provider.eventCount} cost events · {provider.missingCostEventCount} missing, {provider.quantity > 0 ? `${provider.quantity} ${provider.quantityUnit ?? "units"}` : "usage quantity unknown"}{Object.keys(provider.tokens).length > 0 ? ` · tokens ${Object.entries(provider.tokens).map(([name, value]) => `${name}: ${value}`).join(", ")}` : ""}{provider.pricingSources.length > 0 ? ` · ${provider.pricingSources.join(", ")}` : ""}</li>)}</ul></div> : null)}</div>
-  </Surface>;
+const brands: Record<string, string> = { openai: "OpenAI", twilio: "Twilio", resend: "Resend", stripe: "Stripe" };
+export const providerName = (provider: string) => brands[provider.toLowerCase()] ?? provider;
+
+function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: string | undefined }) {
+  return <div className="flex flex-col gap-1 bg-card px-5 py-4"><dt className="text-sm text-muted-foreground">{label}</dt><dd className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{value}</dd>{hint ? <dd className="text-sm text-muted-foreground">{hint}</dd> : null}</div>;
 }

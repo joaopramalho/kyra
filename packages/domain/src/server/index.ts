@@ -34,6 +34,7 @@ export * from "./sms";
 export * from "./snapshotCache";
 export * from "./storage";
 export * from "./tenancy";
+export * from "./superadmin-client-board";
 export * from "./superadmin-managed-clients";
 export * from "./superadmin-phones";
 export * from "./superadmin-unit-economics";

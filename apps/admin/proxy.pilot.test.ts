@@ -74,14 +74,17 @@ it("allows the voice surfaces and only the reviewed call API methods in the pilo
 
 it("allows every API call the open client console pages make", () => {
   const tenant = "11111111-1111-4111-8111-111111111111";
+  const clients = `/api/internal/superadmin/clients/${tenant}`;
   const directory = resolve(import.meta.dirname, "src/components");
-  const calls = readdirSync(directory)
-    .filter((name) => /^managed-.*\.tsx$/.test(name) && !name.endsWith(".test.tsx"))
-    .flatMap((name) => [...readFileSync(resolve(directory, name), "utf8").matchAll(/fetch\(\s*[`"](\/api\/[^`"]+)[`"](?:,\s*\{[^{}]*?method:\s*"([A-Z]+)")?/g)]
-      .map((match) => ({ name, method: match[2] ?? "GET", path: match[1]!.replace(/\?.*$/, "").replace(/\$\{[^}]+\}/g, tenant) })));
+  const calls = readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .filter((name) => /^(?:managed-|operator\/)[^/]*\.tsx$/.test(name) && !name.endsWith(".test.tsx"))
+    .flatMap((name) => [...readFileSync(resolve(directory, name), "utf8").matchAll(/(?:fetch|requestJson(?:<[^(]*>)?)\(\s*[`"]((?:\/api\/|\$\{base\})[^`"]+)[`"](?:,\s*\{\s*method(?::\s*"([A-Z]+)"|(,)))?/g)]
+      // A shared helper passes the method in, and the phone section is the only one: it assigns, changes and removes.
+      .flatMap((match) => (match[3] ? ["PUT", "PATCH", "DELETE"] : [match[2] ?? "GET"]).map((method) => ({ name, method, path: match[1]!.replace("${base}", clients).replace(/\?.*$/, "").replace(/\$\{[^}]+\}/g, tenant) }))));
+  // The form and the checklist choose their address at run time.
+  calls.push({ name: "form", method: "POST", path: "/api/internal/superadmin/clients" }, { name: "form", method: "PUT", path: `${clients}/draft` }, { name: "checks", method: "PATCH", path: `${clients}/checklist` });
   expect(calls.length).toBeGreaterThanOrEqual(14);
   for (const { name, method, path } of calls) expect(proxy(request(path, method)).status, `${name}: ${method} ${path}`).toBe(200);
-  const clients = `/api/internal/superadmin/clients/${tenant}`;
   expect(proxy(request(`${clients}/limits`, "DELETE")).status).toBe(405);
   expect(proxy(request(`${clients}/unknown`, "PUT")).status).toBe(404);
   expect(proxy(request(`${clients}/phones`, "PUT", { origin: "https://foreign.invalid" })).status).toBe(403);

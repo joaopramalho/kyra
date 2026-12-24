@@ -4,6 +4,23 @@ This is the founder/operator runbook for concierge onboarding. It preserves the
 customer as the business owner and never adds the platform administrator as a
 tenant member or changes the administrator's active workspace.
 
+## Daily view
+
+- `/internal` lists who is waiting on you, who is waiting on the client, the
+  open problems and the month's calls, minutes and cost.
+- `/internal/clients` shows every client on one row: next step, usage against
+  the limit, cost and last call. Filter by who has to act, sort by usage or
+  cost, or press Cmd/Ctrl+K on any page to open a client by name, email or
+  phone number.
+- The next step of each client comes from one place,
+  `packages/domain/src/server/superadmin-client-board.ts`, over
+  `app.superadmin_client_board` (migration 0099).
+- A client page has five sections: Setup, Business details, Phone and limits,
+  Activity, and Revenue and costs.
+- "New client from this one" copies the trade, services, hours, time zone and
+  emergency wording. It never copies prices, questions or anything that
+  identifies the other business.
+
 ## Lifecycle
 
 | State | Entered when | Admin action | Customer experience |
@@ -21,7 +38,8 @@ tenant member or changes the administrator's active workspace.
 2. Create the draft. This operation is idempotent and creates no founder
    membership in the tenant.
 3. Review the client page and send the owner invitation. Invitation delivery is
-   queued and repeated clicks do not create multiple valid invitations.
+   queued and repeated clicks do not create multiple valid invitations. "Send a
+   new link" replaces the previous link, which stops working.
 4. The owner signs in with the exact invited email, verifies it and accepts the
    invitation. They remain on `/setup-required`; they do not create another
    workspace or account.
@@ -39,7 +57,7 @@ tenant member or changes the administrator's active workspace.
    - a writable calendar is selected;
    - synchronization completed in the last 24 hours;
    - the configured Resend HTTPS provider and approved sender match the draft.
-8. The administrator activates. In one transaction Kyra writes canonical
+8. The administrator activates. In one transaction the system writes canonical
    services/hours/settings, assigns the selected calendar to the default staff,
    enables LMC, advances the business state, queues a snapshot refresh and
    records a sanitized platform audit event.
@@ -52,11 +70,20 @@ tenant member or changes the administrator's active workspace.
     qualification, reply, verified booking, owner summary, consented follow-up
     and STOP.
 
+## Editing a client after activation
+
+Once a client has been activated, the Business details section shows the live
+settings, including what the owner changed in their own dashboard, and saving
+applies to the receptionist. A removed service stops being offered; its past
+appointments stay. Changing the owner's email revokes the pending invitation
+sent to the previous address.
+
 ## Pause and recovery
 
 Pause disables LMC and changes the business lifecycle without deleting leads,
 messages, appointments, configuration or provider history. Reactivation must
-pass the current checklist again. A paused managed client can return to the
+pass the current checklist again, and it keeps the live settings rather than
+going back to the original draft. A paused managed client can return to the
 owner-bound setup page to repair or replace its calendar connection. Calendar
 failures are exposed only as a sanitized status. Provider credentials, refresh
 tokens and raw failure payloads never enter the Super Admin response or audit

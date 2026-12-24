@@ -1,15 +1,15 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { and, asc, eq, gt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, ne, notInArray, sql } from "drizzle-orm";
 
 import { lmcBusinessSettingsSchema, superAdminClientDraftSchema, type SuperAdminClientDraft } from "@lobbystack/contracts";
 import {
   businessHours, businessInvitations, businesses, calendarConnections, calls, billingAccounts, commercialCustomers, commercialSubscriptions, lmcJobs, enqueueOutbox,
-  lmcMessages, lmcSettings, lmcTenantDrafts, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles, superadminOnboardingChecklists, tenantCapabilityOverrides, tenantOperationalLimits,
-  services, staff, staffServiceAssignments, withBusinessTransaction, type Database,
+  lmcMessages, lmcSettings, lmcTenantDrafts, operationalIncidents, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles, superadminOnboardingChecklists, tenantCapabilityOverrides, tenantOperationalLimits,
+  services, staff, staffServiceAssignments, withBusinessTransaction, type Database, type DatabaseTransaction,
 } from "@lobbystack/db";
 import { defaultAppointmentChangePolicy } from "@lobbystack/shared";
 import { requirePlatformAdmin } from "../authz";
-import { getUsageStatusInTransaction, type UsageStatus } from "./usage";
+import { getUsageStatusInTransaction, periodKeyFor, type UsageStatus } from "./usage";
 import { MANAGED_TENANT_CAPABILITIES, type ManagedTenantCapability } from "./tenant-capabilities";
 import { createReplyToken } from "./lmc/capabilities";
 
@@ -31,36 +31,44 @@ export type ManagedOperationalLimits = {
   limitBehavior: "warn_only" | "block_new_calls";
 };
 
+async function readManagedOperationalDiagnosticsInTransaction(tx: DatabaseTransaction, input: { tenantId: string }) {
+  const [business] = await tx.select({ status: businesses.status, voiceEnabled: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+  if (!business) throw Object.assign(new Error("CLIENT_SETTINGS_NOT_FOUND"), { status: 404, code: "not_found" });
+  const [draft] = await tx.select({ ownerEmail: lmcTenantDrafts.ownerEmail }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
+  const [ownerInvitation] = draft ? await tx.select({ status: businessInvitations.status, expiresAt: businessInvitations.expiresAt, sentAt: businessInvitations.createdAt }).from(businessInvitations).where(and(eq(businessInvitations.businessId, input.tenantId), eq(businessInvitations.normalizedEmail, draft.ownerEmail.toLowerCase()))).orderBy(sql`${businessInvitations.createdAt} desc`).limit(1) : [];
+  const recentCalls = await tx.select({ status: calls.status, disposition: calls.disposition, startedAt: calls.startedAt, endedAt: calls.endedAt }).from(calls).where(eq(calls.businessId, input.tenantId)).orderBy(sql`${calls.startedAt} desc`).limit(5);
+  const recentFailures = await tx.select({ kind: lmcJobs.kind, status: lmcJobs.status, lastError: lmcJobs.lastError, updatedAt: lmcJobs.updatedAt }).from(lmcJobs).where(and(eq(lmcJobs.tenantId, input.tenantId), eq(lmcJobs.status, "failed"))).orderBy(sql`${lmcJobs.updatedAt} desc`).limit(5);
+  const recentEmailDeliveries = await tx.select({ status: lmcMessages.status, updatedAt: lmcMessages.sentAt }).from(lmcMessages).where(and(eq(lmcMessages.tenantId, input.tenantId), eq(lmcMessages.direction, "assistant"))).orderBy(sql`${lmcMessages.createdAt} desc`).limit(5);
+  const [stripe] = await tx.select({ customerId: commercialCustomers.id, subscriptionState: commercialSubscriptions.status, plan: commercialSubscriptions.planName })
+    .from(commercialCustomers).leftJoin(commercialSubscriptions, eq(commercialSubscriptions.customerId, commercialCustomers.id))
+    .where(eq(commercialCustomers.tenantId, input.tenantId))
+    .orderBy(sql`case when ${commercialSubscriptions.status} in ('active', 'trialing') then 0 else 1 end`, sql`${commercialSubscriptions.createdAt} desc nulls last`).limit(1);
+  const [billing] = stripe ? [{ source: "stripe", subscriptionState: stripe.subscriptionState, plan: stripe.plan }] : await tx.select({ source: billingAccounts.source, subscriptionState: billingAccounts.subscriptionState, plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, input.tenantId)).limit(1);
+  return { tenant: { status: business.status, voiceEnabled: business.voiceEnabled }, ownerInvitation: ownerInvitation ? { status: ownerInvitation.status, expiresAt: ownerInvitation.expiresAt, sentAt: ownerInvitation.sentAt } : { status: "unavailable", expiresAt: null, sentAt: null }, recentCalls, recentFailures: recentFailures.map(({ lastError, ...failure }) => ({ ...failure, error: lastError ? "Operational job failed." : null })), recentEmailDeliveries, billing: billing ? { associated: true, source: billing.source, subscriptionState: billing.subscriptionState, plan: billing.plan } : { associated: false, source: null, subscriptionState: null, plan: null }, worker: { status: "unknown" as const, reason: "No worker heartbeat is recorded." } };
+}
+
 export async function readManagedOperationalDiagnostics(context: Context, input: { actorUserId: string; tenantId: string }) {
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [business] = await tx.select({ status: businesses.status, voiceEnabled: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
-    if (!business) throw Object.assign(new Error("CLIENT_SETTINGS_NOT_FOUND"), { status: 404, code: "not_found" });
-    const [draft] = await tx.select({ ownerEmail: lmcTenantDrafts.ownerEmail }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
-    const [ownerInvitation] = draft ? await tx.select({ status: businessInvitations.status, expiresAt: businessInvitations.expiresAt }).from(businessInvitations).where(and(eq(businessInvitations.businessId, input.tenantId), eq(businessInvitations.normalizedEmail, draft.ownerEmail.toLowerCase()))).orderBy(sql`${businessInvitations.createdAt} desc`).limit(1) : [];
-    const recentCalls = await tx.select({ status: calls.status, disposition: calls.disposition, startedAt: calls.startedAt, endedAt: calls.endedAt }).from(calls).where(eq(calls.businessId, input.tenantId)).orderBy(sql`${calls.startedAt} desc`).limit(5);
-    const recentFailures = await tx.select({ kind: lmcJobs.kind, status: lmcJobs.status, lastError: lmcJobs.lastError, updatedAt: lmcJobs.updatedAt }).from(lmcJobs).where(and(eq(lmcJobs.tenantId, input.tenantId), eq(lmcJobs.status, "failed"))).orderBy(sql`${lmcJobs.updatedAt} desc`).limit(5);
-    const recentEmailDeliveries = await tx.select({ status: lmcMessages.status, updatedAt: lmcMessages.sentAt }).from(lmcMessages).where(and(eq(lmcMessages.tenantId, input.tenantId), eq(lmcMessages.direction, "assistant"))).orderBy(sql`${lmcMessages.createdAt} desc`).limit(5);
-    const [stripe] = await tx.select({ customerId: commercialCustomers.id, subscriptionState: commercialSubscriptions.status, plan: commercialSubscriptions.planName })
-      .from(commercialCustomers).leftJoin(commercialSubscriptions, eq(commercialSubscriptions.customerId, commercialCustomers.id))
-      .where(eq(commercialCustomers.tenantId, input.tenantId))
-      .orderBy(sql`case when ${commercialSubscriptions.status} in ('active', 'trialing') then 0 else 1 end`, sql`${commercialSubscriptions.createdAt} desc nulls last`).limit(1);
-    const [billing] = stripe ? [{ source: "stripe", subscriptionState: stripe.subscriptionState, plan: stripe.plan }] : await tx.select({ source: billingAccounts.source, subscriptionState: billingAccounts.subscriptionState, plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, input.tenantId)).limit(1);
-    return { tenant: { status: business.status, voiceEnabled: business.voiceEnabled }, ownerInvitation: ownerInvitation ? { status: ownerInvitation.status, expiresAt: ownerInvitation.expiresAt } : { status: "unavailable", expiresAt: null }, recentCalls, recentFailures: recentFailures.map(({ lastError, ...failure }) => ({ ...failure, error: lastError ? "Operational job failed." : null })), recentEmailDeliveries, billing: billing ? { associated: true, source: billing.source, subscriptionState: billing.subscriptionState, plan: billing.plan } : { associated: false, source: null, subscriptionState: null, plan: null }, worker: { status: "unknown" as const, reason: "No worker heartbeat is recorded." } };
+    return await readManagedOperationalDiagnosticsInTransaction(tx, input);
   });
+}
+
+async function readManagedOperationalLimitsInTransaction(tx: DatabaseTransaction, input: { tenantId: string }): Promise<ManagedOperationalLimits> {
+  const [row] = await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, input.tenantId)).limit(1);
+  return {
+    tenantId: input.tenantId, configured: Boolean(row), voiceMinutesLimit: row?.voiceMinutesLimit ?? null,
+    voiceCallCountLimit: row?.voiceCallCountLimit ?? null, unlimitedVoiceMinutes: row?.unlimitedVoiceMinutes ?? false,
+    maxConcurrentCalls: row?.maxConcurrentCalls ?? null,
+    unlimitedVoiceCalls: row?.unlimitedVoiceCalls ?? false, warningThresholdPercent: row?.warningThresholdPercent ?? 80,
+    limitBehavior: row?.limitBehavior === "block_new_calls" ? "block_new_calls" : "warn_only",
+  };
 }
 
 export async function readManagedOperationalLimits(context: Context, input: { actorUserId: string; tenantId: string }): Promise<ManagedOperationalLimits> {
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [row] = await tx.select().from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, input.tenantId)).limit(1);
-    return {
-      tenantId: input.tenantId, configured: Boolean(row), voiceMinutesLimit: row?.voiceMinutesLimit ?? null,
-      voiceCallCountLimit: row?.voiceCallCountLimit ?? null, unlimitedVoiceMinutes: row?.unlimitedVoiceMinutes ?? false,
-      maxConcurrentCalls: row?.maxConcurrentCalls ?? null,
-      unlimitedVoiceCalls: row?.unlimitedVoiceCalls ?? false, warningThresholdPercent: row?.warningThresholdPercent ?? 80,
-      limitBehavior: row?.limitBehavior === "block_new_calls" ? "block_new_calls" : "warn_only",
-    };
+    return await readManagedOperationalLimitsInTransaction(tx, input);
   });
 }
 
@@ -113,16 +121,20 @@ export async function updateManagedOperationalLimits(context: Context, input: {
 
 export type ManagedTenantCapabilities = Record<ManagedTenantCapability, { enabled: boolean; overridden: boolean }> & { inbound_voice: { enabled: boolean; overridden: true } };
 
+async function readManagedTenantCapabilitiesInTransaction(tx: DatabaseTransaction, input: { tenantId: string }): Promise<ManagedTenantCapabilities> {
+  const [business] = await tx.select({ inboundVoice: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
+  if (!business) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
+  const [row] = await tx.select({ capabilities: tenantCapabilityOverrides.capabilities }).from(tenantCapabilityOverrides).where(eq(tenantCapabilityOverrides.businessId, input.tenantId)).limit(1);
+  return Object.fromEntries([
+    ["inbound_voice", { enabled: business.inboundVoice, overridden: true }],
+    ...MANAGED_TENANT_CAPABILITIES.map((key) => [key, { enabled: row?.capabilities[key] !== false, overridden: row?.capabilities[key] !== undefined }]),
+  ]) as ManagedTenantCapabilities;
+}
+
 export async function readManagedTenantCapabilities(context: Context, input: { actorUserId: string; tenantId: string }): Promise<ManagedTenantCapabilities> {
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [business] = await tx.select({ inboundVoice: businesses.lmcVoiceEnabled }).from(businesses).where(eq(businesses.id, input.tenantId)).limit(1);
-    if (!business) throw Object.assign(new Error("CLIENT_NOT_FOUND"), { status: 404, code: "not_found" });
-    const [row] = await tx.select({ capabilities: tenantCapabilityOverrides.capabilities }).from(tenantCapabilityOverrides).where(eq(tenantCapabilityOverrides.businessId, input.tenantId)).limit(1);
-    return Object.fromEntries([
-      ["inbound_voice", { enabled: business.inboundVoice, overridden: true }],
-      ...MANAGED_TENANT_CAPABILITIES.map((key) => [key, { enabled: row?.capabilities[key] !== false, overridden: row?.capabilities[key] !== undefined }]),
-    ]) as ManagedTenantCapabilities;
+    return await readManagedTenantCapabilitiesInTransaction(tx, input);
   });
 }
 
@@ -161,11 +173,15 @@ export async function updateManagedTenantCapabilities(context: Context, input: {
   });
 }
 
+async function readManagedOnboardingChecklistInTransaction(tx: DatabaseTransaction, input: { tenantId: string }) {
+  const [row] = await tx.select({ items: superadminOnboardingChecklists.items, updatedAt: superadminOnboardingChecklists.updatedAt }).from(superadminOnboardingChecklists).where(eq(superadminOnboardingChecklists.tenantId, input.tenantId)).limit(1);
+  return { tenantId: input.tenantId, items: Object.fromEntries(MANAGED_ONBOARDING_ITEMS.map((key) => [key, row?.items[key] === true])), updatedAt: row?.updatedAt ?? null };
+}
+
 export async function readManagedOnboardingChecklist(context: Context, input: { actorUserId: string; tenantId: string }) {
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [row] = await tx.select({ items: superadminOnboardingChecklists.items, updatedAt: superadminOnboardingChecklists.updatedAt }).from(superadminOnboardingChecklists).where(eq(superadminOnboardingChecklists.tenantId, input.tenantId)).limit(1);
-    return { tenantId: input.tenantId, items: Object.fromEntries(MANAGED_ONBOARDING_ITEMS.map((key) => [key, row?.items[key] === true])), updatedAt: row?.updatedAt ?? null };
+    return await readManagedOnboardingChecklistInTransaction(tx, input);
   });
 }
 
@@ -205,58 +221,176 @@ async function audit(tx: Parameters<Parameters<Database["transaction"]>[0]>[0], 
   await tx.insert(platformAdminAuditEvents).values({ actorUserId: input.actorUserId, action: input.action, targetType: "business", targetId: input.tenantId, changes: input.changes, requestId: input.requestId });
 }
 
+const managedClientGreeting = (name: string) => `Thanks for calling ${name}.`;
+const managedClientSummary = (client: { name: string; businessType: string }) => `${client.name} handles ${client.businessType} service requests.`;
+
+/** Two clients can share a business name, so say which field to change instead of failing. */
+async function requireFreeSlug<T>(run: () => Promise<T>): Promise<T> {
+  try { return await run(); }
+  catch (error) {
+    const cause = typeof error === "object" && error !== null && "cause" in error ? error.cause : error;
+    const detail = typeof cause === "object" && cause !== null ? cause as { code?: unknown; constraint?: unknown } : {};
+    if (detail.code === "23505" && detail.constraint === "businesses_slug_unique") {
+      throw Object.assign(new Error("Another client already uses this internal ID. Change it and save again."), { status: 409, code: "slug_taken" });
+    }
+    throw error;
+  }
+}
+
 export async function provisionManagedLmcClient(context: Context, input: { actorUserId: string; idempotencyKey: string; requestId: string; draft: unknown }) {
   const draft = superAdminClientDraftSchema.parse(input.draft);
   const hash = requestHash(draft);
   const tenantId = randomUUID();
-  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: tenantId }, async (tx) => {
+  return await requireFreeSlug(() => withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
     const previous = await previousOperation(tx, { actorUserId: input.actorUserId, action: "client.create", idempotencyKey: input.idempotencyKey, hash });
     if (previous) return { ...(previous as { tenantId: string; revision: number }), created: false };
     const now = context.now?.() ?? new Date();
     await tx.insert(businesses).values({ id: tenantId, name: draft.name, slug: draft.slug, timezone: draft.timezone, businessType: draft.businessType, status: "draft", onboardingStage: "managed_draft", deploymentMode: "cloud", createdAt: now, updatedAt: now });
     await tx.insert(staff).values({ businessId: tenantId, name: draft.name, timezone: draft.timezone, active: true, createdAt: now, updatedAt: now });
-    await tx.insert(receptionistProfiles).values({ businessId: tenantId, greeting: `Thanks for calling ${draft.name}.`, tone: "warm and direct", summary: `${draft.name} uses Kyra to respond to service requests.`, bookingPolicy: "Only confirm a booking after availability is checked.", voiceInstructions: "Sound calm, confident, and concise. Escalate urgent requests when policy requires it.", smsInstructions: "Keep replies concise and friendly.", transferMode: "on_request", appointmentChangePolicy: defaultAppointmentChangePolicy, createdAt: now, updatedAt: now });
+    await tx.insert(receptionistProfiles).values({ businessId: tenantId, greeting: managedClientGreeting(draft.name), tone: "warm and direct", summary: managedClientSummary(draft), bookingPolicy: "Only confirm a booking after availability is checked.", voiceInstructions: "Sound calm, confident, and concise. Escalate urgent requests when policy requires it.", smsInstructions: "Keep replies concise and friendly.", transferMode: "on_request", appointmentChangePolicy: defaultAppointmentChangePolicy, createdAt: now, updatedAt: now });
     await tx.insert(lmcTenantDrafts).values({ tenantId, ownerEmail: draft.ownerEmail, draft, revision: 1, createdByUserId: input.actorUserId, updatedByUserId: input.actorUserId, createdAt: now, updatedAt: now });
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: tenantId, aggregateType: "business", aggregateId: tenantId, dedupeKey: `business:${tenantId}:snapshot:draft`, payload: { businessId: tenantId, reason: "managed_draft_created" } });
     await audit(tx, { actorUserId: input.actorUserId, action: "client.create", tenantId, changes: { lifecycle: "draft", ownerEmailChanged: true }, requestId: input.requestId });
     const response = { tenantId, revision: 1, created: true };
     await recordOperation(tx, { actorUserId: input.actorUserId, action: "client.create", idempotencyKey: input.idempotencyKey, hash, response });
     return response;
+  }));
+}
+
+/** Slugs the console can write. One created elsewhere may not fit, so it is addressed by ID instead. */
+const editableServiceSlug = (service: { id: string; slug: string }) => /^[a-z][a-z0-9-]{0,119}$/.test(service.slug) ? service.slug : `service-${service.id}`;
+
+/**
+ * What the receptionist uses right now, in the shape the console edits. Null
+ * before the first activation, when only the draft exists.
+ */
+async function readLiveDraftInTransaction(tx: DatabaseTransaction, tenantId: string, ownerEmail: string) {
+  const [settings] = await tx.select({ config: lmcSettings.config }).from(lmcSettings).where(eq(lmcSettings.tenantId, tenantId)).limit(1);
+  if (!settings) return null;
+  const [business] = await tx.select({ name: businesses.name, slug: businesses.slug, timezone: businesses.timezone, businessType: businesses.businessType }).from(businesses).where(eq(businesses.id, tenantId)).limit(1);
+  const catalog = await tx.select({ id: services.id, name: services.name, slug: services.slug, durationMinutes: services.durationMinutes }).from(services)
+    .where(and(eq(services.businessId, tenantId), eq(services.active, true))).orderBy(asc(services.createdAt), asc(services.name));
+  const hours = await tx.select({ dayOfWeek: businessHours.dayOfWeek, openMinutes: businessHours.openMinutes, closeMinutes: businessHours.closeMinutes }).from(businessHours)
+    .where(eq(businessHours.businessId, tenantId)).orderBy(asc(businessHours.dayOfWeek));
+  const config = lmcBusinessSettingsSchema.parse(settings.config);
+  const parsed = superAdminClientDraftSchema.safeParse({
+    ...business, ownerEmail, hours,
+    settings: {
+      ...config, ownerEmail,
+      services: catalog.map((service) => ({
+        slug: editableServiceSlug(service), name: service.name, durationMinutes: service.durationMinutes,
+        aliases: config.services.find((item) => item.id === service.id)?.aliases ?? [],
+      })),
+    },
   });
+  return { config, draft: parsed.success ? parsed.data : null };
+}
+
+/** Changes whenever anything on the details form does, including edits the owner makes in their own dashboard. */
+const draftVersion = (draft: SuperAdminClientDraft) => createHash("sha256").update(JSON.stringify(draft)).digest("hex").slice(0, 32);
+
+async function readManagedLmcDraftInTransaction(tx: DatabaseTransaction, input: { tenantId: string }) {
+  const [row] = await tx.select({ draft: lmcTenantDrafts.draft, revision: lmcTenantDrafts.revision, updatedAt: lmcTenantDrafts.updatedAt }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
+  if (!row) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
+  const draft = superAdminClientDraftSchema.parse(row.draft);
+  const live = await readLiveDraftInTransaction(tx, input.tenantId, draft.ownerEmail);
+  // The owner can change these in their own dashboard, so show what is live rather than the original draft.
+  const shown = live?.draft ?? draft;
+  return { tenantId: input.tenantId, draft: shown, version: draftVersion(shown), savedSender: draft.settings.fromEmail, live: live !== null, editable: live === null || live.draft !== null, revision: row.revision, updatedAt: row.updatedAt };
 }
 
 export async function readManagedLmcDraft(context: Context, input: { actorUserId: string; tenantId: string }) {
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
-    const [row] = await tx.select({ draft: lmcTenantDrafts.draft, revision: lmcTenantDrafts.revision, updatedAt: lmcTenantDrafts.updatedAt }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
-    if (!row) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
-    return { tenantId: input.tenantId, draft: superAdminClientDraftSchema.parse(row.draft), revision: row.revision, updatedAt: row.updatedAt };
+    return await readManagedLmcDraftInTransaction(tx, input);
   });
 }
 
-export async function updateManagedLmcDraft(context: Context, input: { actorUserId: string; tenantId: string; expectedRevision: number; requestId: string; draft: unknown }) {
+async function saveServicesInTransaction(tx: DatabaseTransaction, input: { tenantId: string; staffId: string; services: SuperAdminClientDraft["settings"]["services"]; now: Date }) {
+  const existing = await tx.select({ id: services.id, slug: services.slug }).from(services).where(eq(services.businessId, input.tenantId)).for("update");
+  const configured: Array<{ id: string; name: string; aliases: string[] }> = [];
+  for (const service of input.services) {
+    let id = existing.find((row) => editableServiceSlug(row) === service.slug)?.id;
+    if (id) {
+      await tx.update(services).set({ name: service.name, durationMinutes: service.durationMinutes, active: true, updatedAt: input.now }).where(and(eq(services.id, id), eq(services.businessId, input.tenantId)));
+    } else {
+      const [saved] = await tx.insert(services).values({ businessId: input.tenantId, name: service.name, slug: service.slug, durationMinutes: service.durationMinutes, active: true, createdAt: input.now, updatedAt: input.now }).returning({ id: services.id });
+      id = saved!.id;
+    }
+    await tx.insert(staffServiceAssignments).values({ businessId: input.tenantId, staffId: input.staffId, serviceId: id }).onConflictDoNothing();
+    configured.push({ id, name: service.name, aliases: service.aliases });
+  }
+  // A service removed here must stop being offered. Keep the row, since past appointments point at it.
+  await tx.update(services).set({ active: false, updatedAt: input.now }).where(and(eq(services.businessId, input.tenantId), eq(services.active, true), notInArray(services.id, configured.map((service) => service.id))));
+  return configured;
+}
+
+async function defaultStaffInTransaction(tx: DatabaseTransaction, tenantId: string) {
+  const [member] = await tx.select({ id: staff.id }).from(staff).where(and(eq(staff.businessId, tenantId), eq(staff.active, true))).orderBy(asc(staff.createdAt)).limit(1);
+  if (!member) throw Object.assign(new Error("CLIENT_STAFF_REQUIRED"), { status: 409, code: "client_not_ready" });
+  return member;
+}
+
+async function replaceHoursInTransaction(tx: DatabaseTransaction, input: { tenantId: string; hours: SuperAdminClientDraft["hours"]; now: Date }) {
+  await tx.delete(businessHours).where(eq(businessHours.businessId, input.tenantId));
+  if (input.hours.length) await tx.insert(businessHours).values(input.hours.map((hours) => ({ ...hours, businessId: input.tenantId, createdAt: input.now, updatedAt: input.now })));
+}
+
+/**
+ * Saves the client's details. Before the first activation this only stores the
+ * draft; afterwards it also changes what the receptionist uses.
+ */
+export async function updateManagedLmcDraft(context: Context, input: { actorUserId: string; tenantId: string; expectedRevision: number; expectedVersion?: string | undefined; requestId: string; draft: unknown }) {
   const draft = superAdminClientDraftSchema.parse(input.draft);
-  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+  return await requireFreeSlug(() => withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
+    // The owner's own settings page takes the same lock.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`${input.tenantId}:lmc-settings`},0))`);
     const [current] = await tx.select({ revision: lmcTenantDrafts.revision, draft: lmcTenantDrafts.draft }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1).for("update");
     if (!current) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
-    if (current.revision !== input.expectedRevision) throw Object.assign(new Error("CLIENT_DRAFT_CHANGED"), { status: 409, code: "revision_conflict" });
+    if (current.revision !== input.expectedRevision) throw Object.assign(new Error("Someone else saved this client while you were editing. Reload the page to see the latest version."), { status: 409, code: "revision_conflict" });
+    const stored = superAdminClientDraftSchema.parse(current.draft);
+    const live = await readLiveDraftInTransaction(tx, input.tenantId, stored.ownerEmail);
+    if (live && !live.draft) throw Object.assign(new Error("These details can only be changed from the client’s own dashboard."), { status: 409, code: "live_settings_unreadable" });
+    const old = live?.draft ?? stored;
+    if (input.expectedVersion !== undefined && input.expectedVersion !== draftVersion(old)) throw Object.assign(new Error("This client’s details changed while you were editing. Reload the page to see the latest version."), { status: 409, code: "revision_conflict" });
     const now = context.now?.() ?? new Date();
     const revision = current.revision + 1;
+    const changedFields = (["name", "slug", "timezone", "businessType", "ownerEmail", "hours", "settings"] as const).filter((key) => JSON.stringify(old[key]) !== JSON.stringify(draft[key]));
     await tx.update(lmcTenantDrafts).set({ ownerEmail: draft.ownerEmail, draft, revision, updatedByUserId: input.actorUserId, updatedAt: now }).where(eq(lmcTenantDrafts.tenantId, input.tenantId));
     await tx.update(businesses).set({ name: draft.name, slug: draft.slug, timezone: draft.timezone, businessType: draft.businessType, updatedAt: now }).where(eq(businesses.id, input.tenantId));
-    const old = superAdminClientDraftSchema.parse(current.draft);
-    const changedFields = (["name", "slug", "timezone", "businessType", "ownerEmail", "hours", "settings"] as const).filter((key) => JSON.stringify(old[key]) !== JSON.stringify(draft[key]));
-    await audit(tx, { actorUserId: input.actorUserId, action: "client.draft.update", tenantId: input.tenantId, changes: { revision, changedFields }, requestId: input.requestId });
-    return { tenantId: input.tenantId, revision, changed: changedFields.length > 0 };
-  });
+    if (stored.ownerEmail !== draft.ownerEmail) {
+      await tx.update(businessInvitations).set({ status: "revoked", updatedAt: now }).where(and(eq(businessInvitations.businessId, input.tenantId), eq(businessInvitations.role, "business_owner"), eq(businessInvitations.status, "pending"), ne(businessInvitations.normalizedEmail, draft.ownerEmail)));
+    }
+    if (old.name !== draft.name || old.businessType !== draft.businessType) {
+      // Only wording the console wrote itself; anything the owner changed stays.
+      await tx.update(receptionistProfiles).set({ greeting: managedClientGreeting(draft.name), updatedAt: now }).where(and(eq(receptionistProfiles.businessId, input.tenantId), eq(receptionistProfiles.greeting, managedClientGreeting(old.name))));
+      await tx.update(receptionistProfiles).set({ summary: managedClientSummary(draft), updatedAt: now }).where(and(eq(receptionistProfiles.businessId, input.tenantId), eq(receptionistProfiles.summary, managedClientSummary(old))));
+    }
+    if (old.timezone !== draft.timezone) await tx.update(staff).set({ timezone: draft.timezone, updatedAt: now }).where(and(eq(staff.businessId, input.tenantId), eq(staff.timezone, old.timezone)));
+    if (live) {
+      const member = await defaultStaffInTransaction(tx, input.tenantId);
+      const configuredServices = await saveServicesInTransaction(tx, { tenantId: input.tenantId, staffId: member.id, services: draft.settings.services, now });
+      if (changedFields.includes("hours")) await replaceHoursInTransaction(tx, { tenantId: input.tenantId, hours: draft.hours, now });
+      const config = lmcBusinessSettingsSchema.parse({
+        ...draft.settings, services: configuredServices,
+        // The owner may send notices somewhere else; follow them unless the owner themselves changed.
+        ownerEmail: stored.ownerEmail === draft.ownerEmail ? live.config.ownerEmail : draft.ownerEmail,
+      });
+      await tx.update(lmcSettings).set({ config, updatedAt: now }).where(eq(lmcSettings.tenantId, input.tenantId));
+    }
+    if (changedFields.length) await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.tenantId, aggregateType: "business", aggregateId: input.tenantId, dedupeKey: `business:${input.tenantId}:snapshot:details:${revision}`, payload: { businessId: input.tenantId, reason: "managed_details_saved" } });
+    await audit(tx, { actorUserId: input.actorUserId, action: "client.draft.update", tenantId: input.tenantId, changes: { revision, changedFields, live: live !== null }, requestId: input.requestId });
+    const { version } = await readManagedLmcDraftInTransaction(tx, input);
+    return { tenantId: input.tenantId, revision, version, changed: changedFields.length > 0, live: live !== null };
+  }));
 }
 
-export async function inviteManagedLmcOwner(context: Context, input: { actorUserId: string; tenantId: string; idempotencyKey: string; requestId: string; appBaseUrl: string }) {
+export async function inviteManagedLmcOwner(context: Context, input: { actorUserId: string; tenantId: string; idempotencyKey: string; requestId: string; appBaseUrl: string; resend?: boolean }) {
   const token = randomBytes(32).toString("base64url");
   const tokenHash = createHash("sha256").update(token).digest("hex");
-  const hash = requestHash({ tenantId: input.tenantId });
+  const hash = requestHash({ tenantId: input.tenantId, ...(input.resend ? { resend: true } : {}) });
   return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
     await requirePlatformAdmin(tx, input.actorUserId);
     const previous = await previousOperation(tx, { actorUserId: input.actorUserId, action: `client.invite:${input.tenantId}`, idempotencyKey: input.idempotencyKey, hash });
@@ -265,7 +399,9 @@ export async function inviteManagedLmcOwner(context: Context, input: { actorUser
     if (!draft) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
     const now = context.now?.() ?? new Date();
     const [pending] = await tx.select({ id: businessInvitations.id }).from(businessInvitations).where(and(eq(businessInvitations.businessId, input.tenantId), eq(businessInvitations.normalizedEmail, draft.ownerEmail), eq(businessInvitations.role, "business_owner"), eq(businessInvitations.status, "pending"), gt(businessInvitations.expiresAt, now))).limit(1);
-    if (pending) {
+    // Only the hash of a link is stored, so sending it again means a new link. The old one stops working.
+    if (pending && input.resend) await tx.update(businessInvitations).set({ status: "revoked", updatedAt: now }).where(eq(businessInvitations.id, pending.id));
+    else if (pending) {
       const response = { tenantId: input.tenantId, invitationId: pending.id, created: false };
       await recordOperation(tx, { actorUserId: input.actorUserId, action: `client.invite:${input.tenantId}`, idempotencyKey: input.idempotencyKey, hash, response });
       return response;
@@ -274,7 +410,7 @@ export async function inviteManagedLmcOwner(context: Context, input: { actorUser
     await tx.insert(businessInvitations).values({ id: invitationId, businessId: input.tenantId, invitedByUserId: input.actorUserId, email: draft.ownerEmail, normalizedEmail: draft.ownerEmail, role: "business_owner", tokenHash, status: "pending", expiresAt: new Date(now.getTime() + 7 * 86_400_000) });
     const url = new URL("/accept-invite", input.appBaseUrl); url.searchParams.set("token", token);
     await enqueueOutbox(tx, { topic: "email.send", businessId: input.tenantId, aggregateType: "business_invitation", aggregateId: invitationId, dedupeKey: `managed-invitation:${invitationId}:send`, payload: { invitationId, email: draft.ownerEmail, token, template: "invitation", url: url.href } });
-    await audit(tx, { actorUserId: input.actorUserId, action: "client.invite", tenantId: input.tenantId, changes: { invitationId, role: "business_owner" }, requestId: input.requestId });
+    await audit(tx, { actorUserId: input.actorUserId, action: "client.invite", tenantId: input.tenantId, changes: { invitationId, role: "business_owner", resent: Boolean(pending) }, requestId: input.requestId });
     const response = { tenantId: input.tenantId, invitationId, created: true };
     await recordOperation(tx, { actorUserId: input.actorUserId, action: `client.invite:${input.tenantId}`, idempotencyKey: input.idempotencyKey, hash, response });
     return response;
@@ -369,28 +505,29 @@ export async function activateManagedLmcClient(context: Context, input: { actorU
     const readiness = await readinessInTransaction(tx, { ...input, lock: true });
     if (!readiness.canActivate || !readiness.draft || !readiness.ownerUserId || !readiness.connectionId) {
       const missing = Object.entries(readiness.checks).filter(([, ready]) => !ready).map(([key]) => key);
-      throw Object.assign(new Error(`CLIENT_NOT_READY:${missing.join(",")}`), { status: 409, code: "client_not_ready" });
+      throw Object.assign(new Error("This client isn’t ready yet. Reload the page to see what’s missing."), { status: 409, code: "client_not_ready", missing });
     }
     const now = context.now?.() ?? new Date();
-    const [defaultStaff] = await tx.select({ id: staff.id }).from(staff).where(and(eq(staff.businessId, input.tenantId), eq(staff.active, true))).orderBy(asc(staff.createdAt)).limit(1);
-    if (!defaultStaff) throw Object.assign(new Error("CLIENT_STAFF_REQUIRED"), { status: 409, code: "client_not_ready" });
-    const configuredServices: Array<{ id: string; name: string; aliases: string[] }> = [];
-    for (const service of readiness.draft.settings.services) {
-      const [saved] = await tx.insert(services).values({ businessId: input.tenantId, name: service.name, slug: service.slug, durationMinutes: service.durationMinutes, active: true, createdAt: now, updatedAt: now }).onConflictDoUpdate({ target: [services.businessId, services.slug], set: { name: service.name, durationMinutes: service.durationMinutes, active: true, updatedAt: now } }).returning({ id: services.id });
-      await tx.insert(staffServiceAssignments).values({ businessId: input.tenantId, staffId: defaultStaff.id, serviceId: saved!.id }).onConflictDoNothing();
-      configuredServices.push({ id: saved!.id, name: service.name, aliases: service.aliases });
-    }
-    await tx.delete(businessHours).where(eq(businessHours.businessId, input.tenantId));
-    if (readiness.draft.hours.length) await tx.insert(businessHours).values(readiness.draft.hours.map((hours) => ({ ...hours, businessId: input.tenantId, createdAt: now, updatedAt: now })));
-    const config = lmcBusinessSettingsSchema.parse({ ...readiness.draft.settings, services: configuredServices, fromEmail: input.environment.senderEmail });
-    const [current] = await tx.select({ tenantId: lmcSettings.tenantId }).from(lmcSettings).where(eq(lmcSettings.tenantId, input.tenantId)).limit(1).for("update");
+    const defaultStaff = await defaultStaffInTransaction(tx, input.tenantId);
+    const [current] = await tx.select({ config: lmcSettings.config }).from(lmcSettings).where(eq(lmcSettings.tenantId, input.tenantId)).limit(1).for("update");
     const capture = current ? null : createReplyToken(input.tenantId);
-    if (current) await tx.update(lmcSettings).set({ config, enabled: true, updatedAt: now }).where(eq(lmcSettings.tenantId, input.tenantId));
-    else await tx.insert(lmcSettings).values({ tenantId: input.tenantId, config, enabled: true, captureTokenHash: capture!.hash, createdAt: now, updatedAt: now });
+    let serviceCount: number;
+    if (current) {
+      // Coming back from a pause keeps what was live, including the owner's own changes.
+      const config = lmcBusinessSettingsSchema.parse({ ...current.config, fromEmail: input.environment.senderEmail });
+      serviceCount = config.services.length;
+      await tx.update(lmcSettings).set({ config, enabled: true, updatedAt: now }).where(eq(lmcSettings.tenantId, input.tenantId));
+    } else {
+      const configuredServices = await saveServicesInTransaction(tx, { tenantId: input.tenantId, staffId: defaultStaff.id, services: readiness.draft.settings.services, now });
+      serviceCount = configuredServices.length;
+      await replaceHoursInTransaction(tx, { tenantId: input.tenantId, hours: readiness.draft.hours, now });
+      const config = lmcBusinessSettingsSchema.parse({ ...readiness.draft.settings, services: configuredServices, fromEmail: input.environment.senderEmail });
+      await tx.insert(lmcSettings).values({ tenantId: input.tenantId, config, enabled: true, captureTokenHash: capture!.hash, createdAt: now, updatedAt: now });
+    }
     await tx.update(calendarConnections).set({ staffId: defaultStaff.id, updatedAt: now }).where(and(eq(calendarConnections.id, readiness.connectionId), eq(calendarConnections.businessId, input.tenantId)));
     await tx.update(businesses).set({ status: "active", onboardingStage: "managed_active", updatedAt: now }).where(eq(businesses.id, input.tenantId));
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.tenantId, aggregateType: "business", aggregateId: input.tenantId, dedupeKey: `business:${input.tenantId}:snapshot:activation:${now.getTime()}`, payload: { businessId: input.tenantId, reason: "managed_client_activated" } });
-    await audit(tx, { actorUserId: input.actorUserId, action: "client.activate", tenantId: input.tenantId, changes: { lifecycle: "active", ownerUserId: readiness.ownerUserId, serviceCount: configuredServices.length }, requestId: input.requestId });
+    await audit(tx, { actorUserId: input.actorUserId, action: "client.activate", tenantId: input.tenantId, changes: { lifecycle: "active", ownerUserId: readiness.ownerUserId, serviceCount }, requestId: input.requestId });
     const response = { tenantId: input.tenantId, activated: true };
     // The operation record deliberately excludes the bearer capture token. The
     // database retains only its hash; a repeated request confirms activation
@@ -419,3 +556,29 @@ export async function pauseManagedLmcClient(context: Context, input: { actorUser
     return { ...response, repeated: false };
   });
 }
+
+/** Everything the client page shows, read in one transaction. */
+export async function readManagedClientWorkspace(context: Context, input: { actorUserId: string; tenantId: string; environment: ActivationEnvironment }) {
+  return await withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: input.tenantId }, async (tx) => {
+    await requirePlatformAdmin(tx, input.actorUserId);
+    const record = await readManagedLmcDraftInTransaction(tx, input);
+    const { draft: _draft, ownerUserId: _owner, connectionId: _connection, ...readiness } = await readinessInTransaction(tx, input);
+    const now = context.now?.() ?? new Date();
+    const history = await tx.select({ id: platformAdminAuditEvents.id, action: platformAdminAuditEvents.action, changes: platformAdminAuditEvents.changes, createdAt: platformAdminAuditEvents.createdAt }).from(platformAdminAuditEvents)
+      .where(and(eq(platformAdminAuditEvents.targetType, "business"), eq(platformAdminAuditEvents.targetId, input.tenantId))).orderBy(desc(platformAdminAuditEvents.createdAt)).limit(30);
+    const recentCalls = await tx.select({ id: calls.id, status: calls.status, disposition: calls.disposition, startedAt: calls.startedAt, endedAt: calls.endedAt, durationSeconds: calls.providerDurationSeconds }).from(calls)
+      .where(eq(calls.businessId, input.tenantId)).orderBy(desc(calls.startedAt)).limit(20);
+    const incidents = await tx.select({ id: operationalIncidents.id, category: operationalIncidents.category, severity: operationalIncidents.severity, description: operationalIncidents.description, status: operationalIncidents.status, occurrenceCount: operationalIncidents.occurrenceCount, lastSeenAt: operationalIncidents.lastSeenAt }).from(operationalIncidents)
+      .where(and(eq(operationalIncidents.businessId, input.tenantId), inArray(operationalIncidents.status, ["open", "acknowledged"]))).orderBy(desc(operationalIncidents.lastSeenAt)).limit(20);
+    return {
+      record, readiness, history, recentCalls, incidents,
+      checklist: await readManagedOnboardingChecklistInTransaction(tx, input),
+      limits: await readManagedOperationalLimitsInTransaction(tx, input),
+      usage: await getUsageStatusInTransaction(tx, { businessId: input.tenantId, periodKey: periodKeyFor(now) }),
+      capabilities: await readManagedTenantCapabilitiesInTransaction(tx, input),
+      diagnostics: await readManagedOperationalDiagnosticsInTransaction(tx, input),
+    };
+  });
+}
+
+export type ManagedClientWorkspace = Awaited<ReturnType<typeof readManagedClientWorkspace>>;

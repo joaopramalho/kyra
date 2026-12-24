@@ -1,73 +1,616 @@
 {
   "navigation": {
-    "ariaLabel": "Internal operations navigation",
+    "ariaLabel": "Console navigation",
     "overview": "Overview",
     "clients": "Clients",
     "billing": "Billing",
     "superAdmin": "Operator console"
   },
-  "overview": {
+  "common": {
+    "cancel": "Cancel",
+    "saving": "Saving",
+    "failed": "That didn’t work. Try again.",
+    "never": "Never",
+    "unknown": "Unknown",
+    "now": "just now"
+  },
+  "menu": {
+    "signOut": "Sign out",
+    "theme": "Switch between light and dark"
+  },
+  "search": {
+    "open": "Find a client",
+    "placeholder": "Name, email or phone number",
+    "empty": "No client matches “{{term}}”.",
+    "failed": "Search isn’t working right now. Try again.",
+    "searching": "Searching…",
+    "recent": "Recently updated"
+  },
+  "status": {
+    "draft": "Setting up",
+    "active": "Live",
+    "paused": "Paused",
+    "error": "Error"
+  },
+  "step": {
+    "invite_owner": "Invite the owner",
+    "resend_invitation": "Invitation expired. Send it again",
+    "owner_accepts": "Owner hasn’t accepted the invitation",
+    "owner_connects_calendar": "Owner hasn’t connected Google Calendar",
+    "owner_picks_calendar": "Owner hasn’t chosen a calendar",
+    "calendar_syncing": "Calendar is syncing",
+    "calendar_broken": "Calendar stopped syncing. The owner has to reconnect it",
+    "assign_phone": "Assign a phone number",
+    "set_limits": "Set a monthly limit",
+    "turn_on_calls": "Turn on answering calls",
+    "activate": "Ready to activate",
+    "limit_reached": "Monthly limit reached. New callers are turned away",
+    "resolve_problem_one": "1 open problem",
+    "resolve_problem_other": "{{count}} open problems",
+    "resume": "Paused. Calls aren’t answered",
+    "none": "Answering calls",
+    "unmanaged": "Set up outside this console"
+  },
+  "board": {
+    "title": "Clients",
+    "description": "Everyone you look after, with whoever needs you first.",
+    "create": "New client",
+    "search": "Search by name, email or phone",
+    "views": "Show",
+    "view": {
+      "all": "All",
+      "operator": "Waiting on you",
+      "client": "Waiting on the client",
+      "live": "Live",
+      "paused": "Paused"
+    },
+    "sortLabel": "Sort by",
+    "sort": {
+      "attention": "Needs you first",
+      "name": "Name",
+      "usage": "Closest to the limit",
+      "calls": "Most calls",
+      "cost": "Highest cost",
+      "lastCall": "Quiet the longest"
+    },
+    "column": {
+      "client": "Client",
+      "status": "Where they stand",
+      "minutes": "Minutes this month",
+      "calls": "Calls",
+      "cost": "Cost",
+      "lastCall": "Last call"
+    },
+    "minutesOf": "{{used}} of {{limit}}",
+    "noLimit": "{{used}}, no limit",
+    "costPartial": "{{cost}} so far",
+    "costPartialHint_one": "1 cost hasn’t come in yet",
+    "costPartialHint_other": "{{count}} costs haven’t come in yet",
+    "noPhone": "No phone number",
+    "noOwner": "No owner",
+    "emptyTitle": "No clients yet",
+    "emptyBody": "Create the first one, then invite the owner to connect their calendar.",
+    "noMatchTitle": "No client matches",
+    "noMatchBody": "Try part of the name, the owner’s email or the last digits of the phone number.",
+    "clear": "Clear search and filters",
+    "shown_one": "1 client",
+    "shown_other": "{{count}} clients"
+  },
+  "home": {
     "title": "Overview",
-    "description": "How your clients and the service are doing right now.",
-    "createClient": "Create client",
-    "viewClients": "View all clients",
-    "metrics": {
-      "total": "Managed clients",
-      "active": "Active customers",
-      "ready": "Ready to test",
-      "attention": "Needs attention"
+    "description": "What needs you today, and how the month is going.",
+    "allClients": "All clients",
+    "stats": "This month",
+    "stat": {
+      "live": "Live clients",
+      "calls": "Calls this month",
+      "minutes": "Minutes this month",
+      "cost": "Cost this month"
     },
-    "health": {
-      "title": "Worker health",
-      "description": "Latest persisted worker heartbeats. No heartbeat is shown as unknown.",
-      "healthy": "Healthy",
-      "degraded": "Degraded",
-      "offline": "Offline",
-      "unknown": "Unknown",
-      "noWorkers": "No worker heartbeat has been recorded.",
-      "starting": "Starting",
-      "stopped": "Stopped",
-      "retired": "Replaced",
-      "history": "Worker history",
-      "noActiveWorkers": "No active worker has reported in.",
-      "heartbeat": "Last heartbeat",
-      "activeJobs": "Active jobs",
-      "workers": "Workers"
+    "statOf": "of {{total}} clients",
+    "costPartial_one": "1 cost still to come in",
+    "costPartial_other": "{{count}} costs still to come in",
+    "you": {
+      "title": "Waiting on you",
+      "empty": "Nothing is waiting on you."
     },
-    "incidents": {
-      "title": "Open incidents",
-      "description": "Operational failures and outages that may need intervention.",
-      "empty": "No open incidents are recorded.",
-      "platform": "Platform-wide",
-      "tenant": "Client {{id}}",
-      "occurrences": "{{count}} occurrences",
-      "viewClient": "Open client"
+    "client": {
+      "title": "Waiting on the client",
+      "empty": "No client owes you a step."
     },
-    "deliveries": {
-      "title": "Internal alert delivery",
-      "description": "Recent delivery attempts for operational notifications.",
-      "empty": "No alert delivery attempts have been recorded.",
-      "attempts": "{{count}} attempts",
+    "more_one": "See 1 more",
+    "more_other": "See {{count}} more",
+    "problems": {
+      "title": "Open problems",
+      "description": "Marking one as seen stops its reminders. Most close by themselves once fixed.",
+      "empty": "No open problems."
+    },
+    "service": {
+      "healthy": "The service is running normally.",
+      "degraded": "Part of the service is having trouble. Some calls or emails may fail.",
+      "offline": "The call service is down. Calls aren’t being answered.",
+      "starting": "The call service is starting up.",
+      "unknown": "The call service hasn’t reported in yet.",
+      "details": "Service details",
+      "lastSeen": "Last seen",
+      "jobs_one": "1 job running",
+      "jobs_other": "{{count}} jobs running",
+      "history": "Earlier workers",
+      "state": {
+        "healthy": "Working",
+        "degraded": "Having trouble",
+        "offline": "Offline",
+        "starting": "Starting",
+        "stopped": "Stopped",
+        "retired": "Replaced"
+      }
+    },
+    "alerts": {
+      "title": "Alert emails",
+      "empty": "No alert emails yet.",
+      "opened": "Problem reported",
+      "recovery": "Problem solved",
       "sent": "Sent",
-      "failed": "Failed",
-      "pending": "Pending"
+      "failed": "Failed, will retry",
+      "pending": "Waiting to send"
+    }
+  },
+  "problem": {
+    "kind": {
+      "repeated_call_failures": {
+        "title": "Calls keep failing",
+        "help": "Several calls failed in a short time. Call the client’s number to check it."
+      },
+      "stale_active_calls": {
+        "title": "A call looks stuck",
+        "help": "A call was never marked as finished and may be holding a line."
+      },
+      "stale_call_reconciliation_unresolved": {
+        "title": "A call’s ending is unknown",
+        "help": "The phone provider didn’t confirm how a call ended."
+      },
+      "billing_webhook_failures": {
+        "title": "Billing updates are failing",
+        "help": "Payment news from the provider isn’t being processed."
+      },
+      "usage_limit_approaching": {
+        "title": "Close to the monthly limit",
+        "help": "Raise the limit if this client should keep taking calls."
+      },
+      "usage_limit_exceeded": {
+        "title": "Over the monthly limit",
+        "help": "Raise the limit, or agree on extra minutes with the client."
+      },
+      "call_limit_increase_requested": {
+        "title": "Client asked for a higher limit",
+        "help": "This month’s limit is used up and new callers are turned away."
+      },
+      "calendar_disconnected": {
+        "title": "Calendar disconnected",
+        "help": "Ask the owner to reconnect Google Calendar. Bookings can’t be made until then."
+      },
+      "calendar_sync_failed": {
+        "title": "Calendar isn’t syncing",
+        "help": "If it doesn’t recover on its own, ask the owner to reconnect it."
+      },
+      "provider_cost_completeness": {
+        "title": "Some costs are missing",
+        "help": "Costs for this month are incomplete, so the margin isn’t reliable yet."
+      },
+      "excessive_provider_cost": {
+        "title": "Costs are eating the revenue",
+        "help": "What this client costs is high compared with what they paid this month."
+      },
+      "repeated_background_job_failures": {
+        "title": "Background work keeps failing",
+        "help": "The same task failed several times in the last hour."
+      },
+      "job_failed": {
+        "title": "A background task failed",
+        "help": "It closes by itself after six quiet hours."
+      },
+      "worker_offline": {
+        "title": "Call service offline",
+        "help": "The service that answers calls stopped reporting in."
+      },
+      "worker_degraded": {
+        "title": "Call service degraded",
+        "help": "Something the call service depends on isn’t available."
+      },
+      "alert_delivery_unconfigured": {
+        "title": "Alert emails aren’t set up",
+        "help": "You won’t get emails about problems until an address is set."
+      },
+      "other": {
+        "title": "Problem recorded",
+        "help": "Open the technical details to see what was recorded."
+      }
     },
-    "lifecycle": {
-      "title": "Client lifecycle",
-      "description": "Current onboarding and operating state across managed clients.",
-      "draft": "Draft",
-      "needs_connection": "Needs connection",
-      "ready_for_test": "Ready for test",
-      "active": "Active",
-      "paused": "Paused",
-      "error": "Error"
+    "platform": "Whole service",
+    "times_one": "Seen once",
+    "times_other": "Seen {{count}} times",
+    "seen": "Mark as seen",
+    "seenBadge": "Seen",
+    "resolve": "Mark as solved",
+    "details": "Technical details",
+    "severity": {
+      "critical": "Urgent",
+      "error": "Problem",
+      "warning": "Heads-up",
+      "info": "Info"
+    }
+  },
+  "client": {
+    "sections": "Client sections",
+    "tab": {
+      "setup": "Setup",
+      "details": "Business details",
+      "phone": "Phone and limits",
+      "activity": "Activity",
+      "money": "Revenue and costs"
     },
-    "recent": {
-      "title": "Recently updated",
-      "emptyTitle": "No managed clients yet",
-      "emptyDescription": "Create a client to begin the onboarding workflow.",
-      "ownerUnknown": "Owner not assigned",
-      "updated": "Updated {{date}}"
+    "localTime": "{{time}} there now",
+    "copyToNew": "New client from this one",
+    "pause": "Pause client",
+    "resume": "Resume client",
+    "activate": "Activate client",
+    "pauseTitle": "Pause {{name}}?",
+    "pauseBody": "The receptionist stops answering their calls right away. Their history, settings and phone number stay.",
+    "paused": "{{name}} is paused.",
+    "activated": "{{name}} is live.",
+    "notReady": "Finish the setup steps first.",
+    "tokenTitle": "Website form key",
+    "tokenWarning": "Copy it now. It’s shown only once.",
+    "lastCall": "Last call",
+    "pauseIncomplete": "Part of the setup isn’t complete right now, so it has to be finished before you can resume.",
+    "pauseReversible": "You can resume them any time."
+  },
+  "setup": {
+    "title": "Getting this client live",
+    "description": "These update on their own. Do the ones marked for you, in any order.",
+    "progress": "{{done}} of {{total}} done",
+    "refresh": "Check again",
+    "you": "You",
+    "owner": "Owner",
+    "done": "Done",
+    "todo": "To do",
+    "item": {
+      "details": {
+        "title": "Business details filled in",
+        "help": "Services, hours, area and emergency wording."
+      },
+      "invited": {
+        "title": "Owner invited",
+        "help": "They get an email with a link to create their login."
+      },
+      "accepted": {
+        "title": "Owner accepted the invitation",
+        "help": "They sign in with the invited address."
+      },
+      "calendar": {
+        "title": "Google Calendar connected",
+        "help": "The owner connects it and chooses which calendar to use."
+      },
+      "synced": {
+        "title": "Calendar synced in the last 24 hours",
+        "help": "Happens on its own after they choose a calendar."
+      },
+      "sender": {
+        "title": "Email sending ready",
+        "help": "Confirmations and notices go out from the approved address."
+      },
+      "phone": {
+        "title": "Phone number assigned",
+        "help": "The number callers dial."
+      },
+      "limits": {
+        "title": "Monthly limit set",
+        "help": "Without one, a busy month has no ceiling. Not required to activate."
+      },
+      "voice": {
+        "title": "Answering calls turned on",
+        "help": "The receptionist picks up as soon as the client is active."
+      }
+    },
+    "invite": "Send invitation",
+    "resend": "Send a new link",
+    "inviteSent": "Invitation on its way to {{email}}.",
+    "sentAt": "Sent {{time}}",
+    "expired": "The last link expired.",
+    "edit": "Edit details",
+    "assign": "Assign number",
+    "setLimit": "Set limit",
+    "voiceSwitch": "Answer calls",
+    "senderHelp": "What to change on the server",
+    "senderBody": "Email sending is set for the whole service, not per client. On the admin service, real sending has to be on, with a valid Resend key and webhook secret, and the sender below has to match this client’s details.",
+    "senderApproved": "Approved sender: {{email}}",
+    "senderNone": "No approved sender is set.",
+    "senderMismatch": "Save this client’s details once to switch to the approved sender.",
+    "notesTitle": "Your own checks",
+    "notesDescription": "Tick these as you go. They don’t turn anything on.",
+    "note": {
+      "paymentConfirmed": "Payment confirmed",
+      "inboundCallVerified": "Test call made",
+      "appointmentBookingVerified": "Test booking made",
+      "customerReady": "Client told they’re live"
+    }
+  },
+  "activity": {
+    "problems": "Open problems",
+    "noProblems": "Nothing is wrong right now.",
+    "calls": "Latest calls",
+    "callsDescription": "How each call ended. What was said stays in the client’s own dashboard.",
+    "noCalls": "No calls yet. They show up here after the first one.",
+    "noDuration": "No length recorded",
+    "history": "Changes made here",
+    "noHistory": "No changes yet.",
+    "outcome": {
+      "live": "In progress",
+      "booked": "Booked",
+      "message": "Message taken",
+      "transferred": "Transferred",
+      "failed": "Didn’t connect",
+      "blocked": "Blocked",
+      "answered": "Answered"
+    },
+    "action": {
+      "client_create": "Client created",
+      "client_draft_update": "Details saved",
+      "client_invite": "Owner invited",
+      "client_activate": "Client activated",
+      "client_pause": "Client paused",
+      "client_voice_enabled": "Answering calls changed",
+      "client_operational_limits_update": "Limits changed",
+      "client_capabilities_update": "Features changed",
+      "client_onboarding_checklist_update": "Your checks updated",
+      "client_phone_assign": "Phone number assigned",
+      "client_phone_configure": "Number’s calls and texts changed",
+      "client_phone_unassign": "Phone number removed",
+      "other": "Change recorded"
+    },
+    "service": "Connected services",
+    "serviceDescription": "Based on what has been recorded for this client.",
+    "state": {
+      "working": "Working",
+      "problem": "Problem",
+      "untested": "Not used yet",
+      "missing": "Not set up"
+    },
+    "serviceName": {
+      "phone": "Phone line",
+      "calendar": "Google Calendar",
+      "email": "Email",
+      "billing": "Billing",
+      "worker": "Background service"
+    }
+  },
+  "limits": {
+    "title": "Monthly limits",
+    "description": "There’s no automatic limit. Set one for each client so a busy month can’t surprise you.",
+    "minutes": "Minutes per month",
+    "calls": "Calls per month",
+    "concurrent": "Calls at the same time",
+    "concurrentHint": "Leave blank for no limit.",
+    "unlimited": "No limit",
+    "threshold": "Warn me at (%)",
+    "behavior": "When a limit is reached",
+    "warn": "Warn me and keep answering",
+    "block": "Turn new callers away until next month",
+    "save": "Save limits",
+    "saved": "Limits saved.",
+    "usedMinutes": "Minutes used this month",
+    "usedCalls": "Calls this month",
+    "alsoUsed": "Also this month: {{texts}} text segments, {{outbound}} outbound calls, {{tokens}} chat tokens.",
+    "invalid": "Enter whole numbers, or choose “No limit”."
+  },
+  "features": {
+    "title": "Features",
+    "description": "Turning one off blocks it for this client right away.",
+    "name": {
+      "outbound_voice": "Outbound calls",
+      "sms": "Text messages",
+      "email_automation": "Email replies",
+      "appointment_booking": "Booking appointments",
+      "appointment_rescheduling": "Rescheduling appointments",
+      "website_widget": "Website chat"
+    },
+    "custom": "Changed for this client",
+    "useDefault": "Use default",
+    "note": "Texting also needs a number with texts on and the customer’s consent."
+  },
+  "phone": {
+    "title": "Phone number",
+    "description": "Connect a number you already own in Twilio. This doesn’t buy or release numbers.",
+    "none": "No phone number yet.",
+    "ready": "Taking calls",
+    "notReady": "Not taking calls yet",
+    "reasonInactive": "the client isn’t active",
+    "reasonVoice": "answering calls is off",
+    "reasonNumber": "calls are off for this number",
+    "twilioId": "Twilio ID: {{id}}",
+    "calls": "Calls",
+    "texts": "Texts",
+    "remove": "Remove",
+    "removeTitle": "Remove {{number}}?",
+    "removeBody": "Calls to this number stop reaching the receptionist. The number stays in your Twilio account and can be assigned again.",
+    "unused": "Numbers not in use",
+    "unusedHint": "Choose one to fill it in below.",
+    "number": "Phone number, with country code",
+    "sid": "Twilio ID",
+    "sidHint": "Starts with PN. It’s on the number’s page in Twilio.",
+    "answerCalls": "Answer calls",
+    "useTexts": "Send and receive texts",
+    "assign": "Assign phone number",
+    "replace": "Replace phone number",
+    "replaceTitle": "Replace {{current}} with {{next}}?",
+    "replaceBody": "Calls to the old number stop reaching the receptionist. It stays in your Twilio account.",
+    "assigned": "{{number}} is assigned.",
+    "removed": "{{number}} was removed."
+  },
+  "form": {
+    "newTitle": "New client",
+    "newDescription": "Fill in the business, save it, then invite the owner to connect their calendar.",
+    "startFrom": "Start from another client",
+    "startFromHint": "Copies the trade, services, hours and emergency wording. Prices, common questions and everything about the business start blank.",
+    "blank": "Start blank",
+    "liveNote": "This client has been activated, so saving changes what the receptionist says within a minute or so. The owner can also change these from their own dashboard; you’re seeing the latest version.",
+    "locked": "These details can’t be edited here. Ask the owner to change them in their own dashboard.",
+    "save": "Save client",
+    "saveLive": "Save and apply",
+    "saved": "Saved.",
+    "savedLive": "Saved. The receptionist picks it up within a minute or so.",
+    "unsaved": "You have unsaved changes.",
+    "leave": "Leave without saving your changes?",
+    "failed": "It didn’t save. Try again.",
+    "fix_one": "Fix 1 field, then save again: {{fields}}.",
+    "fix_other": "Fix {{count}} fields, then save again: {{fields}}.",
+    "section": {
+      "business": "Business and owner",
+      "services": "Services",
+      "hours": "Appointment hours",
+      "faqs": "Common questions",
+      "scripts": "Prices, emergencies and hand-offs"
+    },
+    "field": {
+      "name": "Business name",
+      "businessType": "Trade",
+      "ownerEmail": "Owner’s email",
+      "timezone": "Time zone",
+      "serviceAreaZips": "ZIP codes they cover",
+      "serviceAreaCities": "Cities they cover",
+      "physicalAddress": "Mailing address",
+      "fromEmail": "Emails are sent from",
+      "slug": "Internal ID",
+      "services": "Services",
+      "hours": "Appointment hours",
+      "faqs": "Common questions",
+      "priceInformation": "Prices the receptionist can share",
+      "emergencyKeywords": "Words that mean an emergency",
+      "emergencyText": "What to say in an emergency",
+      "escalation": "Words that hand the conversation to a person",
+      "other": "Something else"
+    },
+    "error": {
+      "name": "Use at least 2 characters.",
+      "businessType": "Use at least 2 characters.",
+      "ownerEmail": "Enter a valid email address.",
+      "timezone": "Choose a time zone.",
+      "serviceAreaZips": "Use 5-digit ZIP codes, separated with commas.",
+      "serviceAreaCities": "Separate cities with commas.",
+      "physicalAddress": "Enter the full address, at least 10 characters.",
+      "fromEmail": "Enter a valid email address.",
+      "slug": "Start with a letter. Use lowercase letters, numbers and single hyphens.",
+      "services": "Give each service its own name, and don’t repeat a name in “Other names”.",
+      "hours": "Closing time has to be after opening time.",
+      "faqs": "Questions need at least 3 characters.",
+      "priceInformation": "Use up to 2,000 characters.",
+      "emergencyKeywords": "Add at least one, with 3 or more characters each.",
+      "emergencyText": "Use at least 20 characters.",
+      "escalation": "Use words of 3 or more characters and a reply of at least 20.",
+      "other": "Check this field."
+    },
+    "hint": {
+      "ownerEmail": "They sign in with this address.",
+      "ownerEmailVerified": "Changing it means inviting the new owner from scratch.",
+      "commas": "Separate with commas.",
+      "commasOptional": "Separate with commas. Optional.",
+      "physicalAddress": "Shown at the bottom of emails.",
+      "fromEmail": "The approved sender for the whole service.",
+      "fromEmailTyped": "Must match the approved sender.",
+      "slug": "Filled in from the name. It has to be different for every client.",
+      "twenty": "At least 20 characters."
+    },
+    "serviceName": "Name",
+    "serviceMinutes": "Minutes",
+    "serviceAliases": "Other names callers use",
+    "addService": "Add a service",
+    "remove": "Remove {{name}}",
+    "thisService": "this service",
+    "thisQuestion": "this question",
+    "opens": "{{day}} opens",
+    "closes": "{{day}} closes",
+    "to": "to",
+    "closed": "Closed",
+    "question": "Question",
+    "answer": "Answer",
+    "addQuestion": "Add a question",
+    "noQuestions": "Add what callers ask most, like service call fees and warranties.",
+    "escalationReply": "What to say when handing off",
+    "escalationDefault": "A member of our team will follow up with you shortly.",
+    "stay": "Keep editing",
+    "leaveConfirm": "Leave",
+    "leaveBody": "What you typed since the last save is lost.",
+    "maybeCreated": "This client may already have been created. Check the client list before saving again."
+  },
+  "money": {
+    "title": "Revenue and costs",
+    "thisMonth": "{{month}} so far",
+    "collected": "Collected",
+    "cost": "Cost to serve",
+    "left": "Left over",
+    "leftHint": "After refunds, commissions and service costs. Not net profit.",
+    "leftUnknown": "Shows once every payment is classified and every cost is in.",
+    "nothing": "Nothing yet",
+    "estimated": "Estimated",
+    "partial_one": "1 cost still missing",
+    "partial_other": "{{count}} costs still missing",
+    "noPayments": "No payments are linked to this client yet.",
+    "byMonth": "By month",
+    "column": {
+      "month": "Month",
+      "collected": "Collected",
+      "refunds": "Refunds",
+      "commission": "Commission",
+      "costs": "Service costs",
+      "left": "Left over"
+    },
+    "breakdown": "How it breaks down",
+    "line": {
+      "recurring": "Subscription",
+      "setup": "Setup fees",
+      "oneTime": "Other one-time",
+      "unclassified": "Not classified",
+      "discounts": "Discounts",
+      "infrastructure": "Share of hosting",
+      "operating": "Left after hosting"
+    },
+    "providerTitle": "What it was spent on",
+    "providerRow_one": "{{provider}}: {{cost}}, 1 charge",
+    "providerRow_other": "{{provider}}: {{cost}}, {{count}} charges",
+    "classify": {
+      "title": "Classify payments",
+      "description": "Subscriptions are recognised on their own. Say what the other payments were for.",
+      "category": "What it was for",
+      "unknown": "Not classified",
+      "setup_fee": "Setup fee",
+      "other_one_time": "Other one-time payment",
+      "discount": "Discount (USD)",
+      "save": "Save",
+      "saved": "Payment classified."
+    },
+    "reconcile": {
+      "title": "Fill in missing costs",
+      "description": "Enter what the provider charged, or an estimate and where it came from.",
+      "cost": "Cost (USD)",
+      "basis": "Type",
+      "actual": "Charged",
+      "estimated": "Estimate",
+      "source": "Where it came from",
+      "sourcePlaceholder": "Invoice or published rate",
+      "version": "Price list version (optional)",
+      "date": "Price in effect since (optional)",
+      "save": "Save cost",
+      "saved": "Cost saved.",
+      "more_one": "1 more after these.",
+      "more_other": "{{count}} more after these."
+    },
+    "kind": {
+      "voice_provider": "Phone call",
+      "sms_provider": "Text message",
+      "notification_provider": "Customer notice",
+      "operator_notification_provider": "Owner notice",
+      "voice_ai": "AI on a call",
+      "dashboard_ai": "AI in the dashboard"
     }
   },
   "pricing": {
