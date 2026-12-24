@@ -105,6 +105,17 @@ export const SCHEMA_MIGRATIONS = [
   "0097_commercial_referral_pricing.sql",
   "0098_lead_outcomes.sql",
   "0099_statement_scoped_rls_policies.sql",
+  "0100_calls_contact_started_index.sql",
+  "0101_appointments_contact_start_index.sql",
+  "0102_billing_usage_events_period_index.sql",
+  "0103_transcripts_expiry_index.sql",
+  "0104_messages_expiry_index.sql",
+  "0105_outbox_content_scrub_index.sql",
+  "0106_unit_economics_events_call_index.sql",
+  "0107_calls_conversation_index.sql",
+  "0108_lmc_events_lead_index.sql",
+  "0109_lmc_jobs_lead_index.sql",
+  "0110_drop_redundant_indexes.sql",
 ] as const;
 
 const CONCURRENT_INDEX_DIRECTIVE = /^-- lobbystack:concurrent-index ([a-z][a-z0-9_]*)$/m;
