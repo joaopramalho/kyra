@@ -15,7 +15,6 @@
     "@lobbystack/ai": "workspace:*",
     "@lobbystack/contracts": "workspace:*",
     "@lobbystack/db": "workspace:*",
-    "@lobbystack/jobs": "workspace:*",
     "@lobbystack/shared": "workspace:*",
     "@lobbystack/telemetry": "workspace:*",
     "drizzle-orm": "^0.45.2",
