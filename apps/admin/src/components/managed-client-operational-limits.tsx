@@ -76,7 +76,7 @@ export function ManagedClientOperationalLimits({ initial, usage }: { initial: Ma
 function Capped({ label, value, onChange, unlimited, unlimitedLabel, onUnlimited }: { label: string; value: string; onChange: (value: string) => void; unlimited: boolean; unlimitedLabel: string; onUnlimited: (value: boolean) => void }) {
   return (
     <div className="flex flex-col gap-2 text-sm font-medium">
-      <label className="flex flex-col gap-2">{label}<Input disabled={unlimited} max={10_000_000} min={0} onChange={(event) => onChange(event.target.value)} step={1} type="number" value={unlimited ? "" : value} /></label>
+      <label className="flex flex-col gap-2">{label}<Input disabled={unlimited} max={10_000_000} min={0} required={!unlimited} onChange={(event) => onChange(event.target.value)} step={1} type="number" value={unlimited ? "" : value} /></label>
       <label className="flex min-h-6 w-fit items-center gap-2 font-normal text-muted-foreground"><Checkbox aria-label={`${label}: ${unlimitedLabel}`} checked={unlimited} onCheckedChange={(checked) => onUnlimited(checked === true)} />{unlimitedLabel}</label>
     </div>
   );
