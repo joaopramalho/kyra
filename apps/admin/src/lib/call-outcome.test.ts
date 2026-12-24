@@ -10,8 +10,8 @@ const t = ((key: string) => key) as Parameters<
 >[1];
 
 describe("formatCallDispositionSummary", () => {
-  it("renders blocked contact call dispositions as blocked outcomes", () => {
-    expect(formatCallDispositionSummary("contact_blocked", t)).toBe(
+  it.each(["contact_blocked", "blocked_contact"])("renders %s call dispositions as blocked outcomes", (disposition) => {
+    expect(formatCallDispositionSummary(disposition, t)).toBe(
       "outcome.contactBlocked",
     );
   });
@@ -35,6 +35,7 @@ describe("classifyCall", () => {
     ["failed", { disposition: "transfer_no_answer" }],
     ["failed", { status: "failed" }],
     ["blocked", { disposition: "contact_blocked" }],
+    ["blocked", { disposition: "blocked_contact" }],
     ["live", { status: "started", endedAt: null }],
     ["answered", {}],
   ])("reads a call as %s", (result, change) => {

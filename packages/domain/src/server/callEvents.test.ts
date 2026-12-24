@@ -55,6 +55,7 @@ describe("callReachedConnectedStep", () => {
 describe("isContactBlockedCall", () => {
   it("detects blocked contact call dispositions", () => {
     expect(isContactBlockedCall({ disposition: "contact_blocked" })).toBe(true);
+    expect(isContactBlockedCall({ disposition: "blocked_contact" })).toBe(true);
     expect(isContactBlockedCall({ disposition: "call_completed" })).toBe(false);
   });
 });

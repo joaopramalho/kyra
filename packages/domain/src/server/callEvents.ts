@@ -24,8 +24,9 @@ export function resolveCallStatus(
   return "completed";
 }
 
+/** GPT-Live calls end as `blocked_contact`; older records say `contact_blocked`. */
 export function isContactBlockedCall(call: { disposition?: string | null }): boolean {
-  return call.disposition?.trim().toLowerCase().includes("contact_blocked") ?? false;
+  return /contact_blocked|blocked_contact/.test(call.disposition?.toLowerCase() ?? "");
 }
 
 export function callReachedConnectedStep(call: CallRow): boolean {
