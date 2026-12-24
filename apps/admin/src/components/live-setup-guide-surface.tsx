@@ -5,7 +5,9 @@ import { useRouter } from "next/navigation";
 import { Check } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 
+import { LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
 import { startTestCall } from "@/lib/test-call-launcher";
 import { useCallSettleRefetch } from "@/lib/use-call-settle-refetch";
@@ -51,20 +53,24 @@ export function LiveSetupGuideSurface() {
   useEffect(() => { if (business && !canManage) router.replace("/"); }, [business, canManage, router]);
   const completed = steps.filter((step) => step.status === "complete" || step.status === "skipped").length;
   useEffect(() => { if (setup.data && completed === steps.length) router.replace("/"); }, [completed, router, setup.data, steps.length]);
+  const saveFailed = () => toast.error(t("sidebar.setupGuide.saveFailed"));
   const expand = useMutation({
     mutationFn: (documentId: string) => getJson(`/api/knowledge/${encodeURIComponent(documentId)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "expand" }) }),
     onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["setup", business?.businessId] }); router.push("/agent/knowledge"); },
+    onError: saveFailed,
   });
-  const skip = useMutation({ mutationFn: (stepId: StepId) => getJson<{ skippedSteps: string[] }>(`/api/setup?businessId=${encodeURIComponent(business!.businessId)}`, { method: "PATCH", body: JSON.stringify({ stepId, skipped: true }) }), onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["setup", business?.businessId] }); } });
+  const skip = useMutation({ mutationFn: (stepId: StepId) => getJson<{ skippedSteps: string[] }>(`/api/setup?businessId=${encodeURIComponent(business!.businessId)}`, { method: "PATCH", body: JSON.stringify({ stepId, skipped: true }) }), onSuccess: async () => { await queryClient.invalidateQueries({ queryKey: ["setup", business?.businessId] }); }, onError: saveFailed });
 
   if (business && !canManage) return null;
+  const failed = [businesses, setup].find((query) => query.isError && !query.data);
+  if (failed) return <LoadError onRetry={() => void failed.refetch()} retrying={failed.isFetching} title={t("sidebar.setupGuide.loadFailed")} />;
   return (
     <section className="flex flex-1 flex-col gap-6">
       <PageHeader title={t("sidebar.setupGuide.title")} />
       <div className="flex w-full flex-col gap-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           {setup.isLoading ? <Skeleton className="h-6 w-72" /> : <div className="flex items-center gap-3 text-muted-foreground"><ProgressRing completed={completed} total={steps.length} /><p className="text-base">{t("sidebar.setupGuide.description", { completed, total: steps.length })}</p></div>}
-          <Button disabled={skip.isPending} onClick={async () => { for (const step of steps.filter((item) => item.status === "needs setup")) await skip.mutateAsync(step.id); router.push("/"); }} type="button" variant="outline">{t("sidebar.setupGuide.skip")}</Button>
+          <Button disabled={skip.isPending} onClick={async () => { try { for (const step of steps.filter((item) => item.status === "needs setup")) await skip.mutateAsync(step.id); } catch { return; } router.push("/"); }} type="button" variant="outline">{t("sidebar.setupGuide.skip")}</Button>
         </div>
         <Surface>
           {setup.isLoading ? order.map((id) => <Skeleton className="m-3 h-16 rounded-xl" key={id} />) : (
@@ -73,7 +79,7 @@ export function LiveSetupGuideSurface() {
                 const complete = step.status === "complete" || step.status === "skipped";
                 return <AccordionItem key={step.id} value={step.id}>
                   <AccordionTrigger aria-disabled={complete || undefined} className={complete ? "min-h-16 cursor-default px-6 [&_[data-icon=inline-end]]:opacity-0" : "min-h-16 px-6"} tabIndex={complete ? -1 : undefined}><span className="flex min-w-0 items-center gap-4"><StepMarker completed={complete} /><span className={complete ? "truncate text-base text-muted-foreground line-through decoration-muted-foreground/70" : "truncate text-base"}>{t(`sidebar.setupGuide.steps.${step.id}`)}</span></span></AccordionTrigger>
-                  <AccordionContent aria-labelledby="" className="px-6"><div className="flex gap-4"><span className="size-6 shrink-0" /><div className="flex min-w-0 flex-1 flex-col gap-4"><p className="max-w-lg text-base leading-6 text-muted-foreground">{t(`sidebar.setupGuide.stepDescriptions.${step.id}`)}</p><div className="flex items-center justify-between gap-4"><Button disabled={expand.isPending} onClick={() => { const target = targets[step.id]; if (target) router.push(target); else if (step.id === "fullScan") { if (step.documentId) expand.mutate(step.documentId); } else startTestCall(); }}>{t(`sidebar.setupGuide.stepActions.${step.id}`)}</Button><Button className="h-auto px-0 underline underline-offset-4" disabled={skip.isPending} onClick={async () => { await skip.mutateAsync(step.id); setOpenStep(steps[index + 1]?.id ?? step.id); }} variant="link">{t("sidebar.setupGuide.skipStep")}</Button></div></div></div></AccordionContent>
+                  <AccordionContent aria-labelledby="" className="px-6"><div className="flex gap-4"><span className="size-6 shrink-0" /><div className="flex min-w-0 flex-1 flex-col gap-4"><p className="max-w-lg text-base leading-6 text-muted-foreground">{t(`sidebar.setupGuide.stepDescriptions.${step.id}`)}</p><div className="flex items-center justify-between gap-4"><Button disabled={expand.isPending} onClick={() => { const target = targets[step.id]; if (target) router.push(target); else if (step.id === "fullScan") { if (step.documentId) expand.mutate(step.documentId); } else startTestCall(); }}>{t(`sidebar.setupGuide.stepActions.${step.id}`)}</Button><Button className="h-auto px-0 underline underline-offset-4" disabled={skip.isPending} onClick={() => skip.mutate(step.id, { onSuccess: () => setOpenStep(steps[index + 1]?.id ?? step.id) })} variant="link">{t("sidebar.setupGuide.skipStep")}</Button></div></div></div></AccordionContent>
                 </AccordionItem>;
               })}
             </Accordion>

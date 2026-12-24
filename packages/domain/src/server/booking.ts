@@ -8,6 +8,7 @@ import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
 import { computeAvailability } from "../availability";
 import { requireBusinessMembership } from "../authz";
+import { findCoveringCalendar, type PreviousCalendarEvent } from "./calendar";
 import type { DomainContext } from "./context";
 import { recordCallOutcomeInTransaction } from "./callOutcome";
 import { consumeAppointmentChangeVerificationInTransaction } from "./appointmentChanges";
@@ -41,6 +42,14 @@ export type ApiAudit = { actorUserId: string | null; payload: Record<string, unk
 
 async function lockStaff(tx: DatabaseTransaction, staffId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${staffId}, 0))`);
+}
+
+/** Times without an offset would be read in the server's zone, and past ones can't be booked. */
+function parseFutureStart(value: string): Date {
+  const startsAt = new Date(value);
+  if (!Number.isFinite(startsAt.getTime()) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value.trim())) throw new Error("A valid appointment time with a UTC offset is required.");
+  if (startsAt.getTime() <= Date.now()) throw new Error("A future appointment time is required.");
+  return startsAt;
 }
 
 export const MAX_CALENDAR_SYNC_AGE_MS = 20 * 60_000;
@@ -116,12 +125,21 @@ function isCalendarFresh(reference: AvailabilityReference, staffId: string, now:
  * Reads only staff-specific conflicts. Call after taking the staff advisory
  * lock so the conflict check reflects the holder of the lock.
  */
-async function staffAvailabilityInTransaction(tx: DatabaseTransaction, reference: AvailabilityReference, input: { staffIds: string[]; ignoreAppointmentId?: string; ignoreCalendarEventId?: string }) {
+async function staffAvailabilityInTransaction(tx: DatabaseTransaction, reference: AvailabilityReference, input: { staffIds: string[]; ignoreAppointmentId?: string }) {
   if (!input.staffIds.length) return [];
   const existing = await tx.select({ staffId: appointments.staffId, startsAt: appointments.startsAt, endsAt: appointments.endsAt }).from(appointments).where(and(eq(appointments.businessId, reference.businessId), ne(appointments.status, "canceled"), input.ignoreAppointmentId ? ne(appointments.id, input.ignoreAppointmentId) : undefined, inArray(appointments.staffId, input.staffIds), lt(appointments.startsAt, reference.endsAt), gt(appointments.endsAt, reference.startsAt)));
   const configured = reference.connections.filter((connection) => connection.selectedCalendarId && input.staffIds.some((id) => !connection.staffId || connection.staffId === id));
   const connectionIds = configured.filter((connection) => connection.status === "connected").map((connection) => connection.id);
-  const busy = connectionIds.length ? await tx.select().from(calendarBusyBlocks).where(and(eq(calendarBusyBlocks.businessId, reference.businessId), inArray(calendarBusyBlocks.connectionId, connectionIds), lt(calendarBusyBlocks.startsAt, reference.endsAt), gt(calendarBusyBlocks.endsAt, reference.startsAt), input.ignoreCalendarEventId ? or(isNull(calendarBusyBlocks.externalEventId),ne(calendarBusyBlocks.externalEventId,input.ignoreCalendarEventId)) : undefined)) : [];
+  const mirrored = connectionIds.length ? await tx.select({ block: calendarBusyBlocks, appointment: { id: appointments.id, staffId: appointments.staffId, status: appointments.status, calendarSyncState: appointments.calendarSyncState } }).from(calendarBusyBlocks)
+    .leftJoin(appointments, and(eq(appointments.businessId, calendarBusyBlocks.businessId), eq(appointments.calendarExternalId, calendarBusyBlocks.externalEventId)))
+    .where(and(eq(calendarBusyBlocks.businessId, reference.businessId), inArray(calendarBusyBlocks.connectionId, connectionIds), lt(calendarBusyBlocks.startsAt, reference.endsAt), gt(calendarBusyBlocks.endsAt, reference.startsAt))) : [];
+  // An event we wrote belongs to its appointment's staff member, and only counts
+  // while it matches the appointment: a change that hasn't reached Google yet wins.
+  const busy = mirrored.flatMap(({ block, appointment }) => {
+    if (!appointment) return [block];
+    if (appointment.id === input.ignoreAppointmentId || appointment.status === "canceled" || appointment.calendarSyncState !== "synced") return [];
+    return [{ ...block, staffId: appointment.staffId }];
+  });
   const staffByConnection = new Map(reference.connections.map((connection) => [connection.id, connection.staffId]));
   return computeAvailability({
     request: { serviceId: reference.serviceId, startsAt: reference.startsAt.toISOString(), timezone: reference.timezone },
@@ -146,7 +164,7 @@ async function availabilityInTransaction(tx: DatabaseTransaction, input: { busin
 
 export async function findAvailability(
   context: DomainContext,
-  input: { userId?: string; businessId: string; serviceId: string; startsAt: string; timezone: string; staffIds?: string[] },
+  input: { userId?: string; businessId: string; serviceId: string; startsAt: string; timezone: string; staffIds?: string[]; ignoreAppointmentId?: string },
 ) {
   return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: input.userId ? "operator" : "worker" }, async (tx) => {
     await requireTenantCapability(tx, input.businessId, "appointment_booking");
@@ -177,6 +195,8 @@ export async function bookAppointment(
       const [call] = await tx.select({ id: calls.id }).from(calls)
         .where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId))).limit(1).for("update");
       if (!call) throw new Error("Call does not belong to this business.");
+      // A booking that was cancelled or moved since is not a retry; free its key so the time can be booked again.
+      await tx.update(appointments).set({ idempotencyKey: null }).where(and(eq(appointments.businessId, input.businessId), eq(appointments.originCallId, input.callId), eq(appointments.idempotencyKey, idempotencyKey), or(eq(appointments.status, "canceled"), ne(appointments.startsAt, canonicalStartsAt))));
       const [existing] = await tx.select({ appointmentId: appointments.id, contactId: appointments.contactId, staffId: appointments.staffId })
         .from(appointments).where(and(eq(appointments.businessId, input.businessId), eq(appointments.originCallId, input.callId), eq(appointments.idempotencyKey, idempotencyKey))).limit(1);
       if (existing) {
@@ -184,6 +204,7 @@ export async function bookAppointment(
         return { appointmentId: existing.appointmentId, contactId: existing.contactId, staffId: existing.staffId, idempotent: true as const };
       }
     }
+    parseFutureStart(input.startsAt);
     // The first read discovers a stable, sorted lock set. Reference data is
     // reloaded after each candidate lock because it may change while we wait.
     const initialReference = await loadAvailabilityReference(tx, { businessId: input.businessId, serviceId: input.serviceId, startsAt: input.startsAt });
@@ -352,6 +373,11 @@ function changeAudit(change: AppointmentChangeSource): { actorUserId: string | n
   return { actorUserId: null, payload: { source: "caller" } };
 }
 
+/** The appointment row now holds the truth; the mirrored copy of its event is out of date until the next reconcile. */
+async function dropMirroredEvent(tx: DatabaseTransaction, businessId: string, externalEventId: string | null): Promise<void> {
+  if (externalEventId) await tx.delete(calendarBusyBlocks).where(and(eq(calendarBusyBlocks.businessId, businessId), eq(calendarBusyBlocks.externalEventId, externalEventId)));
+}
+
 /**
  * Cancels inside the caller's transaction: skips pending reminders, queues the
  * calendar removal, and emits appointment.cancelled. Returns "already" when the
@@ -361,11 +387,12 @@ export async function cancelAppointmentInTransaction(
   tx: DatabaseTransaction,
   input: { businessId: string; appointmentId: string; change: AppointmentChangeSource },
 ): Promise<"cancelled" | "already" | "missing"> {
-  const [appointment] = await tx.update(appointments).set({ status: "canceled", calendarSyncState: "pending", revision: sql`${appointments.revision} + 1`, updatedAt: new Date() }).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).returning({ id: appointments.id, revision: appointments.revision });
+  const [appointment] = await tx.update(appointments).set({ status: "canceled", calendarSyncState: "pending", revision: sql`${appointments.revision} + 1`, updatedAt: new Date() }).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).returning({ id: appointments.id, revision: appointments.revision, calendarExternalId: appointments.calendarExternalId });
   if (!appointment) {
     const [existing] = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId))).limit(1);
     return existing ? "already" : "missing";
   }
+  await dropMirroredEvent(tx, input.businessId, appointment.calendarExternalId);
   const audit = changeAudit(input.change);
   await tx.insert(auditLogs).values({ businessId: input.businessId, actorUserId: audit.actorUserId, eventType: "appointment_change.canceled", entityType: "appointment", entityId: appointment.id, payload: audit.payload });
   await tx.update(notifications)
@@ -423,21 +450,21 @@ export async function rescheduleAppointmentInTransaction(
   input: { businessId: string; appointmentId: string; startsAt: string; change: AppointmentChangeSource; callerPhone?: string; staffId?: string; beforeUpdate?: () => Promise<boolean> },
 ): Promise<{ appointmentId: string; serviceId: string; startsAt: Date; endsAt: Date } | null> {
   await requireTenantCapability(tx, input.businessId, "appointment_rescheduling");
-  const row = (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, staffId: appointments.staffId, durationMinutes: services.durationMinutes }).from(appointments).innerJoin(contacts, and(eq(appointments.contactId, contacts.id), eq(contacts.businessId, input.businessId))).innerJoin(services, and(eq(appointments.serviceId, services.id), eq(services.businessId, input.businessId))).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), input.callerPhone !== undefined && !input.beforeUpdate ? eq(contacts.phone, input.callerPhone) : undefined)).limit(1))[0];
+  const row = (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, staffId: appointments.staffId, durationMinutes: services.durationMinutes }).from(appointments).innerJoin(contacts, and(eq(appointments.contactId, contacts.id), eq(contacts.businessId, input.businessId))).innerJoin(services, and(eq(appointments.serviceId, services.id), eq(services.businessId, input.businessId))).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), input.change.source === "caller" ? gt(appointments.endsAt, new Date()) : undefined, input.callerPhone !== undefined && !input.beforeUpdate ? eq(contacts.phone, input.callerPhone) : undefined)).limit(1))[0];
   if (!row) return null;
   // The appointment keeps its staff member unless the caller moves it to another one.
   const staffId = input.staffId ?? row.staffId;
   await lockStaff(tx, staffId);
-  const startsAt = new Date(input.startsAt);
-  if (!Number.isFinite(startsAt.getTime())) throw new Error("A valid appointment start time is required.");
+  const startsAt = parseFutureStart(input.startsAt);
   const endsAt = new Date(startsAt.getTime() + row.durationMinutes * 60_000);
   const slots = await availabilityInTransaction(tx, { businessId: input.businessId, serviceId: row.serviceId, startsAt: startsAt.toISOString(), staffIds: [staffId], ignoreAppointmentId: row.id });
   if (!slots.length) throw new Error("That appointment time is no longer available.");
   const conflict = (await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.businessId, input.businessId), eq(appointments.staffId, staffId), ne(appointments.status, "canceled"), ne(appointments.id, row.id), lt(appointments.startsAt, endsAt), gt(appointments.endsAt, startsAt))).limit(1))[0];
   if (conflict) throw new Error("That appointment time is no longer available.");
   if (input.beforeUpdate && !(await input.beforeUpdate())) return null;
-  const [updated] = await tx.update(appointments).set({ startsAt, endsAt, staffId, status: "confirmed", calendarSyncState: "pending", revision: sql`${appointments.revision} + 1`, updatedAt: new Date() }).where(and(eq(appointments.id, row.id), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).returning({ revision: appointments.revision });
+  const [updated] = await tx.update(appointments).set({ startsAt, endsAt, staffId, status: "confirmed", calendarSyncState: "pending", revision: sql`${appointments.revision} + 1`, updatedAt: new Date() }).where(and(eq(appointments.id, row.id), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).returning({ revision: appointments.revision, calendarExternalId: appointments.calendarExternalId });
   if (!updated) return null;
+  await dropMirroredEvent(tx, input.businessId, updated.calendarExternalId);
   await rescheduleAppointmentReminderInTransaction(tx, { businessId: input.businessId, appointmentId: row.id, startsAt, revision: updated.revision });
   const audit = changeAudit(input.change);
   await tx.insert(auditLogs).values({ businessId: input.businessId, actorUserId: audit.actorUserId, eventType: "appointment_change.rescheduled", entityType: "appointment", entityId: row.id, payload: { ...audit.payload, startsAt: startsAt.toISOString(), endsAt: endsAt.toISOString(), ...(staffId !== row.staffId ? { staffId } : {}) } });
@@ -471,7 +498,7 @@ export async function cancelAppointmentForCaller(
   input: { businessId: string; appointmentId: string; callerPhone: string; verificationId: string },
 ): Promise<{ appointmentId: string; serviceId: string; startsAt: Date; endsAt: Date } | null> {
   const result = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const row = (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, startsAt: appointments.startsAt, endsAt: appointments.endsAt }).from(appointments).innerJoin(contacts, and(eq(appointments.contactId, contacts.id), eq(contacts.businessId, input.businessId))).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).limit(1))[0];
+    const row = (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, startsAt: appointments.startsAt, endsAt: appointments.endsAt }).from(appointments).innerJoin(contacts, and(eq(appointments.contactId, contacts.id), eq(contacts.businessId, input.businessId))).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"), gt(appointments.endsAt, new Date()))).limit(1))[0];
     if (!row) return null;
     const consumed = await consumeAppointmentChangeVerificationInTransaction(tx, { businessId: input.businessId, verificationId: input.verificationId, appointmentId: input.appointmentId, callerPhone: input.callerPhone, action: "cancel" });
     if (!consumed) return null;
@@ -499,8 +526,7 @@ export async function findEmailAvailabilityInTransaction(
   const selected = eligibleStaffIds(reference,input.staffId ? [input.staffId] : undefined).filter(id =>
     reference.connections.some(connection => connection.provider === "google" && connection.status === "connected" && connection.selectedCalendarId && (!connection.staffId || connection.staffId === id))
     && isCalendarFresh(reference,id,input.now.getTime()));
-  const [ignored] = input.ignoreAppointmentId ? await tx.select({externalId:appointments.calendarExternalId}).from(appointments).where(and(eq(appointments.businessId,input.businessId),eq(appointments.id,input.ignoreAppointmentId))).limit(1) : [];
-  return staffAvailabilityInTransaction(tx,reference,{staffIds:selected,...(input.ignoreAppointmentId?{ignoreAppointmentId:input.ignoreAppointmentId}:{}),...(ignored?.externalId?{ignoreCalendarEventId:ignored.externalId}:{})});
+  return staffAvailabilityInTransaction(tx,reference,{staffIds:selected,...(input.ignoreAppointmentId?{ignoreAppointmentId:input.ignoreAppointmentId}:{})});
 }
 
 /** No synthetic phone or SMS work: the verified email contact is the canonical appointment contact. */
@@ -543,8 +569,14 @@ export async function rescheduleEmailAppointmentInTransaction(
   const slots=await findEmailAvailabilityInTransaction(tx,{businessId:input.businessId,serviceId:current.serviceId,startsAt:input.startsAt,staffId:input.staffId,now:input.now,ignoreAppointmentId:current.id});
   const slot=slots.find(item=>item.staffId===input.staffId&&Date.parse(item.startsAt)===Date.parse(input.startsAt));
   if(!slot)return null;
-  const [updated]=await tx.update(appointments).set({startsAt:new Date(slot.startsAt),endsAt:new Date(slot.endsAt),staffId:slot.staffId,calendarSyncState:"pending",revision:sql`${appointments.revision}+1`,updatedAt:input.now}).where(and(eq(appointments.businessId,input.businessId),eq(appointments.id,current.id))).returning({revision:appointments.revision});
+  const [updated]=await tx.update(appointments).set({startsAt:new Date(slot.startsAt),endsAt:new Date(slot.endsAt),staffId:slot.staffId,calendarSyncState:"pending",revision:sql`${appointments.revision}+1`,updatedAt:input.now}).where(and(eq(appointments.businessId,input.businessId),eq(appointments.id,current.id))).returning({revision:appointments.revision,calendarExternalId:appointments.calendarExternalId});
   if(!updated)throw new Error("LMC_APPOINTMENT_CHANGE_FAILED");
+  await dropMirroredEvent(tx,input.businessId,updated.calendarExternalId);
+  if(slot.staffId!==current.staffId&&updated.calendarExternalId){
+    const [from,to]=[await findCoveringCalendar(tx,{businessId:input.businessId,staffId:current.staffId}),await findCoveringCalendar(tx,{businessId:input.businessId,staffId:slot.staffId})];
+    // Left behind, the old event would keep blocking the first staff member.
+    if(from&&(from.id!==to?.id||from.calendarId!==to.calendarId))await enqueueOutbox(tx,{topic:"calendar.syncAppointment",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:calendar:remove_previous:${updated.revision}`,payload:{appointmentId:current.id,action:"remove_previous",previousEvent:{connectionId:from.id,calendarId:from.calendarId,eventId:updated.calendarExternalId} satisfies PreviousCalendarEvent}});
+  }
   await enqueueOutbox(tx,{topic:"calendar.syncAppointment",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:calendar:reschedule:${updated.revision}`,payload:{appointmentId:current.id,action:"reschedule"}});
   await enqueueOutbox(tx,{topic:"realtime.publish",businessId:input.businessId,aggregateType:"appointment",aggregateId:current.id,dedupeKey:`appointment:${current.id}:updated:${updated.revision}`,payload:{type:"appointment.updated",entityId:current.id,revision:updated.revision}});
   await tx.insert(auditLogs).values({businessId:input.businessId,eventType:"email.appointment.rescheduled",entityType:"appointment",entityId:current.id,payload:{source:"email",contactId:contact.id,startsAt:slot.startsAt},createdAt:input.now});

@@ -2,7 +2,7 @@
 
 import { type FormEvent, useState } from "react";
 
-import { CircleQuestionMarkIcon, MessageSquare } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
@@ -97,7 +97,7 @@ export function DashboardFeedbackWidget({ businessId, className }: FeedbackWidge
           <TooltipContent>{t("feedback.trigger")}</TooltipContent>
           <PopoverContent
             align="end"
-            className="w-96 max-w-[calc(100vw-2rem)] rounded-2xl border-border/80 bg-background p-4 shadow-xl"
+            className="w-96 max-w-[calc(100vw-2rem)] rounded-xl border-border/80 bg-background p-4 shadow-xl"
             sideOffset={8}
           >
             <PopoverHeader className="sr-only">
@@ -126,17 +126,8 @@ export function DashboardFeedbackWidget({ businessId, className }: FeedbackWidge
               <div className="flex items-center justify-between gap-3">
                 <p className="min-w-0 text-sm text-muted-foreground">
                   {t("feedback.helpText")}{" "}
-                  <a className="text-primary underline underline-offset-4" href="mailto:support@lobbystack.com">
+                  <a className="text-primary underline underline-offset-4" href="mailto:support@leadmycompany.com">
                     {t("feedback.contactLink")}
-                  </a>{" "}
-                  {t("feedback.helpTextSeparator")}{" "}
-                  <a
-                    className="text-primary underline underline-offset-4"
-                    href="https://docs.lobbystack.com"
-                    rel="noreferrer"
-                    target="_blank"
-                  >
-                    {t("feedback.docsLink")}
                   </a>
                 </p>
                 <Button disabled={!canSubmit} size="sm" type="submit">
@@ -146,31 +137,6 @@ export function DashboardFeedbackWidget({ businessId, className }: FeedbackWidge
             </form>
           </PopoverContent>
         </Popover>
-      </Tooltip>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              aria-label={t("feedback.helpCenter")}
-              role="link"
-              className="text-muted-foreground hover:bg-transparent hover:text-foreground"
-              nativeButton={false}
-              render={
-                <a
-                  aria-label={t("feedback.helpCenter")}
-                  href="https://docs.lobbystack.com"
-                  rel="noreferrer"
-                  target="_blank"
-                />
-              }
-              size="icon-xs"
-              variant="ghost"
-            />
-          }
-        >
-          <CircleQuestionMarkIcon className="size-[18px]" strokeWidth={1.75} />
-        </TooltipTrigger>
-        <TooltipContent>{t("feedback.helpCenter")}</TooltipContent>
       </Tooltip>
     </div>
   );

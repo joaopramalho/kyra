@@ -107,7 +107,7 @@
       "textBadge": "Text",
       "emptyState": "No services yet",
       "unavailable": "Your services didn't load",
-      "durationValue": "{{count}} minute visit",
+      "durationValue": "{{count}} minute appointment",
       "previewPending": "This document is being processed.",
       "previewError": "This document couldn't be processed.",
       "status": {
@@ -142,7 +142,7 @@
           "hint": "What your receptionist can tell callers about it."
         },
         "duration": {
-          "label": "Minutes per visit",
+          "label": "Minutes per appointment",
           "placeholder": "60",
           "hint": "How much time to block on your calendar."
         },
@@ -287,7 +287,7 @@
         "off": "Take a message"
       },
       "descriptions": {
-        "instant": "Your receptionist checks your open times and books the visit.",
+        "instant": "Your receptionist checks your open times and books the appointment.",
         "request": "Your receptionist notes the service and preferred time. You confirm it.",
         "off": "Your receptionist takes a message instead of booking."
       }
@@ -296,16 +296,16 @@
   "appointmentChanges": {
     "title": "Appointment changes",
     "allowCancel": {
-      "label": "Callers can cancel a visit",
+      "label": "Callers can cancel an appointment",
       "hint": "Your receptionist checks who's calling first."
     },
     "allowReschedule": {
-      "label": "Callers can move a visit",
+      "label": "Callers can move an appointment",
       "hint": "Only to a time you have open."
     },
     "requireOtp": {
       "label": "Ask for a code before changes",
-      "hint": "The caller must confirm a one-time code before canceling or moving a visit."
+      "hint": "The caller must confirm a one-time code before canceling or moving an appointment."
     }
   },
   "actions": {

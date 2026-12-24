@@ -234,6 +234,19 @@ export class StripeBillingProvider {
     await atStage("stripe_session_lookup", () => this.stripe.checkout.sessions.expire(sessionId));
   }
 
+  async retrieveSubscription(subscriptionId: string): Promise<Stripe.Subscription> {
+    return await this.stripe.subscriptions.retrieve(subscriptionId);
+  }
+
+  /** Current API versions leave payments out of invoice events. */
+  async retrieveInvoicePaymentIntentId(invoiceId: string): Promise<string | null> {
+    const invoice = await this.stripe.invoices.retrieve(invoiceId, { expand: ["payments"] });
+    for (const { payment } of invoice.payments?.data ?? []) {
+      if (payment.payment_intent) return typeof payment.payment_intent === "string" ? payment.payment_intent : payment.payment_intent.id;
+    }
+    return null;
+  }
+
   async retrieveCharge(chargeId: string): Promise<{ id: string; customer: string | null; paymentIntentId: string | null }> {
     const charge = await this.stripe.charges.retrieve(chargeId);
     return { id: charge.id, customer: typeof charge.customer === "string" ? charge.customer : charge.customer?.id ?? null, paymentIntentId: typeof charge.payment_intent === "string" ? charge.payment_intent : charge.payment_intent?.id ?? null };

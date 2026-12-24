@@ -1,9 +1,8 @@
 "use client";
 
-import { Search } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { Input } from "@/components/ui/input";
+import { SearchField } from "@/components/search-field";
 import { Surface } from "@/components/ui/surface";
 
 /** Search box plus the one main action, above a list of things the receptionist knows. */
@@ -11,12 +10,7 @@ export function EntryToolbar({ search, onSearch, placeholder, action, showSearch
   if (!showSearch && !action) return null;
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-      {showSearch ? (
-        <div className="relative w-full sm:max-w-sm">
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label={placeholder} className="pl-10" onChange={(event) => onSearch(event.target.value)} placeholder={placeholder} value={search} />
-        </div>
-      ) : <span />}
+      {showSearch ? <SearchField label={placeholder} onChange={onSearch} value={search} /> : <span />}
       {action}
     </div>
   );
@@ -38,9 +32,9 @@ export function EntryRow({ title, detail, badge, icon, menu, onOpen, expanded, c
   );
   return (
     <li>
-      <div className="flex items-start gap-1 pr-3">
+      <div className="flex items-start gap-1 pe-3">
       {onOpen
-        ? <button className="flex min-w-0 flex-1 items-start gap-3 px-5 py-4 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={onOpen} type="button" {...(expanded === undefined ? {} : { "aria-expanded": expanded })}>{body}</button>
+        ? <button className="flex min-w-0 flex-1 items-start gap-3 px-5 py-4 text-start transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring" onClick={onOpen} type="button" {...(expanded === undefined ? {} : { "aria-expanded": expanded })}>{body}</button>
         : <div className="flex min-w-0 flex-1 items-start gap-3 px-5 py-4">{body}</div>}
       {menu ? <span className="mt-3 shrink-0">{menu}</span> : null}
       </div>

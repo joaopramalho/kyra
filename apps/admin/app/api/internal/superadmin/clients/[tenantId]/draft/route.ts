@@ -26,7 +26,7 @@ export async function PUT(request: Request, context: { params: Promise<{ tenantI
     if (!parsedTenantId.success) return NextResponse.json({ error: "Client draft not found." }, { status: 404 });
     const tenantId = parsedTenantId.data;
     const parsed = superAdminDraftWriteSchema.safeParse(await readJson(request));
-    if (!parsed.success || parsed.data.expectedRevision === undefined) return NextResponse.json({ error: "A valid draft and expectedRevision are required." }, { status: 400 });
-    return NextResponse.json(await updateManagedLmcDraft({ db: getAppDatabase().db }, { actorUserId: session.user.id, tenantId, expectedRevision: parsed.data.expectedRevision, requestId: randomUUID(), draft: parsed.data.draft }));
+    if (!parsed.success || parsed.data.expectedRevision === undefined) return NextResponse.json({ error: "A valid draft and expectedRevision are required.", ...(parsed.success ? {} : { issues: parsed.error.issues }) }, { status: 400 });
+    return NextResponse.json(await updateManagedLmcDraft({ db: getAppDatabase().db }, { actorUserId: session.user.id, tenantId, expectedRevision: parsed.data.expectedRevision, expectedVersion: parsed.data.expectedVersion, requestId: randomUUID(), draft: parsed.data.draft }));
   } catch (error) { return asApiResponse(error); }
 }

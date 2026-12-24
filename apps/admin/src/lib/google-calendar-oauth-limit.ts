@@ -25,12 +25,6 @@ export type CalendarOAuthRateLimitResult =
 
 let redis: Redis | undefined;
 
-export async function closeCalendarOAuthLimitStore(): Promise<void> {
-  const store = redis;
-  redis = undefined;
-  if (store) await store.quit().catch(() => store.disconnect());
-}
-
 function keyDigest(value: string): string {
   return createHash("sha256").update(value).digest("hex");
 }

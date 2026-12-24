@@ -2,12 +2,7 @@ import { createHmac } from "node:crypto";
 
 import { describe, expect, it } from "vitest";
 
-import {
-  computeTwilioSignature,
-  resolveTwilioWebhookUrl,
-  escapeXmlText,
-  validateTwilioSignature,
-} from "./twilioSecurity";
+import { computeTwilioSignature, resolveTwilioWebhookUrl, validateTwilioSignature } from "./twilioSecurity";
 
 describe("twilio security helpers", () => {
   it("computes the same signature as Twilio's HMAC-SHA1 scheme", async () => {
@@ -83,11 +78,5 @@ describe("twilio security helpers", () => {
     await expect(validateTwilioSignature({ authToken: "auth-token", signatureHeader: signature, url: tampered, params })).resolves.toBe(false);
     expect(resolveTwilioWebhookUrl(endpoint, endpoint + "?notificationId=abc")).toBe(endpoint);
     expect(resolveTwilioWebhookUrl(endpoint + query)).toBe(endpoint + query);
-  });
-
-  it("escapes XML-sensitive characters for TwiML text nodes", () => {
-    expect(escapeXmlText(`5 < 6 & "quoted" 'single'`)).toBe(
-      "5 &lt; 6 &amp; &quot;quoted&quot; &apos;single&apos;",
-    );
   });
 });

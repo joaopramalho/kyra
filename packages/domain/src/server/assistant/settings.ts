@@ -190,7 +190,7 @@ export function parseAssistantSettingsPatch(input: unknown): AssistantSettingsPa
   return patch;
 }
 
-// What a business pays for is set by the platform (billing or Key 20 staff), never by the business itself.
+// What a business pays for is set by the platform (billing or platform staff), never by the business itself.
 const PLATFORM_ONLY_FIELDS = ["serviceTier", "backOfficeEnabled"] as const;
 
 export async function updateAssistantSettings(context: DomainContext, input: { userId: string; businessId: string; patch: unknown }): Promise<AssistantSettings> {

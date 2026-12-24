@@ -17,7 +17,7 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const { session, businessId } = await requireOperatorBusiness(request);
-    const body = await readJson(request) as { name?: unknown; scopes?: unknown };
+    const body = (await readJson(request) ?? {}) as { name?: unknown; scopes?: unknown };
     const created = await createApiKey(createDomainContext(), { userId: session.user.id, businessId, name: typeof body.name === "string" ? body.name : "", scopes: body.scopes });
     return NextResponse.json(created, { status: 201 });
   } catch (error) { return asApiResponse(error); }

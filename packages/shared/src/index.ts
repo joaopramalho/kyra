@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-export { resolveOpenAiPricing } from "./aiPricing";
-export type { AiPricingRatesUsdPerMillionTokens, VersionedAiPricing } from "./aiPricing";
+
+
 export { isMaintenanceMode } from "./maintenance";
 // Email Leads stays unavailable unless its public build flag is explicitly on.
 // Keeping the check here prevents UI, API, capture and worker drift.
@@ -21,18 +21,6 @@ export * from "./assistant";
 export { visibleCallerNumber } from "./callerId";
 export { isCertificationMode, assertCertificationRecipient, assertCertificationOperationAllowed, assertCertificationCalendar, assertCertificationBillingSandbox } from "./certification";
 
-export type DeploymentMode = "cloud" | "self_hosted_standard" | "development";
-
-export const deploymentModes = [
-  "cloud",
-  "self_hosted_standard",
-  "development",
-] as const satisfies ReadonlyArray<DeploymentMode>;
-
-export const DEFAULT_WEB_CALL_MAX_DURATION_MS = 5 * 60 * 1000;
-export const MAX_WEB_CALL_MAX_DURATION_MS = 30 * 60 * 1000;
-export const WEB_CALL_STALE_GRACE_MS = 60 * 1000;
-
 export type BusinessType =
   | "clinic"
   | "repair_shop"
@@ -40,18 +28,6 @@ export type BusinessType =
   | "service_company"
   | "other";
 
-export type BusinessRole =
-  | "platform_admin"
-  | "business_owner"
-  | "business_admin"
-  | "scheduler"
-  | "viewer";
-
-export type ChannelKind = "sms" | "voice" | "dashboard" | "web_chat";
-export type DocumentMimeType =
-  | "application/pdf"
-  | "text/plain"
-  | "text/markdown";
 export type RuntimeLocale = "en" | "fr";
 
 export const runtimeLocales = ["en", "fr"] as const satisfies ReadonlyArray<RuntimeLocale>;
@@ -219,31 +195,6 @@ export type AppointmentRequest = {
   preferredStaffId?: string;
 };
 
-export type SmsConversationInput = {
-  businessId: string;
-  conversationId: string;
-  body: string;
-  contactPhone: string;
-};
-
-export type VoiceToolName =
-  | "getBusinessHours"
-  | "getBusinessServices"
-  | "searchKnowledge"
-  | "findAvailability"
-  | "checkAvailability"
-  | "bookAppointment"
-  | "lookupAppointmentForChange"
-  | "verifyAppointmentForChange"
-  | "sendAppointmentChangeOtp"
-  | "verifyAppointmentChangeOtp"
-  | "cancelAppointment"
-  | "rescheduleAppointment"
-  | "transferCall"
-  | "takeMessage"
-  | "endCall"
-  | "setCallHold";
-
 export const demoBusinessId = "demo-clinic";
 
 export const demoSnapshot: BusinessContextSnapshot = {
@@ -356,39 +307,15 @@ export const widgetConfigSchema = z.object({
   leadForm: widgetLeadFormConfigSchema.optional(),
 });
 
-export const widgetVisitorIdentitySchema = z.object({
-  widgetKey: z.string().min(1),
-  visitorId: z.string().uuid(),
-  name: z.string().max(160).optional(),
-  email: z.string().email().max(320).optional(),
-  phone: z.string().max(32).optional(),
-  metadata: z.record(z.string(), z.unknown()).optional(),
-});
-
-export type WidgetVisitorIdentity = z.infer<typeof widgetVisitorIdentitySchema>;
-
 export const widgetSessionRequestSchema = z.object({
   widgetKey: z.string().min(1),
   visitorId: z.string().uuid(),
 });
-export type WidgetSessionRequest = z.infer<typeof widgetSessionRequestSchema>;
-
 export const widgetSessionResponseSchema = z.object({
   token: z.string().min(1),
   expiresAt: z.string().datetime(),
   visitorId: z.string().uuid(),
 });
-export type WidgetSessionResponse = z.infer<typeof widgetSessionResponseSchema>;
-
-export type WidgetChatRole = "user" | "assistant";
-
-export type WidgetChatPart =
-  | { type: "text"; text: string }
-  | { type: "text-delta"; delta: string }
-  | { type: "tool-invocation"; toolInvocation: Record<string, unknown> };
-
-export type WidgetChatReplyRole = "assistant" | "human";
-
 export const widgetChatRequestSchema = z.object({
   visitorId: z.string().uuid(),
   messageId: z.string().uuid(),
@@ -396,34 +323,12 @@ export const widgetChatRequestSchema = z.object({
   locale: z.enum(runtimeLocales).optional(),
 });
 
-export type WidgetChatRequest = z.infer<typeof widgetChatRequestSchema>;
-
-export const widgetChatResponseSchema = z.object({
-  messageId: z.string().uuid(),
-  role: z.enum(["assistant", "human"]),
-  content: z.string(),
-  automationState: z.enum(["ai_active", "human_handoff"]).optional(),
-});
-
-export type WidgetChatResponse = z.infer<typeof widgetChatResponseSchema>;
-
 export const widgetLeadRequestSchema = z.object({
   visitorId: z.string().uuid(),
   name: z.string().max(160).optional(),
   email: z.string().email().max(320).optional(),
   phone: z.string().max(32).optional(),
 });
-
-export type WidgetLeadRequest = z.infer<typeof widgetLeadRequestSchema>;
-
-export const widgetChatMessageRecordSchema = z.object({
-  id: z.string().uuid(),
-  role: z.enum(["user", "assistant"]),
-  content: z.string(),
-  createdAt: z.string().datetime(),
-});
-
-export type WidgetChatMessageRecord = z.infer<typeof widgetChatMessageRecordSchema>;
 
 export const widgetKeyConfigSchema = z.object({
   id: z.string().uuid(),
@@ -437,26 +342,9 @@ export const widgetKeyConfigSchema = z.object({
 
 export type WidgetKeyConfig = z.infer<typeof widgetKeyConfigSchema>;
 
-export {
-  getTerminalTwilioCallReconciliationFields,
-  isNormalizableRuntimeDisposition,
-  isTerminalTwilioCallStatus,
-  mapTwilioCallStatusToDisposition,
-  normalizeTwilioCallStatus,
-  shouldPreserveSpecificCallOutcome,
-} from "./voiceCallStatus";
-export type {
-  CallOutcomeRecord,
-  TerminalTwilioCallReconciliationFields,
-} from "./voiceCallStatus";
-export {
-  buildTwilioSignaturePayload,
-  computeTwilioSignature,
-  resolveTwilioWebhookUrl,
-  escapeXmlText,
-  normalizeTwilioFormFields,
-  validateTwilioSignature,
-} from "./twilioSecurity";
+
+
+export { buildTwilioSignaturePayload, computeTwilioSignature, resolveTwilioWebhookUrl, normalizeTwilioFormFields, validateTwilioSignature } from "./twilioSecurity";
 export type { TwilioSignatureInput } from "./twilioSecurity";
 export {
   isTerminalTwilioMessageStatus,

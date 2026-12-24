@@ -22,6 +22,7 @@ const state = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ usePathname: () => state.pathname }));
 vi.mock("@/i18n", () => ({
   createI18nInstance: () => state.instance,
+  setWaitingForCopy: () => undefined,
   missingNamespaces: (...args: unknown[]) => state.missing(...args),
   loadRouteNamespaces: (...args: unknown[]) => state.load(...args),
 }));

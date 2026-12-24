@@ -1,6 +1,6 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and,asc,eq,sql } from "drizzle-orm";
 
-import { businessMemberships, businesses, enqueueOutbox, unitEconomicsEvents, unitEconomicsRollups, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { businessMemberships,businesses,enqueueOutbox,unitEconomicsEvents,unitEconomicsRollups,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
 
 import type { DomainContext } from "./context";
 
@@ -128,9 +128,3 @@ export async function refreshUnitEconomicsMonth(context: DomainContext, input: {
   });
 }
 
-export async function getUnitEconomicsRollup(context: DomainContext, input: { businessId: string; monthKey?: string }) {
-  return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
-    const targetMonth = input.monthKey ?? monthKey(new Date());
-    return (await tx.select().from(unitEconomicsRollups).where(and(eq(unitEconomicsRollups.businessId, input.businessId), eq(unitEconomicsRollups.monthKey, targetMonth))).limit(1))[0] ?? null;
-  });
-}

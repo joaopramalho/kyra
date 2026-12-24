@@ -44,6 +44,9 @@ export type AgentToolContext = {
   toolPolicy?: "full" | "information";
 };
 
+// Other callers book too, so an availability answer is only reused briefly.
+const AVAILABILITY_CACHE_MS = 60_000;
+
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 function formatMinutes(minutes: number): string {
@@ -174,24 +177,26 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
       },
     });
 
+  const availabilityCache = new Map<string, { at: number; lookup: ReturnType<typeof findOpenings> }>();
+  const offeredSlots = new Set<string>();
+  const offeredTimes = new Set<string>();
+  const bookingAttempts = new Map<string, Promise<Awaited<ReturnType<typeof bookForCaller>>>>();
   if (bookingMode === "instant") {
-    const availabilityCache = new Map<string, ReturnType<typeof findOpenings>>();
-    const offeredSlots = new Set<string>();
     // These records belong to this agent instance, which is created for one call.
     // A correction replaces only the field the caller changed.
     let addressState: Partial<ServiceAddress> = {};
-    const bookingAttempts = new Map<string, Promise<Awaited<ReturnType<typeof bookForCaller>>>>();
     tools.findAvailability = tool({
       description: "Find open appointment times for one service on one date. Never state availability without calling this.",
       inputSchema: z.object({
         serviceName: z.string().describe("One of the business's services."),
         date: z.string().describe("Date as YYYY-MM-DD in the business's timezone."),
         preferredTime: z.string().optional().describe("Preferred start time as HH:mm (24-hour)."),
+        reschedulingAppointmentId: z.string().optional().describe("When moving an existing appointment, its appointmentId, so its current time doesn't count as taken."),
       }),
-      execute: async ({ serviceName, date, preferredTime }) => {
-        const cacheKey = JSON.stringify([serviceName.trim().toLowerCase(), date, preferredTime ?? ""]);
+      execute: async ({ serviceName, date, preferredTime, reschedulingAppointmentId }) => {
+        const cacheKey = JSON.stringify([serviceName.trim().toLowerCase(), date, preferredTime ?? "", reschedulingAppointmentId ?? ""]);
         const cached = availabilityCache.get(cacheKey);
-        if (cached) return await cached;
+        if (cached && Date.now() - cached.at < AVAILABILITY_CACHE_MS) return await cached.lookup;
         const startedAt = Date.now();
         const [hour, minute] = (preferredTime ?? "").split(":").map(Number);
         const lookup = findOpenings(domain, {
@@ -201,12 +206,16 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           timezone,
           hours: snapshot.hours,
           ...(Number.isFinite(hour) ? { preferredHour24: hour, preferredMinute: Number.isFinite(minute) ? minute : 0 } : {}),
+          ...(reschedulingAppointmentId ? { reschedulingAppointmentId } : {}),
           ...(context.callId ? { callId: context.callId } : {}),
         });
-        availabilityCache.set(cacheKey, lookup);
+        availabilityCache.set(cacheKey, { at: startedAt, lookup });
         try {
           const result = await lookup;
           if (result.ok) for (const opening of result.openings) {
+            offeredTimes.add(opening.startsAt);
+            // These openings ignore the caller's current appointment, so they only fit moving it.
+            if (reschedulingAppointmentId) continue;
             offeredSlots.add(JSON.stringify([serviceName.trim().toLowerCase(), opening.startsAt]));
             offeredSlots.add(JSON.stringify([result.serviceName.trim().toLowerCase(), opening.startsAt]));
           }
@@ -282,7 +291,17 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           return result;
         });
         bookingAttempts.set(attemptKey, attempt);
-        try { return await attempt; } catch (error) { bookingAttempts.delete(attemptKey); throw error; }
+        try {
+          const result = await attempt;
+          if (result.ok) availabilityCache.clear();
+          // Repeating an unchanged request only makes sense when the failure wasn't about its details.
+          else if (!("validationIssues" in result)) {
+            bookingAttempts.delete(attemptKey);
+            availabilityCache.clear();
+            if ("reasonCode" in result && result.reasonCode === "slot_unavailable") for (const key of offeredSlots) if (JSON.parse(key)[1] === input.startsAt) offeredSlots.delete(key);
+          }
+          return result;
+        } catch (error) { bookingAttempts.delete(attemptKey); throw error; }
       },
     });
   }
@@ -325,6 +344,8 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
     let otpVerifyAttempt = 0;
     let cancelAttempt = 0;
     let rescheduleAttempt = 0;
+    // A changed appointment frees or takes time, so earlier answers no longer hold.
+    const forgetScheduleAnswers = () => { availabilityCache.clear(); bookingAttempts.clear(); };
     let lastFailedLookup: { key: string; reason: string } | undefined;
     const lookupKey = (input: { callerName?: string | undefined; appointmentStartsAt?: string | undefined; serviceName?: string | undefined; appointmentId?: string | undefined }) => JSON.stringify([
       input.callerName ? input.callerName.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() : "",
@@ -425,6 +446,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           const attemptNumber = ++cancelAttempt;
           try {
             const result = await cancelForCaller(domain, { businessId, callerPhone, ...input });
+            if (result.ok) forgetScheduleAnswers();
             logOperational("voice.appointment_change.cancellation", { operation: "cancel_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: result.ok ? "committed" : "not_committed", reasonCode: result.ok ? "committed" : "verification_or_confirmation_required", durationMs: Date.now() - startedAt });
             return result;
           } catch {
@@ -441,9 +463,16 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
         execute: async (input) => {
           const startedAt = Date.now();
           const attemptNumber = ++rescheduleAttempt;
+          if (!offeredTimes.has(input.startsAt)) {
+            logOperational("voice.appointment_change.rescheduling", { operation: "reschedule_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: "not_committed", reasonCode: "slot_not_offered", durationMs: Date.now() - startedAt });
+            return { ok: false, reason: "Choose an exact time returned by findAvailability before rescheduling." };
+          }
           try {
             const result = await rescheduleForCaller(domain, { businessId, callerPhone, ...input });
-            logOperational("voice.appointment_change.rescheduling", { operation: "reschedule_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: result.ok ? "committed" : "not_committed", reasonCode: result.ok ? "committed" : "verification_or_confirmation_required", durationMs: Date.now() - startedAt });
+            const slotTaken = "reasonCode" in result && result.reasonCode === "slot_unavailable";
+            if (result.ok || slotTaken) forgetScheduleAnswers();
+            if (slotTaken) offeredTimes.delete(input.startsAt);
+            logOperational("voice.appointment_change.rescheduling", { operation: "reschedule_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: result.ok ? "committed" : "not_committed", reasonCode: result.ok ? "committed" : slotTaken ? "slot_unavailable" : "verification_or_confirmation_required", durationMs: Date.now() - startedAt });
             return result;
           } catch {
             logOperational("voice.appointment_change.rescheduling_failed", { operation: "reschedule_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: "system_error", reasonCode: "database_or_service_error", durationMs: Date.now() - startedAt });

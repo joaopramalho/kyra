@@ -5,12 +5,15 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { LmcBusinessSettings } from "@lobbystack/contracts";
-import { Card, CardContent } from "@/components/ui/card";
+import { EmptyState, LoadError } from "@/components/load-error";
+import { SettingGroup, SettingRow } from "@/components/setting-row";
+import { StatusPill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
-import { Surface } from "@/components/ui/surface";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { isTenantCapabilityDisabled, requestJson } from "@/lib/request-json";
 import { createLmcFormSnippet } from "@/lib/lmc-form-snippet";
@@ -40,13 +43,10 @@ export function LiveLmcSettingsSurface() {
       ),
   });
   const business = selectActiveBusiness(businesses.data?.businesses);
-  if (businesses.isError) return <p role="alert">{t("loadFailed")}</p>;
-  if (!business)
-    return (
-      <p role="status">{t(businesses.isPending ? "loading" : "noWorkspace")}</p>
-    );
-  if (business.emailAutomationEnabled === false)
-    return <Surface className="p-6 text-sm text-muted-foreground" role="status">{t("emailDisabled")}</Surface>;
+  if (businesses.isError) return <LoadError onRetry={() => void businesses.refetch()} retrying={businesses.isFetching} title={t("emailSettings.loadFailed")} />;
+  if (businesses.isPending) return <SettingsSkeleton />;
+  if (!business) return <EmptyState title={t("noWorkspace")} />;
+  if (business.emailAutomationEnabled === false) return <div role="status"><EmptyState title={t("emailDisabled")} /></div>;
   return (
     <EmailSettings key={business.businessId} businessId={business.businessId} />
   );
@@ -63,10 +63,14 @@ function EmailSettings({ businessId }: { businessId: string }) {
       ),
     retry: (failureCount, error) => !isTenantCapabilityDisabled(error) && failureCount < 3,
   });
-  if (settings.isError && isTenantCapabilityDisabled(settings.error)) return <Surface className="p-6 text-sm text-muted-foreground" role="status">{t("emailDisabled")}</Surface>;
-  if (settings.isError) return <p role="alert">{t("loadFailed")}</p>;
-  if (!settings.data) return <p role="status">{t("loading")}</p>;
+  if (settings.isError && isTenantCapabilityDisabled(settings.error)) return <div role="status"><EmptyState title={t("emailDisabled")} /></div>;
+  if (settings.isError && !settings.data) return <LoadError onRetry={() => void settings.refetch()} retrying={settings.isFetching} title={t("emailSettings.loadFailed")} />;
+  if (!settings.data) return <SettingsSkeleton />;
   return <SettingsForm businessId={businessId} initial={settings.data} />;
+}
+
+function SettingsSkeleton() {
+  return <div aria-busy="true" className="flex flex-col gap-10"><Skeleton className="h-40 rounded-xl" /><Skeleton className="h-72 rounded-xl" /></div>;
 }
 
 function SettingsForm({
@@ -156,22 +160,19 @@ function SettingsForm({
     setConfig((current) => ({ ...current, [key]: value }));
     setSaved(false);
   };
-  const field = (name: string, input: ReactNode) => (
-    <div className="flex flex-col gap-2">
+  const field = (name: string, input: ReactNode, hint?: string) => (
+    <div className="flex min-w-0 flex-col gap-1.5">
       <label className="text-sm font-medium" htmlFor={`email-${name}`}>{t(`emailSettings.${name}`)}</label>
       {input}
+      {hint ? <p className="text-sm text-muted-foreground">{hint}</p> : null}
     </div>
   );
+  const locked = !admin || save.isPending || rotate.isPending;
   const followups = config.followups;
+  const updateFollowups = (change: Partial<typeof followups>) => update("followups", { ...followups, ...change });
+  const typed = (set: (value: string) => void) => (event: { target: { value: string } }) => { set(event.target.value); setSaved(false); };
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h2 className="type-section-title">{t("emailSettings.title")}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">{t("emailSettings.description")}</p>
-      </div>
-      {initial.providerMode === "fake" && (
-        <p role="status" className="rounded-xl border bg-muted px-4 py-3 text-sm">{t("emailSettings.fake")}</p>
-      )}
+    <div className="flex flex-col gap-10">
       <form
         className="ph-no-capture"
         onSubmit={(event) => {
@@ -179,385 +180,121 @@ function SettingsForm({
           if (admin && !save.isPending) save.mutate();
         }}
       >
-        <fieldset
-          disabled={!admin || save.isPending || rotate.isPending}
-          className="flex flex-col gap-6"
-        >
-          <Card>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
-              <label className="flex items-center gap-2 sm:col-span-2">
-                <input
-                  className="size-4 accent-primary"
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(event) => {
-                    setEnabled(event.target.checked);
-                    setSaved(false);
-                  }}
-                />
-                {t("emailSettings.enabled")}
-              </label>
-              {field(
-                "owner",
-                <Input
-                  id="email-owner"
-                  type="email"
-                  required
-                  maxLength={320}
-                  value={config.ownerEmail}
-                  onChange={(event) => update("ownerEmail", event.target.value)}
-                />,
-              )}
-              {field(
-                "sender",
-                <Input
-                  id="email-sender"
-                  readOnly
-                  value={initial.senderEmail}
-                />,
-              )}
+        <fieldset className="flex min-w-0 flex-col gap-10" disabled={locked}>
+          {!admin ? <p className="text-sm text-muted-foreground">{t("emailSettings.readOnly")}</p> : null}
+          <SettingGroup
+            description={t("emailSettings.description")}
+            title={<span className="flex flex-wrap items-center gap-3">{t("emailSettings.title")}{initial.providerMode === "fake" ? <StatusPill tone="quiet">{t("emailSettings.fake")}</StatusPill> : null}</span>}
+          >
+            <SettingRow inline label={t("emailSettings.enabled")}>
+              <Switch aria-label={t("emailSettings.enabled")} checked={enabled} disabled={locked} onCheckedChange={(checked) => { setEnabled(checked); setSaved(false); }} />
+            </SettingRow>
+            <div className="grid gap-5 p-5 sm:grid-cols-2">
+              {field("owner", <Input id="email-owner" type="email" required maxLength={320} value={config.ownerEmail} onChange={(event) => update("ownerEmail", event.target.value)} />)}
+              {field("sender", <Input id="email-sender" className="bg-muted" readOnly value={initial.senderEmail} />)}
               <div className="sm:col-span-2">
-                {field(
-                  "address",
-                  <Textarea
-                    id="email-address"
-                    required
-                    minLength={10}
-                    maxLength={500}
-                    value={config.physicalAddress}
-                    onChange={(event) =>
-                      update("physicalAddress", event.target.value)
-                    }
-                  />,
-                )}
+                {field("address", <Textarea id="email-address" required minLength={10} maxLength={500} value={config.physicalAddress} onChange={(event) => update("physicalAddress", event.target.value)} />)}
               </div>
-              {field(
-                "zips",
-                <Input
-                  id="email-zips"
-                  required
-                  value={zips}
-                  onChange={(event) => {
-                    setZips(event.target.value);
-                    setSaved(false);
-                  }}
-                />,
-              )}
-              {field(
-                "cities",
-                <Input
-                  id="email-cities"
-                  value={cities}
-                  onChange={(event) => {
-                    setCities(event.target.value);
-                    setSaved(false);
-                  }}
-                />,
-              )}
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="flex flex-col gap-4">
-              <h2 className="type-item-title">{t("emailSettings.services")}</h2>
-              <p className="text-sm text-muted-foreground">
-                {t("emailSettings.catalogHelp")}
-              </p>
-              <Link className="self-start text-sm font-medium text-primary hover:underline" href="/agent/services">
-                {t("emailSettings.manageServices")}
-              </Link>
-              {initial.catalog.length === 0 && (
-                <p>{t("emailSettings.noServices")}</p>
-              )}
-              {initial.catalog.map((service) => {
-                const selected = config.services.find(
-                  (item) => item.id === service.id,
-                );
-                return (
-                  <div
-                    key={service.id}
-                    className="flex flex-col gap-2 rounded-xl border p-4"
-                  >
-                    <label className="flex items-center gap-2">
-                      <input
-                        className="size-4 accent-primary"
-                  type="checkbox"
-                        checked={Boolean(selected)}
-                        onChange={(event) =>
-                          update(
-                            "services",
-                            event.target.checked
-                              ? [
-                                  ...config.services,
-                                  { ...service, aliases: [] },
-                                ]
-                              : config.services.filter(
-                                  (item) => item.id !== service.id,
-                                ),
-                          )
-                        }
-                      />
-                      {service.name}
-                    </label>
-                    {selected && (
-                      <Aliases
-                        key={service.id}
-                        id={service.id}
-                        value={selected.aliases}
-                        onChange={(aliases) =>
-                          update(
-                            "services",
-                            config.services.map((item) =>
-                              item.id === service.id
-                                ? { ...item, aliases }
-                                : item,
-                            ),
-                          )
-                        }
-                      />
-                    )}
+              {field("zips", <Input id="email-zips" required value={zips} onChange={typed(setZips)} />)}
+              {field("cities", <Input id="email-cities" value={cities} onChange={typed(setCities)} />)}
+            </div>
+          </SettingGroup>
+
+          <SettingGroup
+            description={<>{t("emailSettings.catalogHelp")} <Link className="rounded-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href="/agent/services">{t("emailSettings.manageServices")}</Link></>}
+            title={t("emailSettings.services")}
+          >
+            {initial.catalog.length === 0 ? <p className="p-5 text-sm text-muted-foreground">{t("emailSettings.noServices")}</p> : null}
+            {initial.catalog.map((service) => {
+              const selected = config.services.find((item) => item.id === service.id);
+              return (
+                <div className="flex flex-col gap-3 p-5" key={service.id}>
+                  <div className="flex items-center justify-between gap-6">
+                    <span className="type-item-title min-w-0 break-words">{service.name}</span>
+                    <Switch
+                      aria-label={service.name} checked={Boolean(selected)} disabled={locked}
+                      onCheckedChange={(checked) => update("services", checked ? [...config.services, { ...service, aliases: [] }] : config.services.filter((item) => item.id !== service.id))}
+                    />
                   </div>
-                );
-              })}
-              {field(
-                "keywords",
-                <Input
-                  id="email-keywords"
-                  required
-                  value={keywords}
-                  onChange={(event) => {
-                    setKeywords(event.target.value);
-                    setSaved(false);
-                  }}
-                />,
-              )}
-              {field(
-                "emergency",
-                <Textarea
-                  id="email-emergency"
-                  required
-                  minLength={20}
-                  maxLength={2000}
-                  value={config.emergencyText}
-                  onChange={(event) =>
-                    update("emergencyText", event.target.value)
-                  }
-                />,
-              )}
-              {field(
-                "prices",
-                <Textarea
-                  id="email-prices"
-                  maxLength={2000}
-                  value={config.priceInformation}
-                  onChange={(event) =>
-                    update("priceInformation", event.target.value)
-                  }
-                />,
-              )}
+                  {selected ? <Aliases id={service.id} onChange={(aliases) => update("services", config.services.map((item) => item.id === service.id ? { ...item, aliases } : item))} value={selected.aliases} /> : null}
+                </div>
+              );
+            })}
+          </SettingGroup>
+
+          <SettingGroup title={t("emailSettings.repliesTitle")}>
+            <div className="flex flex-col gap-5 p-5">
               {field(
                 "tone",
-                <NativeSelect
-                  id="email-tone"
-                  className="w-full sm:w-56"
-                  value={config.tone}
-                  onChange={(event) =>
-                    update(
-                      "tone",
-                      event.target.value as LmcBusinessSettings["tone"],
-                    )
-                  }
-                >
-                  {["professional", "friendly", "concise"].map((value) => (
-                    <NativeSelectOption value={value} key={value}>
-                      {t(`emailSettings.tones.${value}`)}
-                    </NativeSelectOption>
-                  ))}
+                <NativeSelect id="email-tone" className="w-full sm:w-56" value={config.tone} onChange={(event) => update("tone", event.target.value as LmcBusinessSettings["tone"])}>
+                  {["professional", "friendly", "concise"].map((value) => <NativeSelectOption key={value} value={value}>{t(`emailSettings.tones.${value}`)}</NativeSelectOption>)}
                 </NativeSelect>,
               )}
-              <h2 className="type-item-title">{t("emailSettings.tools")}</h2>
-              {(
-                [
-                  "availability",
-                  "book",
-                  "reschedule",
-                  "cancel",
-                  "handoff",
-                ] as const
-              ).map((tool) => (
-                <label key={tool} className="flex items-center gap-2">
-                  <input
-                    className="size-4 accent-primary"
-                  type="checkbox"
-                    checked={config.tools.includes(tool)}
-                    onChange={(event) =>
-                      update(
-                        "tools",
-                        event.target.checked
-                          ? [...config.tools, tool]
-                          : config.tools.filter((item) => item !== tool),
-                      )
-                    }
-                  />
-                  {t(`emailSettings.toolNames.${tool}`)}
-                </label>
-              ))}
-              <details>
-                <summary className="cursor-pointer text-sm font-medium">{t("emailSettings.advanced")}</summary>
-                <div className="pt-4">
-              {field(
-                "confidence",
-                <Input
-                  id="email-confidence"
-                  type="number"
-                  required
-                  min={0.5}
-                  max={1}
-                  step={0.05}
-                  value={config.confidenceThreshold}
-                  onChange={(event) =>
-                    update("confidenceThreshold", Number(event.target.value))
-                  }
-                />,
-              )}
-                </div>
-              </details>
-            </CardContent>
-          </Card>
-          <Card>
-            <CardContent className="grid gap-4 sm:grid-cols-2">
-              <label className="flex items-center gap-2 sm:col-span-2">
-                <input
-                  className="size-4 accent-primary"
-                  type="checkbox"
-                  checked={followups.enabled}
-                  onChange={(event) =>
-                    update("followups", {
-                      ...followups,
-                      enabled: event.target.checked,
-                    })
-                  }
+              {field("prices", <Textarea id="email-prices" maxLength={2000} value={config.priceInformation} onChange={(event) => update("priceInformation", event.target.value)} />)}
+              {field("keywords", <Input id="email-keywords" required value={keywords} onChange={typed(setKeywords)} />)}
+              {field("emergency", <Textarea id="email-emergency" required minLength={20} maxLength={2000} value={config.emergencyText} onChange={(event) => update("emergencyText", event.target.value)} />)}
+            </div>
+          </SettingGroup>
+
+          <SettingGroup title={t("emailSettings.tools")}>
+            {(["availability", "book", "reschedule", "cancel", "handoff"] as const).map((tool) => (
+              <SettingRow inline key={tool} label={t(`emailSettings.toolNames.${tool}`)}>
+                <Switch
+                  aria-label={t(`emailSettings.toolNames.${tool}`)} checked={config.tools.includes(tool)} disabled={locked}
+                  onCheckedChange={(checked) => update("tools", checked ? [...config.tools, tool] : config.tools.filter((item) => item !== tool))}
                 />
-                {t("emailSettings.followups")}
-              </label>
-              <p className="text-sm text-muted-foreground sm:col-span-2">
-                {t("emailSettings.followupHelp")}
-              </p>
-              {field(
-                "maxTouches",
-                <Input
-                  id="email-maxTouches"
-                  type="number"
-                  required
-                  min={0}
-                  max={3}
-                  value={followups.maxTouches}
-                  onChange={(event) =>
-                    update("followups", {
-                      ...followups,
-                      maxTouches: Number(event.target.value),
-                    })
-                  }
-                />,
-              )}
-              {field(
-                "dailyCap",
-                <Input
-                  id="email-dailyCap"
-                  type="number"
-                  required
-                  min={0}
-                  max={1000}
-                  value={followups.dailyCap}
-                  onChange={(event) =>
-                    update("followups", {
-                      ...followups,
-                      dailyCap: Number(event.target.value),
-                    })
-                  }
-                />,
-              )}
-              {field(
-                "delays",
-                <Input
-                  id="email-delays"
-                  value={delays}
-                  onChange={(event) => {
-                    setDelays(event.target.value);
-                    setSaved(false);
-                  }}
-                />,
-              )}
-            </CardContent>
-          </Card>
-          {admin && (
-            <Button className="self-start" type="submit">
-              {t("emailSettings.save")}
-            </Button>
-          )}
+              </SettingRow>
+            ))}
+            <div className="p-5">
+              {field("confidence", <Input id="email-confidence" className="sm:w-56" type="number" required min={0.5} max={1} step={0.05} value={config.confidenceThreshold} onChange={(event) => update("confidenceThreshold", Number(event.target.value))} />)}
+            </div>
+          </SettingGroup>
+
+          <SettingGroup description={t("emailSettings.followupHelp")} title={t("emailSettings.followupsTitle")}>
+            <SettingRow inline label={t("emailSettings.followups")}>
+              <Switch aria-label={t("emailSettings.followups")} checked={followups.enabled} disabled={locked} onCheckedChange={(checked) => updateFollowups({ enabled: checked })} />
+            </SettingRow>
+            <div className="grid gap-5 p-5 sm:grid-cols-2">
+              {field("maxTouches", <Input id="email-maxTouches" type="number" required min={0} max={3} value={followups.maxTouches} onChange={(event) => updateFollowups({ maxTouches: Number(event.target.value) })} />)}
+              {field("dailyCap", <Input id="email-dailyCap" type="number" required min={0} max={1000} value={followups.dailyCap} onChange={(event) => updateFollowups({ dailyCap: Number(event.target.value) })} />)}
+              <div className="sm:col-span-2">{field("delays", <Input id="email-delays" value={delays} onChange={typed(setDelays)} />)}</div>
+            </div>
+          </SettingGroup>
+
+          {admin ? (
+            <div className="flex flex-wrap items-center gap-4">
+              <Button loading={save.isPending} loadingLabel={t("saving")} type="submit">{t("emailSettings.save")}</Button>
+              {save.isError ? <p className="text-sm text-destructive" role="alert">{t("emailSettings.saveFailed")}</p>
+                : saved ? <p className="text-sm text-muted-foreground" role="status">{t("emailSettings.saved")}</p> : null}
+            </div>
+          ) : null}
         </fieldset>
-        {save.isError && (
-          <p role="alert" className="mt-4">
-            {t("emailSettings.saveFailed")}
-          </p>
-        )}
-        {saved && (
-          <p role="status" className="mt-4">
-            {t("emailSettings.saved")}
-          </p>
-        )}
       </form>
-      {admin && configured && (
-        <Card>
-          <CardContent className="flex flex-col gap-4">
-            <h2 className="type-item-title">{t("emailSettings.capture")}</h2>
-            <p>{t("emailSettings.tokenHelp")}</p>
-            {captureToken && (
-              <div className="ph-no-capture">
-                <label htmlFor="email-capture-token">
-                  {t("emailSettings.token")}
-                </label>
-                <Input id="email-capture-token" readOnly value={captureToken} />
-                <label className="mt-4 block" htmlFor="email-capture-snippet">
-                  {t("emailSettings.snippet")}
-                </label>
-                <Textarea
-                  id="email-capture-snippet"
-                  readOnly
-                  spellCheck={false}
-                  className="mt-2 font-mono text-sm"
-                  value={createLmcFormSnippet(
-                    window.location.origin,
-                    captureToken,
-                  )}
-                />
-                <p className="mt-2 text-sm text-muted-foreground">
-                  {t("emailSettings.snippetHelp")}
-                </p>
+      {admin && configured ? (
+        <SettingGroup description={t("emailSettings.tokenHelp")} title={t("emailSettings.capture")}>
+          {captureToken ? (
+            <div className="ph-no-capture flex flex-col gap-5 p-5">
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium" htmlFor="email-capture-token">{t("emailSettings.token")}</label>
+                <Input id="email-capture-token" className="font-mono" readOnly value={captureToken} />
               </div>
-            )}
-            <label className="flex items-start gap-2">
-              <input
-                className="size-4 accent-primary"
-                  type="checkbox"
-                checked={confirmRotate}
-                onChange={(event) => setConfirmRotate(event.target.checked)}
-              />
+              <div className="flex flex-col gap-1.5">
+                <label className="text-sm font-medium" htmlFor="email-capture-snippet">{t("emailSettings.snippet")}</label>
+                <Textarea id="email-capture-snippet" readOnly spellCheck={false} className="font-mono text-sm" value={createLmcFormSnippet(window.location.origin, captureToken)} />
+                <p className="text-sm text-muted-foreground">{t("emailSettings.snippetHelp")}</p>
+              </div>
+            </div>
+          ) : null}
+          <div className="flex flex-col items-start gap-4 p-5">
+            <label className="flex items-start gap-2 text-sm">
+              <input className="mt-0.5 size-4 shrink-0 accent-primary" type="checkbox" checked={confirmRotate} onChange={(event) => setConfirmRotate(event.target.checked)} />
               {t("emailSettings.rotateWarning")}
             </label>
-            <Button
-              className="self-start"
-              variant="outline"
-              disabled={!confirmRotate || rotate.isPending || save.isPending}
-              onClick={() => rotate.mutate()}
-            >
-              {t("emailSettings.rotate")}
-            </Button>
-            {rotate.isError && (
-              <p role="alert">{t("emailSettings.rotateFailed")}</p>
-            )}
-          </CardContent>
-        </Card>
-      )}
+            <Button disabled={!confirmRotate || save.isPending} loading={rotate.isPending} loadingLabel={t("saving")} onClick={() => rotate.mutate()} variant="outline">{t("emailSettings.rotate")}</Button>
+            {rotate.isError ? <p className="text-sm text-destructive" role="alert">{t("emailSettings.rotateFailed")}</p> : null}
+          </div>
+        </SettingGroup>
+      ) : null}
     </div>
   );
 }
@@ -574,7 +311,7 @@ function Aliases({
   const { t } = useTranslation("lmc");
   const [text, setText] = useState(value.join(", "));
   return (
-    <>
+    <div className="flex flex-col gap-1.5">
       <label
         htmlFor={`aliases-${id}`}
         className="text-sm text-muted-foreground"
@@ -589,6 +326,6 @@ function Aliases({
           onChange(split(event.target.value));
         }}
       />
-    </>
+    </div>
   );
 }

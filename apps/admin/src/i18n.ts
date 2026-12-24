@@ -14,6 +14,14 @@ let fallbackInstance: I18nextInstance | undefined;
 // Resolution state belongs to one render tree, never a shared user's locale.
 const resolvedFallbacks = new WeakMap<I18nextInstance, Set<string>>();
 
+/** Instances whose current page is still waiting for its copy. */
+const waitingForCopy = new WeakSet<I18nextInstance>();
+
+/** While a page's copy is on its way, show nothing in its place rather than the key names. */
+export function setWaitingForCopy(instance: I18nextInstance, waiting: boolean): void {
+  if (waiting) waitingForCopy.add(instance); else waitingForCopy.delete(instance);
+}
+
 /** Chrome strings every route needs, available without a network request. */
 const chromeResources: I18nResources = {
   en: { common: commonEn },
@@ -54,6 +62,7 @@ export function createI18nInstance(input: {
     interpolation: { escapeValue: false },
     react: { useSuspense: false, bindI18nStore: "added" },
     returnNull: false,
+    parseMissingKeyHandler: (key: string, defaultValue?: string) => defaultValue ?? (waitingForCopy.has(instance) ? "" : key),
     // Bundled resources make initialization synchronous, which keeps the server
     // render and hydration output identical.
     initImmediate: false,

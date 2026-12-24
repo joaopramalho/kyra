@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, listManagedWorkerHealth, writeWorkerHeartbeat } from "./operationalMonitoring";
+import { businesses, calls, commercialCustomers, commercialPayments, createDatabaseClient, operationalAlertDeliveries, operationalIncidents, outboxMessages, stripeWebhookEvents, tenantOperationalLimits, users, workerHeartbeats, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { calendarRequiresReauthorization, claimOperationalAlertDelivery, finishOperationalAlertDelivery, pruneOperationalHistory, queueOperationalAlertNotifications, recordOperationalIncidentInTransaction, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, listManagedWorkerHealth, writeWorkerHeartbeat } from "./operationalMonitoring";
 import { hasOpenVoiceLimitRequest, requestVoiceLimitIncrease } from "./voiceLimit";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -65,6 +65,58 @@ describe.skipIf(!testUrl)("persistent operations monitoring", () => {
       const stripeFingerprint = createHash("sha256").update("global:stripe:commercial_billing:billing_webhook_failures:stripe:last_day").digest("hex");
       await fixtureClient!.db.delete(operationalIncidents).where(eq(operationalIncidents.fingerprint, stripeFingerprint));
       await worker.pool.end();
+      await dispatcher.pool.end();
+    }
+  });
+
+  it("raises late and abandoned queue messages and closes both once they are gone", async () => {
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const worker = createDatabaseClient("lobbystack_worker");
+    const admin = fixtureClient!.db;
+    const [late, dead] = [randomUUID(), randomUUID()];
+    const hourAgo = new Date(Date.now() - 60 * 60_000);
+    const scan = () => scanOperationalAlertTriggers({ worker: { db: worker.db }, dispatcher: { db: dispatcher.db } }, { businessIds: [] });
+    const status = async () => Object.fromEntries((await admin.select().from(operationalIncidents).where(and(eq(operationalIncidents.service, "outbox"), sql`${operationalIncidents.status} <> 'resolved'`))).map((row) => [row.category, row.description]));
+    const others = await admin.select({ id: outboxMessages.id }).from(outboxMessages).where(sql`${outboxMessages.publishedAt} is null`);
+    try {
+      if (others.length) await admin.update(outboxMessages).set({ publishedAt: new Date() }).where(sql`${outboxMessages.publishedAt} is null`);
+      await admin.insert(outboxMessages).values([
+        { id: late, topic: "email.send", aggregateType: "test", dedupeKey: late, payload: {}, availableAt: hourAgo },
+        { id: dead, topic: "sms.send", aggregateType: "test", dedupeKey: dead, payload: {}, availableAt: hourAgo, attempts: 10, deadLetteredAt: new Date() },
+      ]);
+      await scan();
+      expect(await status()).toEqual({ outbox_delayed: expect.stringContaining("1 queued message(s) are more than 5 minutes late"), outbox_dead_lettered: expect.stringContaining("not delivered: sms.send") });
+      await admin.delete(outboxMessages).where(sql`${outboxMessages.id} in (${late}, ${dead})`);
+      await scan();
+      expect(await status()).toEqual({});
+    } finally {
+      await admin.delete(outboxMessages).where(sql`${outboxMessages.id} in (${late}, ${dead})`);
+      await admin.delete(operationalIncidents).where(eq(operationalIncidents.service, "outbox"));
+      await dispatcher.pool.end(); await worker.pool.end();
+    }
+  });
+
+  it("clears old operational history but keeps what still prevents a duplicate or is unresolved", async () => {
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher");
+    const admin = fixtureClient!.db;
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60_000);
+    const message = (topic: string, publishedAt: Date | null) => ({ id: randomUUID(), topic, aggregateType: "test", dedupeKey: randomUUID(), payload: {}, publishedAt });
+    const messages = { oldRefresh: message("realtime.publish", ago(8)), newRefresh: message("realtime.publish", ago(6)), pending: message("snapshot.refresh", null), oldEmail: message("email.send", ago(400)) };
+    const incident = (status: string, resolvedAt: Date | null) => ({ id: randomUUID(), service: "retention-test", severity: "warning", category: "test", description: "test", fingerprint: randomUUID(), firstSeenAt: ago(500), lastSeenAt: ago(500), occurrenceCount: 1, status, resolvedAt });
+    const incidents = { old: incident("resolved", ago(366)), recent: incident("resolved", ago(300)), open: incident("open", null) };
+    const delivery = { id: randomUUID(), incidentId: incidents.old.id, eventType: "opened", dedupeKey: randomUUID(), recipient: "ops@example.invalid", subject: "s", body: "b", status: "sent", attemptCount: 1, nextAttemptAt: ago(400), createdAt: ago(400) };
+    try {
+      await admin.insert(outboxMessages).values(Object.values(messages));
+      await admin.insert(operationalIncidents).values(Object.values(incidents));
+      await admin.insert(operationalAlertDeliveries).values(delivery);
+      await pruneOperationalHistory({ db: dispatcher.db });
+      const keptMessages = (await admin.select({ id: outboxMessages.id }).from(outboxMessages)).map((row) => row.id);
+      expect(Object.entries(messages).filter(([, row]) => keptMessages.includes(row.id)).map(([name]) => name)).toEqual(["newRefresh", "pending", "oldEmail"]);
+      const keptIncidents = (await admin.select({ id: operationalIncidents.id }).from(operationalIncidents).where(eq(operationalIncidents.service, "retention-test"))).map((row) => row.id);
+      expect(keptIncidents.sort()).toEqual([incidents.recent.id, incidents.open.id].sort());
+    } finally {
+      for (const row of Object.values(messages)) await admin.delete(outboxMessages).where(eq(outboxMessages.id, row.id));
+      await admin.delete(operationalIncidents).where(eq(operationalIncidents.service, "retention-test"));
       await dispatcher.pool.end();
     }
   });

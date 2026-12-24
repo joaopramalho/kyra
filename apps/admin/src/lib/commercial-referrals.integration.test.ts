@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { CommercialReferralSubmission } from "@lobbystack/contracts";
 import {
@@ -32,6 +32,7 @@ const settings = {
 };
 
 describe.skipIf(!testUrl)("restricted commercial referral and pricing workflow", () => {
+  beforeEach(() => { vi.spyOn(StripeBillingProvider.prototype, "retrieveInvoicePaymentIntentId").mockResolvedValue(null); });
   it("attributes no-plan inquiries, approves a protected private offer, settles and adjusts observed commissions", async () => {
     const admin = createDatabaseClient("lobbystack_migrator", { DATABASE_URL: testUrl! });
     const app = createDatabaseClient("lobbystack_app");

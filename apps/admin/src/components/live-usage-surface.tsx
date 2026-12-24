@@ -7,10 +7,10 @@ import { billingPlanCatalog, type BillingPlanSlug } from "@lobbystack/shared";
 import type { BillingUsageViewModel, WorkspaceViewModel } from "@/lib/page-view-models";
 import { requestJson } from "@/lib/request-json";
 import { selectActiveBusiness } from "@/lib/active-business";
+import { LoadError } from "@/components/load-error";
 import { SectionBlock } from "@/components/section-block";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
-import { Button } from "@/components/ui/button";
 
 function isPlan(value: string | null | undefined): value is BillingPlanSlug { return value != null && value in billingPlanCatalog; }
 
@@ -37,7 +37,7 @@ export function LiveUsageSurface() {
   const resetAt = billing.data?.account?.currentPeriodEnd ?? new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0).toISOString();
 
   if (businesses.isLoading || billing.isLoading) return <UsageSkeleton />;
-  if (businesses.isError || billing.isError) return <Surface className="flex flex-col items-start gap-4 p-6"><p role="alert">{t("billing.usage.unavailable")}</p><Button variant="outline" onClick={() => { if (businesses.isError || !business) void businesses.refetch(); else void billing.refetch(); }}>{t("billing.actions.retry")}</Button></Surface>;
+  if (businesses.isError || billing.isError) return <LoadError onRetry={() => void (businesses.isError || !business ? businesses : billing).refetch()} retrying={businesses.isFetching || billing.isFetching} title={t("billing.usage.unavailable")} />;
   if (plan === "self_host") return <SectionBlock title={t("billing.usage.title")}><Surface className="p-6"><p className="text-[15px] leading-6 text-muted-foreground">{t("billing.currentPlan.selfHostNotice")}</p></Surface></SectionBlock>;
 
   const description = resetAt ? t("billing.usage.description", { resetAt: new Intl.DateTimeFormat(i18n.language, { month: "long", day: "numeric" }).format(new Date(resetAt)) }) : undefined;

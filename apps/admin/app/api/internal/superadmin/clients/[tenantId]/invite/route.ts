@@ -15,8 +15,11 @@ export async function POST(request: Request, context: { params: Promise<{ tenant
     const tenantId = parsedTenantId.data;
     const idempotencyKey = request.headers.get("idempotency-key")?.trim();
     if (!idempotencyKey || idempotencyKey.length > 160) return NextResponse.json({ error: "A bounded Idempotency-Key is required." }, { status: 400 });
+    // The body is optional. `resend` replaces a link that was already sent.
+    const body: unknown = await request.json().catch(() => null);
+    const resend = typeof body === "object" && body !== null && "resend" in body && body.resend === true;
     const appBaseUrl = process.env.APP_BASE_URL ?? "http://localhost:3000";
-    const result = await inviteManagedLmcOwner({ db: getAppDatabase().db }, { actorUserId: session.user.id, tenantId, idempotencyKey, requestId: randomUUID(), appBaseUrl });
+    const result = await inviteManagedLmcOwner({ db: getAppDatabase().db }, { actorUserId: session.user.id, tenantId, idempotencyKey, requestId: randomUUID(), appBaseUrl, resend });
     return NextResponse.json(result, { status: result.created ? 201 : 200 });
   } catch (error) { return asApiResponse(error); }
 }

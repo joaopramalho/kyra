@@ -7,7 +7,7 @@ const mocks = vi.hoisted(() => ({
   startCall: vi.fn(),
   upsertTranscript: vi.fn(),
   reserveOutboundCallAttempt: vi.fn(),
-  recordUnitEconomicsEvent: vi.fn(),
+  recordUnitEconomicsEventInTransaction: vi.fn(),
   enqueueOutbox: vi.fn(),
   enqueueCheck: vi.fn(),
   requireTenantCapability: vi.fn(),
@@ -22,7 +22,7 @@ vi.mock("@lobbystack/db", async (original) => ({
 vi.mock("./voice", () => ({ completeCall: mocks.completeCall, setTransferState: mocks.setTransferState, startCall: mocks.startCall, upsertTranscript: mocks.upsertTranscript }));
 vi.mock("./billing", () => ({ reserveOutboundCallAttempt: mocks.reserveOutboundCallAttempt }));
 vi.mock("./tenant-capabilities", () => ({ requireTenantCapability: mocks.requireTenantCapability }));
-vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEvent: mocks.recordUnitEconomicsEvent }));
+vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEventInTransaction: mocks.recordUnitEconomicsEventInTransaction }));
 vi.mock("./demos", () => ({ recordProspectDemoCallOutcome: vi.fn() }));
 
 vi.mock("./liveTransferOutcome", () => ({ enqueueLiveTransferCheck: mocks.enqueueCheck }));
@@ -34,7 +34,10 @@ const call = { businessId: "biz_1", callId: "call_1" };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.completeCall.mockResolvedValue(true);
+  mocks.completeCall.mockImplementation(async (_context: unknown, input: { onCompleted?: (tx: unknown) => Promise<void> }) => {
+    await input.onCompleted?.({});
+    return true;
+  });
   mocks.setTransferState.mockResolvedValue(true);
 });
 
@@ -55,7 +58,7 @@ describe("finishLiveCall", () => {
   it("completes the call with the billed seconds and records the GPT-Live cost", async () => {
     await finishLiveCall(context, { ...call, seconds: 90, end: "caller_hung_up" });
     expect(mocks.completeCall).toHaveBeenCalledWith(context, expect.objectContaining({ callId: "call_1", status: "completed", disposition: "caller_hung_up", providerDurationSeconds: 90, mediaDurationSeconds: 90, providerCostUsd: expect.closeTo(0.075, 6) }));
-    expect(mocks.recordUnitEconomicsEvent).toHaveBeenCalledWith(context, expect.objectContaining({ eventKey: "voice_ai:live_session:call_1", model: "gpt-live-1", costUsd: expect.closeTo(0.075, 6) }));
+    expect(mocks.recordUnitEconomicsEventInTransaction).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ eventKey: "voice_ai:live_session:call_1", model: "gpt-live-1", costUsd: expect.closeTo(0.075, 6) }));
   });
 
   it("passes the measured length so an abandoned call isn't billed OpenAI's minimum", async () => {
@@ -66,10 +69,25 @@ describe("finishLiveCall", () => {
   it("queues Twilio pricing for a finished phone call", async () => {
     await finishLiveCall(context, { ...call, seconds: 60, end: "caller_finished", channel: "voice" });
     expect(mocks.enqueueOutbox).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ topic: "call.syncPrice", payload: { callId: "call_1", providerCallStatus: "completed" } }));
+    // Twilio publishes the price minutes after hangup.
+    const { availableAt } = mocks.enqueueOutbox.mock.calls.map((call) => call[1]).find((message) => message.topic === "call.syncPrice");
+    expect(availableAt.getTime() - Date.now()).toBeGreaterThan(4 * 60_000);
   });
 
   it("doesn't queue Twilio pricing for a browser call", async () => {
     await finishLiveCall(context, { ...call, seconds: 60, end: "caller_finished", channel: "web_voice" });
+    expect(mocks.enqueueOutbox).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ topic: "call.syncPrice" }));
+  });
+
+  it("queues the recording in the transaction that ends the call", async () => {
+    const tx = { transaction: "ending" };
+    mocks.completeCall.mockImplementation(async (_context: unknown, input: { onCompleted?: (tx: unknown) => Promise<void> }) => { await input.onCompleted?.(tx); return true; });
+    await finishLiveCall(context, { ...call, seconds: 60, measuredSeconds: 58.4, end: "caller_finished", channel: "web_voice" });
+    expect(mocks.enqueueOutbox).toHaveBeenCalledWith(tx, expect.objectContaining({ topic: "call.saveRecording", dedupeKey: "call:call_1:recording:0", payload: { callId: "call_1", durationMs: 58_400, attempt: 0 } }));
+  });
+
+  it("queues no recording for a call that never connected", async () => {
+    await finishLiveCall(context, { ...call, seconds: 0, end: "setup_failed" });
     expect(mocks.enqueueOutbox).not.toHaveBeenCalled();
   });
 
@@ -86,7 +104,7 @@ describe("finishLiveCall", () => {
   it("records no cost for a call that never connected", async () => {
     await finishLiveCall(context, { ...call, seconds: 0, end: "setup_failed" });
     expect(mocks.completeCall).toHaveBeenCalled();
-    expect(mocks.recordUnitEconomicsEvent).not.toHaveBeenCalled();
+    expect(mocks.recordUnitEconomicsEventInTransaction).not.toHaveBeenCalled();
   });
 });
 

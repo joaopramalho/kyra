@@ -94,7 +94,7 @@ export EMAIL_FROM="LobbyStack <no-reply@example.test>"
 # The supported browser journeys exercise self-serve onboarding. Production
 # defaults to the restricted LMC pilot surface, so the isolated test server
 # must opt out explicitly instead of inheriting that deployment-safe default.
-export LMC_PILOT_MODE=false
+export LMC_PILOT_MODE="${E2E_PILOT_MODE:-false}"
 # Keep the dormant affiliate implementation covered without enabling it in a
 # deployed build. NEXT_PUBLIC_ flags are embedded while Next.js builds.
 export NEXT_PUBLIC_AFFILIATE_PROGRAM_ENABLED=true

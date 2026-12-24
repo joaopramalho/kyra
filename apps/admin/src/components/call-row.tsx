@@ -5,6 +5,7 @@ import { useTranslation } from "react-i18next";
 import { CalendarCheck2, MessageSquareText, Phone, PhoneCall, PhoneForwarded, PhoneOff, ShieldBan } from "lucide-react";
 
 import type { CallOutcome } from "../../../../packages/domain/src/server/callOutcome";
+import { StatusPill, type StatusTone } from "@/components/status-pill";
 import { VoiceBars } from "@/components/voice/voice-bars";
 import { classifyCall, describeCall, type CallResult } from "@/lib/call-outcome";
 import { formatCallDuration } from "@/lib/duration";
@@ -25,19 +26,19 @@ export type CallSummary = {
   transcriptPreview?: string | null;
 };
 
-const looks: Record<CallResult, { icon: typeof Phone; tone: string }> = {
-  live: { icon: PhoneCall, tone: "bg-primary text-primary-foreground" },
-  booked: { icon: CalendarCheck2, tone: "bg-success-soft text-success" },
-  message: { icon: MessageSquareText, tone: "bg-signal-soft text-accent-foreground" },
-  transferred: { icon: PhoneForwarded, tone: "bg-secondary text-foreground" },
-  failed: { icon: PhoneOff, tone: "bg-destructive/10 text-destructive" },
-  blocked: { icon: ShieldBan, tone: "bg-muted text-muted-foreground" },
-  answered: { icon: Phone, tone: "bg-muted text-muted-foreground" },
+const looks: Record<CallResult, { icon: typeof Phone; tone: string; pill: StatusTone }> = {
+  live: { icon: PhoneCall, tone: "bg-primary text-primary-foreground", pill: "attention" },
+  booked: { icon: CalendarCheck2, tone: "bg-success-soft text-success", pill: "success" },
+  message: { icon: MessageSquareText, tone: "bg-signal-soft text-accent-foreground", pill: "open" },
+  transferred: { icon: PhoneForwarded, tone: "bg-secondary text-foreground", pill: "neutral" },
+  failed: { icon: PhoneOff, tone: "bg-destructive/10 text-destructive", pill: "danger" },
+  blocked: { icon: ShieldBan, tone: "bg-muted text-muted-foreground", pill: "quiet" },
+  answered: { icon: Phone, tone: "bg-muted text-muted-foreground", pill: "quiet" },
 };
 
 export function CallResultBadge({ result, className }: { result: CallResult; className?: string }) {
   const { t } = useTranslation("calls");
-  return <span className={cn("inline-flex h-6 w-fit shrink-0 items-center rounded-full px-2.5 text-xs font-medium", looks[result].tone, className)}>{t(`result.${result}`)}</span>;
+  return <StatusPill className={className} tone={looks[result].pill}>{t(`result.${result}`)}</StatusPill>;
 }
 
 /** One call, as a single link. Used by Home and by the call list. */

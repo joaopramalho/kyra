@@ -1,7 +1,10 @@
-import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 const cookieName = "lobbystack.verification-flow";
+const passwordCookieName = "lobbystack.signup-password";
 const lifetimeSeconds = 600;
+// Longer than one code, because the person can ask for another.
+const passwordLifetimeSeconds = 3600;
 
 function secret(): string {
   const value = process.env.BETTER_AUTH_SECRET ?? process.env.SESSION_ENCRYPTION_KEY;
@@ -42,5 +45,35 @@ export function hasVerificationFlow(request: Request, email: string): boolean {
     return data.email === emailHash(email) && typeof data.expires === "number" && data.expires > Date.now();
   } catch {
     return false;
+  }
+}
+
+function sealingKey(): Buffer {
+  return createHash("sha256").update(`signup-password:${secret()}`).digest();
+}
+
+/**
+ * Keeps the hash of the password chosen at sign-up in that browser until the
+ * code is entered there. Only that browser can then set it.
+ */
+export function attachSignUpPassword(response: Response, email: string, passwordHash: string): void {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", sealingKey(), iv);
+  const sealed = Buffer.concat([cipher.update(JSON.stringify({ email: emailHash(email), expires: Date.now() + passwordLifetimeSeconds * 1000, passwordHash }), "utf8"), cipher.final()]);
+  const secure = (process.env.APP_BASE_URL ?? "").startsWith("https:") || process.env.NODE_ENV === "production";
+  response.headers.append("Set-Cookie", `${passwordCookieName}=${Buffer.concat([iv, cipher.getAuthTag(), sealed]).toString("base64url")}; Path=/api/auth; HttpOnly; SameSite=Strict; Max-Age=${passwordLifetimeSeconds}${secure ? "; Secure" : ""}`);
+}
+
+export function readSignUpPassword(request: Request, email: string): string | undefined {
+  const cookie = request.headers.get("cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${passwordCookieName}=`))?.slice(passwordCookieName.length + 1);
+  if (!cookie) return undefined;
+  try {
+    const bytes = Buffer.from(cookie, "base64url");
+    const decipher = createDecipheriv("aes-256-gcm", sealingKey(), bytes.subarray(0, 12), { authTagLength: 16 });
+    decipher.setAuthTag(bytes.subarray(12, 28));
+    const value = JSON.parse(Buffer.concat([decipher.update(bytes.subarray(28)), decipher.final()]).toString("utf8")) as { email: string; expires: number; passwordHash: string };
+    return value.email === emailHash(email) && value.expires > Date.now() ? value.passwordHash : undefined;
+  } catch {
+    return undefined;
   }
 }

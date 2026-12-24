@@ -1,6 +1,6 @@
-import { and, count, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
+import { and, count, asc, desc, eq, gte, ilike, isNull, lt, or, sql } from "drizzle-orm";
 
-import { appointments, calls, contacts, conversations, conversationSessions, enqueueOutbox, inboxItems, services, staff, storageObjects, transcripts, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
+import { appointments, calls, contacts, conversations, conversationSessions, enqueueOutbox, inboxItems, services, staff, storageObjects, tenantOperationalLimits, transcripts, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 import { billableVoiceSeconds, isNonBillableCallDisposition, visibleCallerNumber } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem, type TelemetryEventName, type TelemetryProperties } from "@lobbystack/telemetry";
 
@@ -73,6 +73,16 @@ export async function recordVoiceSnapshotLoaded(
   });
 }
 
+/** Admission refuses a call for the monthly count or for too many calls at once; the owner is told which. */
+async function isMonthlyCallCountExceeded(tx: DatabaseTransaction, businessId: string, startedAt: Date): Promise<boolean> {
+  const [limit] = await tx.select({ unlimited: tenantOperationalLimits.unlimitedVoiceCalls, count: tenantOperationalLimits.voiceCallCountLimit }).from(tenantOperationalLimits).where(eq(tenantOperationalLimits.businessId, businessId)).limit(1);
+  if (!limit || limit.unlimited || limit.count === null) return false;
+  const monthStart = new Date(Date.UTC(startedAt.getUTCFullYear(), startedAt.getUTCMonth(), 1));
+  const nextMonth = new Date(Date.UTC(startedAt.getUTCFullYear(), startedAt.getUTCMonth() + 1, 1));
+  const [used] = await tx.select({ count: count() }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, monthStart), lt(calls.startedAt, nextMonth), eq(calls.billingExcluded, false)));
+  return Number(used?.count ?? 0) > limit.count;
+}
+
 export async function startCall(
   context: DomainContext,
   input: {
@@ -94,6 +104,8 @@ export async function startCall(
   },
 ): Promise<{ callId: string; conversationId: string; contactId: string; duplicate: boolean; blocked: boolean; ended: boolean; webCallMaxDurationMs?: number }> {
   const result = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    // OpenAI can deliver one call twice at once; the second delivery waits and finds the first one's call.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`call:${input.provider}:${input.providerCallId}`}, 0))`);
     const existing = await tx.select({ id: calls.id, conversationId: calls.conversationId, contactId: calls.contactId, endedAt: calls.endedAt, webCallMaxDurationMs: calls.webCallMaxDurationMs }).from(calls).where(and(eq(calls.provider, input.provider), eq(calls.providerCallId, input.providerCallId))).limit(1);
     if (existing[0]?.conversationId && existing[0]?.contactId) {
       const contact = (await tx.select({ operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.id, existing[0].contactId), eq(contacts.businessId, input.businessId))).limit(1))[0];
@@ -101,12 +113,19 @@ export async function startCall(
     }
     // Browser callers have no number, and phone callers may hide theirs.
     const callerNumber = visibleCallerNumber(input.from);
-    const existingContacts = !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);
-    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? (await tx.insert(contacts).values({ businessId: input.businessId, ...(callerNumber ? { phone: callerNumber } : {}) }).returning({ id: contacts.id }))[0]?.id;
+    const findContact = async () => !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);
+    let existingContacts = await findContact();
+    let createdContactId: string | undefined;
+    if (!existing[0]?.contactId && !existingContacts[0]) {
+      createdContactId = (await tx.insert(contacts).values({ businessId: input.businessId, ...(callerNumber ? { phone: callerNumber } : {}) }).onConflictDoNothing().returning({ id: contacts.id }))[0]?.id;
+      // Another call from the same new number created the contact first.
+      if (!createdContactId) existingContacts = await findContact();
+    }
+    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? createdContactId;
     if (!contactId) {
       throw new Error("Call contact could not be created.");
     }
-    if (!existing[0]?.contactId && !existingContacts[0] && callerNumber) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
+    if (createdContactId && callerNumber) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
     const blocked = Boolean(existingContacts[0]?.operatorBlockedAt);
     const conversationId = existing[0]?.conversationId ?? (await tx.insert(conversations).values({ businessId: input.businessId, contactId, channel: "voice", status: "open", automationState: "ai_active" }).returning({ id: conversations.id }))[0]?.id;
     if (!conversationId) {
@@ -138,9 +157,10 @@ export async function startCall(
         select app.admit_operational_voice_call(${input.businessId}::uuid,${callId}::uuid,${new Date(input.startedAt ?? Date.now())}::timestamptz,${!existing[0]}::boolean) as allowed
       `);
       if (admission.rows[0]?.allowed === false) {
+        const monthlyLimitReached = await isMonthlyCallCountExceeded(tx, input.businessId, new Date(input.startedAt ?? Date.now()));
         const error = new Error("The tenant's configured voice limit has been reached.") as Error & { status: number; code: string };
         error.status = 402;
-        error.code = "operational_call_limit_reached";
+        error.code = monthlyLimitReached ? "operational_call_limit_reached" : "concurrent_call_limit_reached";
         throw error;
       }
     }
@@ -244,7 +264,9 @@ export async function upsertTranscript(
 
 export async function completeCall(
   context: DomainContext,
-  input: { businessId: string; callId: string; status: string; endedAt: string; disposition?: string; providerDurationSeconds?: number; mediaDurationSeconds?: number; providerCostUsd?: number; expectedProviderCallId?: string },
+  input: { businessId: string; callId: string; status: string; endedAt: string; disposition?: string; providerDurationSeconds?: number; mediaDurationSeconds?: number; providerCostUsd?: number; expectedProviderCallId?: string;
+    /** Runs in the transaction that ends the call, so a call never ends without it. */
+    onCompleted?: (tx: DatabaseTransaction) => Promise<void> },
 ): Promise<boolean> {
   const completion = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     const [call] = await tx.update(calls).set({
@@ -296,6 +318,7 @@ export async function completeCall(
       dedupeKey: `call:${call.id}:finalize`,
       payload: { callId: call.id },
     });
+    await input.onCompleted?.(tx);
     // The short-call exemption, as opposed to spam or a non-billable call: the
     // business pays nothing, but the provider may still bill us.
     const shortCallWaived = durationSeconds === 0 && !isNonBillableCallDisposition(call.disposition) && ((input.providerDurationSeconds ?? 0) > 0 || measuredSeconds > 0);
@@ -593,7 +616,7 @@ export async function getCallDetail(
 
 export async function createVoiceFollowUpTask(
   context: DomainContext,
-  input: { businessId: string; callId?: string; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; message: string; channel?: string; requestKind?: "appointment_request" },
+  input: { businessId: string; callId?: string; callerName?: string; callbackPhone?: string; urgency?: string; callbackWindow?: string; message: string; channel?: string; requestKind?: "appointment_request"; automatic?: boolean },
 ): Promise<{ inboxItemId: string }> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     if (input.callId) {
@@ -614,17 +637,20 @@ export async function createVoiceFollowUpTask(
     const retentionPlan = isContentRetentionEnabled() ? await resolveBusinessBillingPlan(tx, input.businessId) : null;
     const metadata = Object.fromEntries(Object.entries({ callerName: input.callerName?.trim(), callbackPhone: input.callbackPhone?.trim(), urgency: input.urgency?.trim(), callbackWindow: input.callbackWindow?.trim(), channel: input.channel, requestKind: input.requestKind }).filter(([, value]) => value));
     const values = { businessId: input.businessId, kind: "voice_message", title, body, metadata, contentExpiresAt: retentionPlan ? contentExpiryForPlan(retentionPlan, "follow_ups") : null, ...(input.callId ? { relatedCallId: input.callId } : {}) };
-    const existing = input.callId ? (await tx.select({ id: inboxItems.id, body: inboxItems.body, metadata: inboxItems.metadata }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
+    const existing = input.callId ? (await tx.select({ id: inboxItems.id, body: inboxItems.body, metadata: inboxItems.metadata, title: inboxItems.title }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
     // A later message on the same call must not erase an earlier one, such as an
     // emergency. A retry of the same message changes nothing.
     const mergedBody = existing?.body && !existing.body.includes(input.message.trim()) ? `${body}\n\nEarlier in this call:\n${existing.body}`.slice(0, 8_000) : existing?.body && existing.body.includes("Earlier in this call:") ? existing.body : body;
-    const wasUrgent = (existing?.metadata as Record<string, unknown> | null | undefined)?.urgency === "urgent";
+    const earlier = existing?.metadata as Record<string, unknown> | null | undefined;
+    const wasUrgent = earlier?.urgency === "urgent";
+    // A note about the call adds to what the caller said; it never renames it.
+    const merged = input.automatic ? { title: existing?.title ?? title, metadata: { ...metadata, ...earlier } } : { title, metadata };
     const [item] = existing
-      ? await tx.update(inboxItems).set({ title, body: mergedBody, metadata: wasUrgent ? { ...metadata, urgency: "urgent" } : metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
+      ? await tx.update(inboxItems).set({ title: merged.title, body: mergedBody, metadata: wasUrgent ? { ...merged.metadata, urgency: "urgent" } : merged.metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
       : await tx.insert(inboxItems).values(values).returning({ id: inboxItems.id });
     if (!item) throw new Error("Voice follow-up task could not be saved.");
     if (!existing) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "message.taken", resourceId: item.id });
-    if (input.callId) await recordCallOutcomeInTransaction(tx, { businessId: input.businessId, callId: input.callId, outcome: { kind: "message_taking" } });
+    if (input.callId && !input.automatic) await recordCallOutcomeInTransaction(tx, { businessId: input.businessId, callId: input.callId, outcome: { kind: "message_taking" } });
     return { inboxItemId: item.id };
   });
 }

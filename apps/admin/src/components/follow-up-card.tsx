@@ -58,7 +58,7 @@ export function FollowUpCard({ item, businessId, linkToCall = true }: { item: Fo
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="ph-mask text-base font-semibold">
-            {linkToCall && item.callId ? <Link className="underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/calls/${encodeURIComponent(item.callId)}`}>{name}</Link> : name}
+            {linkToCall && item.callId ? <Link className="relative before:absolute before:-inset-x-1 before:-inset-y-3 underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/calls/${encodeURIComponent(item.callId)}`}>{name}</Link> : name}
           </h3>
           {urgent ? <Badge variant="destructive">{t("followUp.urgent")}</Badge> : null}
           <time className="text-sm text-muted-foreground" dateTime={item.createdAt}>{formatRelativeTime(item.createdAt, i18n.language)}</time>

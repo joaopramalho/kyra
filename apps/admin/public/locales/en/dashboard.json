@@ -5,7 +5,8 @@
   },
   "analyticsPage": {
     "title": "Analytics",
-    "description": "Review engagement trends across calls, messages, and booking activity."
+    "description": "Review engagement trends across calls, messages, and booking activity.",
+    "loadFailed": "Your analytics couldn't load"
   },
   "delta": {
     "flat": "No change from last month",
@@ -184,11 +185,11 @@
       "count_other": "{{count}} callers waiting"
     },
     "upcoming": {
-      "title": "Next visits",
+      "title": "Next appointments",
       "description": "The next appointments on the calendar.",
-      "unknownContact": "Unknown customer",
+      "unknownContact": "Unknown caller",
       "unknownService": "Service not set",
-      "emptyTitle": "No visits coming up",
+      "emptyTitle": "No appointments coming up",
       "emptyDescription": "Booked jobs show here with the day and time.",
       "status": {
         "booked": "Booked",

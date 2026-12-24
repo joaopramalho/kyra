@@ -1,83 +1,94 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRightLeft, Phone, Radio, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
+import type { listManagedPhoneNumbers } from "@lobbystack/domain";
+
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Surface } from "@/components/ui/surface";
+import { Switch } from "@/components/ui/switch";
+import { formatPhoneNumberDisplay } from "@/lib/phone";
+import { requestJson } from "@/lib/request-json";
 
-type PhoneRow = {
-  id: string; businessId: string; e164: string; providerPhoneId: string | null;
-  voiceEnabled: boolean; smsEnabled: boolean; status: string;
-  voiceWebhookStatus: string | null; reclaimScheduledAt: Date | string | null;
-};
+type PhoneRow = Awaited<ReturnType<typeof listManagedPhoneNumbers>>[number];
 
-export function ManagedClientPhones({ tenantId, initial, voiceEnabled, tenantActive }: {
-  tenantId: string; initial: PhoneRow[]; voiceEnabled: boolean; tenantActive: boolean;
-}) {
+export function ManagedClientPhones({ tenantId, numbers, voiceEnabled, clientActive }: { tenantId: string; numbers: PhoneRow[]; voiceEnabled: boolean; clientActive: boolean }) {
+  const { t, i18n } = useTranslation("internal");
   const router = useRouter();
-  const [numbers, setNumbers] = useState(initial);
   const [e164, setE164] = useState("");
   const [sid, setSid] = useState("");
   const [voice, setVoice] = useState(true);
   const [sms, setSms] = useState(false);
-  const [replace, setReplace] = useState(false);
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<PhoneRow | null>(null);
+  const [replacing, setReplacing] = useState(false);
 
   const current = numbers.filter((number) => number.businessId === tenantId && number.status === "active");
-  const available = numbers.filter((number) => number.status === "unassigned");
-  const routingReady = tenantActive && voiceEnabled && current.some((number) => number.voiceEnabled);
-  async function assign(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setPending(true); setError(null);
-    try {
-      const response = await fetch(`/api/internal/superadmin/clients/${tenantId}/phones`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ e164, providerPhoneId: sid, voiceEnabled: voice, smsEnabled: sms, replace }) });
-      const result = await response.json().catch(() => null) as { error?: string; data?: PhoneRow } | null;
-      if (!response.ok || !result?.data) throw new Error(result?.error ?? "Phone assignment failed.");
-      setNumbers((previous) => [result.data!, ...previous.filter((row) => row.id !== result.data!.id).map((row) => current.some((old) => old.id === row.id) && replace ? { ...row, status: "unassigned", voiceEnabled: false, smsEnabled: false } : row)]);
-      setE164(""); setSid(""); setReplace(false); router.refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Phone assignment failed."); }
-    finally { setPending(false); }
-  }
-  async function unassign(number: PhoneRow) {
-    setPending(true); setError(null);
-    try {
-      const response = await fetch(`/api/internal/superadmin/clients/${tenantId}/phones`, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ phoneNumberId: number.id }) });
-      const result = await response.json().catch(() => null) as { error?: string } | null;
-      if (!response.ok) throw new Error(result?.error ?? "Phone unassignment failed.");
-      setNumbers((previous) => previous.map((row) => row.id === number.id ? { ...row, status: "unassigned", voiceEnabled: false, smsEnabled: false } : row)); router.refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Phone unassignment failed."); }
-    finally { setPending(false); }
-  }
-  async function setCapability(number: PhoneRow, capability: "voiceEnabled" | "smsEnabled") {
-    setPending(true); setError(null);
-    const next = { voiceEnabled: number.voiceEnabled, smsEnabled: number.smsEnabled, [capability]: !number[capability] };
-    try {
-      const response = await fetch(`/api/internal/superadmin/clients/${tenantId}/phones`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ phoneNumberId: number.id, ...next }) });
-      const result = await response.json().catch(() => null) as { error?: string } | null;
-      if (!response.ok) throw new Error(result?.error ?? "Phone capability could not be saved.");
-      setNumbers((previous) => previous.map((row) => row.id === number.id ? { ...row, ...next } : row)); router.refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Phone capability could not be saved."); }
-    finally { setPending(false); }
-  }
-  function choose(number: PhoneRow) { setE164(number.e164); setSid(number.providerPhoneId ?? ""); }
+  const unused = numbers.filter((number) => number.status === "unassigned");
+  const display = (value: string) => formatPhoneNumberDisplay(value, i18n.language);
+  const typed = e164.replace(/[\s().-]/g, "");
 
-  return <Surface className="p-5 sm:p-6">
-    <div className="flex items-start gap-3"><Phone className="mt-1 size-5 text-muted-foreground" /><div><h2 className="type-section-title">Phone number</h2><p className="mt-1 text-sm text-muted-foreground">Connect a number you already own in Twilio. This doesn’t buy or release numbers.</p></div></div>
-    <div className="mt-4 space-y-2">
-      {current.length === 0 && <p className="rounded-xl border border-dashed border-border p-4 text-sm text-muted-foreground">No phone number yet.</p>}
-      {current.map((number) => <div className="flex flex-col gap-3 rounded-xl border border-border p-4 sm:flex-row sm:items-center sm:justify-between" key={number.id}>
-        <div><p className="font-medium">{number.e164}</p><p className="mt-1 flex items-center gap-1.5 text-sm"><Radio aria-hidden="true" className="size-4" />{routingReady && number.voiceEnabled ? "Ready to take calls" : "Not taking calls yet"}</p><p className="mt-1 text-sm break-all text-muted-foreground">Twilio ID: {number.providerPhoneId ?? "unknown"}</p><div className="mt-3 flex flex-wrap gap-2"><Button disabled={pending} onClick={() => void setCapability(number, "voiceEnabled")} type="button" variant={number.voiceEnabled ? "secondary" : "outline"}>Calls {number.voiceEnabled ? "on" : "off"}</Button><Button disabled={pending} onClick={() => void setCapability(number, "smsEnabled")} type="button" variant={number.smsEnabled ? "secondary" : "outline"}>Texts {number.smsEnabled ? "on" : "off"}</Button></div></div>
-        <Button disabled={pending} onClick={() => void unassign(number)} type="button" variant="outline"><Trash2 className="size-4" /> Unassign</Button>
-      </div>)}
-      {available.length > 0 && <div className="rounded-xl border border-border p-4"><p className="text-sm font-medium">Numbers not in use</p><div className="mt-2 flex flex-wrap gap-2">{available.map((number) => <Button className="font-mono" key={number.id} onClick={() => choose(number)} type="button" variant="outline">{number.e164}<ArrowRightLeft className="size-3" /></Button>)}</div></div>}
-    </div>
-    <form className="mt-5 grid gap-3" onSubmit={(event) => void assign(event)}>
-      <div className="grid gap-3 sm:grid-cols-2"><label className="grid gap-1 text-sm">Phone number, with country code<input autoComplete="off" className="h-10 rounded-xl border border-input bg-background px-3 font-mono" onChange={(event) => setE164(event.target.value)} placeholder="+14155550123" required value={e164} /></label><label className="grid gap-1 text-sm">Twilio ID (starts with PN)<input autoComplete="off" className="h-10 rounded-xl border border-input bg-background px-3 font-mono" onChange={(event) => setSid(event.target.value.toUpperCase())} placeholder="PN…" required value={sid} /></label></div>
-      <div className="flex flex-wrap gap-4 text-sm"><label className="flex items-center gap-2"><input checked={voice} onChange={(event) => setVoice(event.target.checked)} type="checkbox" />Answer calls</label><label className="flex items-center gap-2"><input checked={sms} onChange={(event) => setSms(event.target.checked)} type="checkbox" />Send and receive texts</label></div>
-      {current.length > 0 && <label className="flex items-center gap-2 text-sm"><input checked={replace} onChange={(event) => setReplace(event.target.checked)} type="checkbox" />Replace the current number. The old one stays in your Twilio account.</label>}
-      <div><Button disabled={pending || (current.length > 0 && !replace)} type="submit">{current.length > 0 ? "Replace phone number" : "Assign phone number"}</Button></div>
-    </form>
-    {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
-  </Surface>;
+  async function send(method: "PUT" | "PATCH" | "DELETE", body: unknown, done?: string) {
+    setPending(true);
+    try {
+      await requestJson(`/api/internal/superadmin/clients/${tenantId}/phones`, { method, body: JSON.stringify(body) });
+      if (done) toast.success(done);
+      router.refresh();
+    } catch (error) { toast.error(error instanceof Error ? error.message : t("common.failed")); throw error; }
+    finally { setPending(false); }
+  }
+  async function assign() {
+    await send("PUT", { e164: typed, providerPhoneId: sid, voiceEnabled: voice, smsEnabled: sms, replace: current.length > 0 }, t("phone.assigned", { number: display(typed) }));
+    setE164(""); setSid("");
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div><h2 className="type-section-title">{t("phone.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("phone.description")}</p></div>
+      <Surface className="divide-y">
+        {current.length === 0 ? <p className="px-5 py-4 text-sm text-muted-foreground">{t("phone.none")}</p> : current.map((number) => {
+          const blocked = !clientActive ? "reasonInactive" : !voiceEnabled ? "reasonVoice" : !number.voiceEnabled ? "reasonNumber" : null;
+          return (
+            <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between" key={number.id}>
+              <div className="min-w-0 text-sm">
+                <p className="type-item-title tabular-nums">{display(number.e164)}</p>
+                <p className="mt-0.5 flex items-center gap-2 text-muted-foreground"><span aria-hidden="true" className={`size-2 rounded-full ${blocked ? "bg-warning-bright" : "bg-success"}`} />{blocked ? <>{t("phone.notReady")}: {t(`phone.${blocked}`)}</> : t("phone.ready")}</p>
+                <p className="mt-0.5 break-all text-muted-foreground">{t("phone.twilioId", { id: number.providerPhoneId ?? t("common.unknown") })}</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-5 text-sm">
+                {(["voiceEnabled", "smsEnabled"] as const).map((key) => (
+                  <label className="flex items-center gap-2" key={key}><Switch checked={number[key]} disabled={pending} onCheckedChange={(value) => void send("PATCH", { phoneNumberId: number.id, voiceEnabled: number.voiceEnabled, smsEnabled: number.smsEnabled, [key]: value }).catch(() => undefined)} />{t(key === "voiceEnabled" ? "phone.calls" : "phone.texts")}</label>
+                ))}
+                <Button disabled={pending} onClick={() => setRemoving(number)} size="sm" type="button" variant="outline">{t("phone.remove")}</Button>
+              </div>
+            </div>
+          );
+        })}
+        {unused.length ? (
+          <div className="px-5 py-4 text-sm">
+            <p className="font-medium">{t("phone.unused")}</p><p className="mt-0.5 text-muted-foreground">{t("phone.unusedHint")}</p>
+            <div className="mt-3 flex flex-wrap gap-2">{unused.map((number) => <Button className="tabular-nums" key={number.id} onClick={() => { setE164(number.e164); setSid(number.providerPhoneId ?? ""); }} size="sm" type="button" variant="outline">{display(number.e164)}</Button>)}</div>
+          </div>
+        ) : null}
+        <form className="flex flex-col gap-4 px-5 py-5" onSubmit={(event) => { event.preventDefault(); if (current.length) setReplacing(true); else void assign().catch(() => undefined); }}>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <label className="flex flex-col gap-2 text-sm font-medium">{t("phone.number")}<Input autoComplete="off" inputMode="tel" onChange={(event) => setE164(event.target.value)} placeholder="+1 415 555 0123" required value={e164} /></label>
+            <label className="flex flex-col gap-2 text-sm font-medium">{t("phone.sid")}<Input autoComplete="off" onChange={(event) => setSid(event.target.value.trim())} pattern="[Pp][Nn][0-9a-fA-F]{32}" placeholder="PN…" required title={t("phone.sidHint")} value={sid} /><span className="font-normal text-muted-foreground">{t("phone.sidHint")}</span></label>
+          </div>
+          <div className="flex flex-wrap gap-x-6 gap-y-2 text-sm">
+            <label className="flex min-h-9 items-center gap-2"><Checkbox checked={voice} onCheckedChange={(value) => setVoice(value === true)} />{t("phone.answerCalls")}</label>
+            <label className="flex min-h-9 items-center gap-2"><Checkbox checked={sms} onCheckedChange={(value) => setSms(value === true)} />{t("phone.useTexts")}</label>
+          </div>
+          <Button className="w-fit" disabled={pending} type="submit" variant={current.length ? "outline" : "default"}>{t(current.length ? "phone.replace" : "phone.assign")}</Button>
+        </form>
+      </Surface>
+      <ConfirmActionDialog cancelLabel={t("common.cancel")} confirmLabel={t("phone.remove")} confirmVariant="destructive" description={t("phone.removeBody")} onConfirm={() => removing ? send("DELETE", { phoneNumberId: removing.id }, t("phone.removed", { number: display(removing.e164) })) : undefined} onOpenChange={(open) => { if (!open) setRemoving(null); }} open={removing !== null} pending={pending} title={t("phone.removeTitle", { number: removing ? display(removing.e164) : "" })} />
+      <ConfirmActionDialog cancelLabel={t("common.cancel")} confirmLabel={t("phone.replace")} description={t("phone.replaceBody")} onConfirm={assign} onOpenChange={setReplacing} open={replacing} pending={pending} title={t("phone.replaceTitle", { current: current[0] ? display(current[0].e164) : "", next: display(typed) })} />
+    </section>
+  );
 }

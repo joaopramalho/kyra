@@ -1,38 +1,44 @@
 "use client";
 
-import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { toast } from "sonner";
 import type { readManagedClientUnitEconomics } from "@lobbystack/domain";
 
-type Data = Awaited<ReturnType<typeof readManagedClientUnitEconomics>>;
-type Transaction = Data["months"][number]["revenueTransactions"][number];
+import { LocalTime } from "@/components/operator/local-time";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { Surface } from "@/components/ui/surface";
+import { requestJson } from "@/lib/request-json";
+
+type Transaction = Awaited<ReturnType<typeof readManagedClientUnitEconomics>>["months"][number]["revenueTransactions"][number];
 
 export function ManagedRevenueClassification({ tenantId, transactions }: { tenantId: string; transactions: Transaction[] }) {
+  const { t, i18n } = useTranslation("internal");
   const router = useRouter();
-  const [savingId, setSavingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  if (transactions.length === 0) return null;
-  const save = async (form: FormData, transactionId: string) => {
-    setSavingId(transactionId);
-    setError(null);
+  const [saving, setSaving] = useState<string | null>(null);
+  if (!transactions.length) return null;
+  async function save(form: FormData, transactionId: string) {
+    setSaving(transactionId);
     try {
-      const response = await fetch(`/api/internal/superadmin/clients/${tenantId}/economics`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ transactionId, category: form.get("category"), discountCents: Number(form.get("discountCents") ?? 0) }) });
-      if (!response.ok) throw new Error("Could not save revenue classification.");
-      router.refresh();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not save revenue classification.");
-    } finally {
-      setSavingId(null);
-    }
-  };
-  return <section className="mt-5 space-y-3">
-    <div><h3 className="text-sm font-medium">Classify one time revenue</h3><p className="text-xs text-muted-foreground">Recurring revenue is detected from its subscription association. Classifications are audit logged.</p></div>
-    {transactions.map((transaction) => <form action={(form) => void save(form, transaction.id)} className="grid gap-2 rounded-lg border border-border p-3 sm:grid-cols-[1fr_180px_150px_auto] sm:items-center" key={transaction.id}>
-      <p className="text-xs text-muted-foreground">{new Date(transaction.occurredAt).toLocaleDateString()} · {transaction.amountCents / 100} {transaction.currency.toUpperCase()} · {transaction.classificationSource}</p>
-      <select aria-label="Revenue category" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue={transaction.category} name="category"><option value="unknown">Unclassified</option><option value="setup_fee">Setup fee</option><option value="other_one_time">Other one time revenue</option></select>
-      <input aria-label="Discount in cents" className="h-9 rounded-md border border-input bg-background px-2 text-sm" defaultValue={transaction.discountCents} min={0} name="discountCents" type="number" />
-      <button className="h-9 rounded-md bg-primary px-3 text-sm text-primary-foreground disabled:opacity-50" disabled={savingId === transaction.id} type="submit">{savingId === transaction.id ? "Saving…" : "Save"}</button>
-    </form>)}
-    {error && <p className="text-sm text-destructive">{error}</p>}
-  </section>;
+      await requestJson(`/api/internal/superadmin/clients/${tenantId}/economics`, { method: "PATCH", body: JSON.stringify({ transactionId, category: form.get("category"), discountCents: Math.round(Number(form.get("discount") || 0) * 100) }) });
+      toast.success(t("money.classify.saved")); router.refresh();
+    } catch { toast.error(t("common.failed")); }
+    finally { setSaving(null); }
+  }
+  return (
+    <section className="flex flex-col gap-3">
+      <div><h2 className="type-section-title">{t("money.classify.title")}</h2><p className="mt-1 text-sm text-muted-foreground">{t("money.classify.description")}</p></div>
+      <Surface className="divide-y">{transactions.map((transaction) => (
+        <form className="grid grid-cols-1 gap-4 px-5 py-4 text-sm sm:grid-cols-[minmax(0,1fr)_14rem_9rem_auto] sm:items-end" key={transaction.id} onSubmit={(event) => { event.preventDefault(); void save(new FormData(event.currentTarget), transaction.id); }}>
+          <div className="self-center"><p className="font-medium tabular-nums">{new Intl.NumberFormat(i18n.language, { style: "currency", currency: transaction.currency.toUpperCase() }).format(transaction.amountCents / 100)}</p><p className="text-muted-foreground"><LocalTime format="date" value={transaction.occurredAt} /></p></div>
+          <label className="flex flex-col gap-2 font-medium">{t("money.classify.category")}<NativeSelect className="w-full" defaultValue={transaction.category} name="category">{["unknown", "setup_fee", "other_one_time"].map((category) => <NativeSelectOption key={category} value={category}>{t(`money.classify.${category}`)}</NativeSelectOption>)}</NativeSelect></label>
+          <label className="flex flex-col gap-2 font-medium">{t("money.classify.discount")}<Input defaultValue={(transaction.discountCents / 100).toFixed(2)} min={0} name="discount" step="0.01" type="number" /></label>
+          <Button disabled={saving !== null} loading={saving === transaction.id} loadingLabel={t("common.saving")} type="submit" variant="outline">{t("money.classify.save")}</Button>
+        </form>
+      ))}</Surface>
+    </section>
+  );
 }

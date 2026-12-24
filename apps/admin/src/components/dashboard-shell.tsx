@@ -49,12 +49,14 @@ import {
 } from "@/components/ui/sidebar";
 import { LiveUpgradePlanProvider } from "./live-upgrade-plan-provider";
 import { BillingPastDueBanner, type BillingPermissions } from "./billing-past-due-banner";
-import { WorkspaceSearch } from "./workspace-search";
+import { WorkspaceSearchButton, WorkspaceSearchProvider } from "./workspace-search";
 import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
+import { loadRouteNamespaces } from "@/i18n";
 import { resolveLocale } from "@/lib/locale";
+import { routeNamespaces } from "@/lib/route-namespaces";
 import { localizePublicPath } from "@/lib/locale-path";
 import { PilotDashboardContext, type SectionLink } from "@/lib/pilot-dashboard-context";
 
@@ -115,10 +117,10 @@ function getSidebarDefaultOpen(): boolean {
 }
 
 export function DashboardShell({ children, user, pilotMode = false, pilotCapabilities = [], pilotBusinessId, pilotEmailEnabled = false }: DashboardShellProps) {
-  const { t } = useTranslation("common");
+  const { t, i18n } = useTranslation("common");
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
-  const contentScrollRef = useRef<HTMLElement>(null);
+  const contentScrollRef = useRef<HTMLDivElement>(null);
   const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean }; actionRequired?: unknown[] }>({
     queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
   });
@@ -128,6 +130,12 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const { sections, ...groups } = useNavigationGroups(pilotMode, pilotCapabilities, showEmail, showVoice);
   const links = [...Object.values(groups).flat(), ...sections.receptionist, ...sections.business]
     .filter((link, index, all) => all.findIndex((other) => other.href === link.href) === index);
+  // Fetched once this page has settled, so the next one opens with its words in place.
+  const upcomingCopy = [...new Set(links.flatMap((link) => routeNamespaces(link.href.split(/[?#]/)[0]!)))].join(",");
+  useEffect(() => {
+    const timer = setTimeout(() => void loadRouteNamespaces(i18n, resolveLocale(i18n.resolvedLanguage, i18n.language), upcomingCopy.split(",")).catch(() => undefined), 1500);
+    return () => clearTimeout(timer);
+  }, [i18n, upcomingCopy]);
   const emailSettingsEnabled = showEmail && pilotCapabilities.includes("email_settings");
 
   useLayoutEffect(() => {
@@ -148,14 +156,14 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         defaultOpen={getSidebarDefaultOpen()}
         style={{ "--sidebar-width": "15.5rem" } as React.CSSProperties}
       >
-        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} presence={presence} openTasks={openTasks} search={<WorkspaceSearch links={links} businessId={pilotBusinessId} />} />
+        <ReplacementSidebar user={user} pilotMode={pilotMode} groups={groups} presence={presence} openTasks={openTasks} />
         <SidebarInset
           ref={contentScrollRef}
           className="@container/content min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain has-data-[layout=fixed]:h-full peer-data-[variant=inset]:has-data-[layout=fixed]:h-[calc(100%-(var(--spacing)*4))]"
         >
-          <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} search={<WorkspaceSearch compact links={links} businessId={pilotBusinessId} />} />
+          <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} />
           {!pilotMode && <DashboardUtilityBar />}
-          <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
+          <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col">
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
               {children}
             </PilotDashboardContext.Provider>
@@ -165,9 +173,10 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
       </SidebarProvider>
     </div>
   );
+  const searchable = <WorkspaceSearchProvider businessId={pilotBusinessId} links={links}>{shell}</WorkspaceSearchProvider>;
   return pilotMode
-    ? <UpgradePlanDialogProvider onOpen={() => undefined}>{shell}</UpgradePlanDialogProvider>
-    : <LiveUpgradePlanProvider>{shell}</LiveUpgradePlanProvider>;
+    ? <UpgradePlanDialogProvider onOpen={() => undefined}>{searchable}</UpgradePlanDialogProvider>
+    : <LiveUpgradePlanProvider>{searchable}</LiveUpgradePlanProvider>;
 }
 
 function BillingBanner() {
@@ -260,14 +269,14 @@ function OpenTasksBadge({ count }: { count: number }) {
   return <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-signal px-1.5 text-xs font-semibold text-signal-foreground tabular-nums"><span aria-hidden="true">{count}</span><span className="sr-only">{t("items.openTasks", { count })}</span></span>;
 }
 
-function MobileHeader({ search, presence }: { search: React.ReactNode; presence: React.ReactNode }) {
+function MobileHeader({ presence }: { presence: React.ReactNode }) {
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: getBusinesses });
   const { t } = useTranslation("common");
   return (
     <header className="sticky top-0 z-40 flex h-14 shrink-0 items-center gap-3 border-b bg-card px-4 md:hidden">
       {presence ?? <BrandMark />}
       <span className="ph-mask min-w-0 flex-1 truncate text-[15px] font-semibold">{selectActiveBusiness(businesses.data?.businesses)?.name ?? t("appName")}</span>
-      {search}
+      <WorkspaceSearchButton variant="icon" />
     </header>
   );
 }
@@ -280,7 +289,7 @@ function MobileTabBar({ items, openTasks }: { items: NavigationItem[]; openTasks
   const { openMobile, setOpenMobile } = useSidebar();
   const tabs = ["/", "/calls", "/appointments", "/contacts", "/leads"].flatMap((href) => items.find((item) => item.href === href) ?? []).slice(0, 4);
   const active = findActiveHref(items, pathname, view);
-  const cell = "relative flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:text-primary aria-[current=page]:before:absolute aria-[current=page]:before:inset-x-4 aria-[current=page]:before:top-0 aria-[current=page]:before:h-0.5 aria-[current=page]:before:bg-primary";
+  const cell = "relative flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-xs font-medium tracking-tight text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:text-primary aria-[current=page]:before:absolute aria-[current=page]:before:inset-x-4 aria-[current=page]:before:top-0 aria-[current=page]:before:h-0.5 aria-[current=page]:before:bg-primary";
   return (
     <nav aria-label={t("sidebar.mobileLabel")} className="z-40 flex shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
       {tabs.map((item) => (
@@ -295,13 +304,12 @@ function MobileTabBar({ items, openTasks }: { items: NavigationItem[]; openTasks
   );
 }
 
-function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presence }: {
+function ReplacementSidebar({ user, pilotMode, groups, openTasks, presence }: {
   presence: React.ReactNode;
   user: DashboardShellProps["user"];
   pilotMode: boolean;
   groups: Omit<ReturnType<typeof useNavigationGroups>, "sections">;
   openTasks: number;
-  search: React.ReactNode;
 }) {
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
@@ -317,7 +325,8 @@ function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presen
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" />
         </div>
         <WorkspaceSwitcher allowCreate={!pilotMode} />
-        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:hidden">{search}</div>
+        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:hidden"><WorkspaceSearchButton /></div>
+        <div className="hidden justify-center group-data-[collapsible=icon]:flex"><WorkspaceSearchButton variant="icon" /></div>
       </SidebarHeader>
       <SidebarContent>
         <NavigationGroup activeHref={activeHref} items={general} openTasks={openTasks} title={t("nav:sidebar.general")} />

@@ -9,6 +9,7 @@ import {
   RAW_MIGRATIONS,
   ROLE_MIGRATION,
   SCHEMA_MIGRATIONS,
+  separateStatements,
 } from "./raw-migrations";
 
 const migrationsDirectory = fileURLToPath(new URL("../../migrations", import.meta.url));
@@ -42,6 +43,16 @@ describe("raw migration manifest", () => {
       .toBe("product_events_business_sent_idx");
     expect(concurrentIndexName("-- lobbystack:concurrent-index product-events;drop table users"))
       .toBeUndefined();
+  });
+
+  it("runs only marked files one statement at a time, and each statement can run again", () => {
+    expect(separateStatements("ALTER TABLE a;\n--> statement-breakpoint\nALTER TABLE b;")).toBeUndefined();
+    expect(separateStatements("-- lobbystack:statement-by-statement\nDROP INDEX IF EXISTS a;\n--> statement-breakpoint\nDROP INDEX IF EXISTS b;\n"))
+      .toEqual(["-- lobbystack:statement-by-statement\nDROP INDEX IF EXISTS a;", "DROP INDEX IF EXISTS b;"]);
+    const separated = filesOnDisk.flatMap((file) => separateStatements(readFileSync(`${migrationsDirectory}/${file}`, "utf8")) ?? [])
+      .map((statement) => statement.replace(/^--.*$/gm, "").trim());
+    expect(separated.length).toBeGreaterThan(0);
+    for (const statement of separated) expect(statement).toMatch(/^(ALTER POLICY |DROP INDEX CONCURRENTLY IF EXISTS )[^;]*;$/);
   });
 
   it("does not seed or publish commercial prices by default", () => {

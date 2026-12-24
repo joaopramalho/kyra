@@ -27,7 +27,7 @@ pnpm typecheck
 pnpm build
 ```
 
-The default test command uses fake collaborators in unit tests and skips explicitly opted-in database tests. It does not send live email or make live voice calls. Do not enter production provider credentials for local tests. The offline email demo constructs fake providers explicitly. Real email adapters are opt-in. Inherited voice/SMS code remains outside the email pilot; its HTTP entry points are closed in production pilot mode.
+The default test command uses fake collaborators in unit tests and skips explicitly opted-in database tests. It does not send live email or make live voice calls. Do not enter production provider credentials for local tests. The offline email demo constructs fake providers explicitly. Real email adapters are opt-in. Inbound voice is part of the pilot. SMS stays closed in production pilot mode until the Twilio account can send it.
 
 For integration tests, use an isolated local PostgreSQL database with pgvector and Redis. Never point these tests at production. The repository includes Docker Compose infrastructure:
 
@@ -75,11 +75,11 @@ private `LMC_DEMO_ENV_FILE`, safety checks and exact report options.
 - `packages/providers`: provider adapters.
 - `packages/shared/src/brand.ts`: shared LMC name, tagline, URL, colors and provisional logo path.
 
-The existing voice runtime remains intact. Email uses a separate channel adapter while preserving the original voice controller and handler. Internal workspace names and database role names retain `lobbystack` to avoid unnecessary runtime migrations.
+The worker answers inbound calls. Email uses its own channel adapter. Internal workspace names and database role names retain `lobbystack` to avoid unnecessary runtime migrations.
 
 ## Project status and verification
 
-The email pilot release gate passed actual [GitHub Actions](https://github.com/joaopramalho/kyra/actions/runs/39903817220): all five required jobs succeeded and the downloaded sanitized artifact independently confirmed 2,274 passed / zero failed / zero skipped, with all 46 original acceptance sources included. The unchanged exhaustive case covers 88 application tables and 238 allowlisted API-method combinations. The gate includes build, types, targeted admin/landing lint, static artifact regressions, Gitleaks, strict Semgrep and the production high/critical dependency threshold. Development and lower-severity advisories remain documented. Real domain/provider/legal/hosting configuration is manual; no production deployment or live-provider readiness is claimed.
+The first pilot release gate passed actual [GitHub Actions](https://github.com/joaopramalho/kyra/actions/runs/39903817220): all five required jobs succeeded and the downloaded sanitized artifact independently confirmed 2,274 passed / zero failed / zero skipped, with all 46 original acceptance sources included. At that point the exhaustive case covered 88 application tables and 238 allowlisted API-method combinations. It reads both lists from the code, so today's run covers what exists today. The gate includes build, types, targeted admin/landing lint, static artifact regressions, Gitleaks, strict Semgrep and the production high/critical dependency threshold. Development and lower-severity advisories remain documented. Real domain/provider/legal/hosting configuration is manual; no production deployment or live-provider readiness is claimed.
 
 For the same complete no-skip runner, use a clean Linux/WSL checkout without private checkout env files and a local Docker daemon. Build first and stop any other admin dev preview while this command owns its test HTTP instances:
 

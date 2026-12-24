@@ -6,6 +6,8 @@ import { Check, Copy, Globe, Palette, Plus, RefreshCw, Trash2 } from "lucide-rea
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
+
 import { LiveNotificationSettingsSurface } from "./live-notification-settings-surface";
 import { PageSurface } from "./page-surface";
 import { Alert, AlertDescription, AlertTitle } from "./ui/alert";
@@ -18,12 +20,6 @@ type WidgetKeyConfig = { color?: string; position?: "bottom-right" | "bottom-lef
 type WidgetKeyRecord = { id: string; label: string | null; status: "active" | "disabled" | "revoked"; allowedOrigins: string[]; config: WidgetKeyConfig; lastUsedAt: string | null; createdAt: string };
 type KeysResponse = { keys: WidgetKeyRecord[] };
 type CreatedKey = { id: string; key: string } | null;
-
-async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, { ...init, credentials: "include", headers: { "content-type": "application/json", ...(init?.headers ?? {}) } });
-  if (!response.ok) throw new Error((await response.json().catch(() => null) as { error?: string } | null)?.error ?? "Request failed.");
-  return await response.json() as T;
-}
 
 function originsFromText(value: string): string[] {
   return value.split(/\s*[\n,]\s*/).map((item) => item.trim()).filter(Boolean);
@@ -119,7 +115,7 @@ export function LiveWidgetSettingsSurface() {
             <label className="space-y-2 text-sm font-medium">{t("widget.fields.localeOverride")}<select className="min-h-11 w-full rounded-xl border border-border bg-background px-3 font-normal" value={localeOverride} onChange={(event) => setLocaleOverride(event.target.value as typeof localeOverride)}><option value="">{t("widget.locales.visitor")}</option><option value="en">{t("widget.locales.english")}</option><option value="fr">{t("widget.locales.french")}</option></select></label>
             <label className="flex items-center gap-2 text-sm font-medium sm:col-span-2"><input className="size-4" type="checkbox" checked={leadEnabled} onChange={(event) => setLeadEnabled(event.target.checked)} />{t("widget.fields.leadEnabled")}</label>
             {leadEnabled ? <div className="grid gap-2 sm:col-span-2 sm:grid-cols-3"><label className="flex items-center gap-2 text-sm"><input className="size-4" type="checkbox" checked={leadRequireEmail} onChange={(event) => setLeadRequireEmail(event.target.checked)} />{t("widget.fields.requireEmail")}</label><label className="flex items-center gap-2 text-sm"><input className="size-4" type="checkbox" checked={leadRequirePhone} onChange={(event) => setLeadRequirePhone(event.target.checked)} />{t("widget.fields.requirePhone")}</label><label className="flex items-center gap-2 text-sm"><input className="size-4" type="checkbox" checked={leadShowBeforeChat} onChange={(event) => setLeadShowBeforeChat(event.target.checked)} />{t("widget.fields.showBeforeChat")}</label></div> : null}
-            <div className="sm:col-span-2"><Button loading={create.isPending} disabled={!business || !origins.trim()} onClick={() => create.mutate()}>{t("widget.create.action")}</Button>{create.isError ? <p className="mt-2 text-sm text-destructive">{create.error.message}</p> : null}</div>
+            <div className="sm:col-span-2"><Button loading={create.isPending} disabled={!business || !origins.trim()} onClick={() => create.mutate()}>{t("widget.create.action")}</Button>{create.isError ? <p className="mt-2 text-sm text-destructive" role="alert">{saveErrorMessage(create.error, t("saveFailed"), i18n.language)}</p> : null}</div>
           </CardContent>
         </Card>
       ) : billing.isSuccess ? (
@@ -142,7 +138,7 @@ export function LiveWidgetSettingsSurface() {
           {businesses.isError || keys.isError ? <p className="py-12 text-center text-sm text-destructive">{t("widget.keys.unavailable")}</p> : null}
           {!keys.isLoading && !keys.isError ? <div className="space-y-3">
             {rows.length ? rows.map((row) => <WidgetKeyEditor key={row.id} row={row} onSave={(input) => patch.mutate(input)} onStatus={(status) => setStatus.mutate({ id: row.id, status })} busy={patch.isPending || setStatus.isPending} locale={i18n.resolvedLanguage ?? i18n.language} t={t} />) : <p className="py-12 text-center text-sm text-muted-foreground">{t("widget.keys.empty")}</p>}
-            {patch.isError ? <p className="text-sm text-destructive">{patch.error.message}</p> : null}
+            {patch.isError || setStatus.isError ? <p className="text-sm text-destructive">{saveErrorMessage(patch.error ?? setStatus.error, t("saveFailed"), i18n.language)}</p> : null}
           </div> : null}
         </CardContent>
       </Card>

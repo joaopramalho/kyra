@@ -4,7 +4,7 @@ import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
 
 /** A titled group of settings. Every settings screen uses the same two pieces. */
-export function SettingGroup({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+export function SettingGroup({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-3">
       <div>

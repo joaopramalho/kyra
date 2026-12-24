@@ -1,3 +1,4 @@
+import { UnrecoverableError } from "bullmq";
 import { createHash, randomUUID } from "node:crypto";
 import Redis from "ioredis";
 import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
@@ -5,9 +6,9 @@ import { and, eq, inArray, isNull, lte, ne, or } from "drizzle-orm";
 import { hasSummarizableTranscript, type CallSummarizer } from "@lobbystack/agent-core";
 import { realtimeEventSchema, type JobEnvelope } from "@lobbystack/contracts";
 import { getPolarMeteredUsagePayload, type BillingUsageKind } from "@lobbystack/shared";
-import { appointments, calls, contacts, enqueueOutbox, knowledgeChunks, knowledgeDocuments, messages, notifications, phoneNumbers, storageObjects, websiteIngestionJobs, withBusinessTransaction, type Database } from "@lobbystack/db";
-import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, claimSmsDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteExpiredObjectsForBusiness, deleteSentProductEventsBefore, deleteTranscriptForRetention, enqueueBillingUsageSync, expireProspectDemos, finalizeConversationSession, loadCallSummaryInput, generateAffiliatePayoutRun, indexCrawledWebsitePage, indexDocumentText, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, loadSmsDeliveryTarget, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markCalendarConnectionSync, markKnowledgeDocumentFailed, markNotificationSent, markNotificationSkipped, cancelRetiredPhoneVerificationSend, markProductEventsSent, reconcileBillingProviderEvent, reconcileResendProviderEvent, recordAiGenerationEvent, recordCallProviderPricing, loadLiveCallForPricing, recordProductEvent, recordSmsProviderPricing, refreshBusinessSnapshot, releaseAppointmentChangeOtp, releaseNotificationDelivery, releaseSmsDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, setTransferState, updateAppointmentSyncState, updateNotificationDeliveryStatus, updateOperatorNotificationDeliveryStatus, upsertBusyBlocks, markSmsSent, chunkText, upsertWebsiteDocument, queueOnboardingFollowupEmail, type DurableAiUsage, type GeneratedCallSummary, type OnboardingFollowupSender } from "@lobbystack/domain";
-import { claimOperatorNotificationDelivery, correctAlertSmsUsage, estimateSmsSegments, loadOperatorNotificationDelivery, markFeedbackEmailFailed, markFeedbackEmailSent, markOperatorNotificationSent, markOperatorNotificationSkipped, queueDailyOperatorSummaries, refreshUnitEconomicsMonth, releaseOperatorNotificationDelivery, reserveAlertSmsUsage } from "@lobbystack/domain";
+import { calls, enqueueOutbox, knowledgeChunks, knowledgeDocuments, phoneNumbers, storageObjects, websiteIngestionJobs, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, claimSmsDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteExpiredObjectsForBusiness, deleteSentProductEventsBefore, enqueueBillingUsageSync, expireProspectDemos, finalizeConversationSession, loadCallSummaryInput, generateAffiliatePayoutRun, indexCrawledWebsitePage, indexDocumentText, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, loadSmsDeliveryTarget, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markKnowledgeDocumentFailed, markNotificationSent, markNotificationSkipped, cancelRetiredPhoneVerificationSend, markProductEventsSent, reconcileBillingProviderEvent, reconcileResendProviderEvent, recordAiGenerationEvent, recordCallProviderPricing, loadLiveCallForPricing, recordProductEvent, recordSmsProviderPricing, refreshBusinessSnapshot, releaseAppointmentChangeOtp, releaseNotificationDelivery, releaseSmsDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, updateNotificationDeliveryStatus, updateOperatorNotificationDeliveryStatus, markSmsSent, chunkText, upsertWebsiteDocument, queueOnboardingFollowupEmail, type DurableAiUsage, type GeneratedCallSummary, type OnboardingFollowupSender } from "@lobbystack/domain";
+import { claimOperatorNotificationDelivery, isNotificationDeliveryUnsettled, isOperatorNotificationDeliveryUnsettled, correctAlertSmsUsage, estimateSmsSegments, loadOperatorNotificationDelivery, markFeedbackEmailFailed, markFeedbackEmailSent, markOperatorNotificationSent, markOperatorNotificationSkipped, queueDailyOperatorSummaries, refreshUnitEconomicsMonth, releaseOperatorNotificationDelivery, reserveAlertSmsUsage } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
 import { createWebhookSender, processWebhookDelivery, pruneApiHistory, type WebhookSender } from "@lobbystack/domain";
 import type { CallRouting } from "@lobbystack/domain";
@@ -16,7 +17,10 @@ import type { SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
 import { extractDocumentText } from "./documentExtraction";
+import { RetryLaterError, isFinalRefusal, mayHaveBeenAccepted } from "./jobFailure";
+import { withRetry } from "./withRetry";
 import { checkLiveTransfer, createTransferLookup } from "./transferCheck";
+import { saveLiveRecording, type LiveRecordingSource } from "./liveRecording";
 import { handleAssistantJob, isAssistantJob, type AssistantSmsResponder, type CallbackDialer, type TwilioMediaClient } from "./assistantJobs";
 import { reconcileBusinessCalendar, syncAppointmentCalendar, type CalendarOperations } from "./calendarJobs";
 import { getMeter } from "@lobbystack/telemetry/node";
@@ -57,6 +61,8 @@ export type WorkerDependencies = {
   calendar?: CalendarOperations;
   productAnalytics?: { capture(events: Array<{ event: string; distinctId: string; properties: Record<string, unknown>; timestamp: string }>): Promise<void> };
   realtime?: Redis;
+  /** Reads finished recordings from OpenAI. Without it, calls keep no recording. */
+  liveRecordings?: LiveRecordingSource;
   /** Writes the one-line call summary. Without it, calls keep the transcript heuristic. */
   callSummarizer?: CallSummarizer;
   /** Sends one signed webhook. Defaults to the SSRF-guarded HTTPS sender. */
@@ -130,7 +136,8 @@ async function recordWorkflowEvent(
   // when there is no work. Persist failures, but do not turn every scheduler
   // tick or retention continuation into another durable product event. Delayed
   // event-driven jobs remain observable because `scheduled` is not used here.
-  if (name === "workflow.started" && (job.recurring === true || job.payload.productEventRetentionContinuation === true)) return;
+  // Live-update pings accompany nearly every change, so they are left out too.
+  if (name === "workflow.started" && (job.recurring === true || job.type === "realtime.publish" || job.payload.productEventRetentionContinuation === true)) return;
   try {
     await recordProductEvent(dependencies.domain, {
       name,
@@ -225,7 +232,7 @@ export async function handleJob(job: JobEnvelope, dependencies: WorkerDependenci
   try {
     return await dispatchJob(job, dependencies, execution);
   } catch (error) {
-    await recordWorkflowEvent(dependencies, job, "workflow.failed", scope);
+    if (!(error instanceof RetryLaterError)) await recordWorkflowEvent(dependencies, job, "workflow.failed", scope);
     throw error;
   }
 }
@@ -255,29 +262,22 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
     }
     case "snapshot.refresh":
       return { status: "completed", entityId: await refreshBusinessSnapshot(dependencies.domain, { businessId: businessIdOrThrow(job) }) };
-    case "knowledge.indexDocument": {
-      const id = String(job.payload.documentId);
-      const text = String(job.payload.text ?? "");
-      const result = await indexKnowledgeText(dependencies, { businessId: businessIdOrThrow(job), documentId: id, text });
-      return { status: "completed", entityId: `${id}:${result.chunkCount}` };
-    }
     case "knowledge.extractDocument": {
       const businessId = businessIdOrThrow(job);
       const documentId = String(job.payload.documentId);
       const source = await loadKnowledgeSource(dependencies.domain.db, { businessId, documentId });
        if (!source || !dependencies.storage) return { status: "skipped", entityId: documentId };
-       let body: Uint8Array;
-       try {
-         body = await dependencies.storage.getObject({ key: source.objectKey });
-       } catch (error) {
-         await markKnowledgeDocumentFailed(dependencies.domain, { businessId, documentId });
-         throw error;
-       }
-         const extractionStartedAt = performance.now();
-         const text = await extractDocumentText({ body, contentType: source.contentType });
-         extractionDuration.record(performance.now() - extractionStartedAt, { content_type: source.contentType.split(";", 1)[0] ?? "unknown" });
-       const result = await indexKnowledgeText(dependencies, { businessId, documentId, text });
-       return { status: "completed", entityId: `${documentId}:${result.chunkCount}` };
+      try {
+        const body = await dependencies.storage.getObject({ key: source.objectKey });
+        const extractionStartedAt = performance.now();
+        const text = await extractDocumentText({ body, contentType: source.contentType });
+        extractionDuration.record(performance.now() - extractionStartedAt, { content_type: source.contentType.split(";", 1)[0] ?? "unknown" });
+        const result = await indexKnowledgeText(dependencies, { businessId, documentId, text, deferFailure: true });
+        return { status: "completed", entityId: `${documentId}:${result.chunkCount}` };
+      } catch (error) {
+        if (execution.isFinalAttempt !== false) await markKnowledgeDocumentFailed(dependencies.domain, { businessId, documentId, error: extractionFailureReason(error) });
+        throw error;
+      }
     }
     case "knowledge.crawlWebsite": {
       const url = String(job.payload.url ?? job.payload.websiteUrl ?? "").trim();
@@ -341,29 +341,6 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       }
       return { status: "completed", entityId: `${String(job.payload.jobId ?? job.jobId)}:${indexedChunks}` };
     }
-    case "knowledge.reindexBusiness": {
-      const businessId = businessIdOrThrow(job);
-      const documents = await withBusinessTransaction(dependencies.domain.db, { businessId, actorType: "worker" }, async (tx) =>
-        await tx.select({ id: knowledgeDocuments.id, sourceUrl: knowledgeDocuments.sourceUrl, storageObjectId: knowledgeDocuments.storageObjectId }).from(knowledgeDocuments).where(eq(knowledgeDocuments.businessId, businessId)),
-      );
-      let indexedDocuments = 0;
-      for (const document of documents) {
-        if (document.storageObjectId && dependencies.storage) {
-          const source = await loadKnowledgeSource(dependencies.domain.db, { businessId, documentId: document.id });
-          if (source) {
-             const text = await extractDocumentText({ body: await dependencies.storage.getObject({ key: source.objectKey }), contentType: source.contentType });
-             await indexKnowledgeText(dependencies, { businessId, documentId: document.id, text });
-            indexedDocuments += 1;
-          }
-        } else if (document.sourceUrl && dependencies.crawler) {
-          const pages = await dependencies.crawler.crawl({ url: document.sourceUrl, limit: 1 });
-          for (const page of pages) {
-            indexedDocuments += (await indexWebsitePage(dependencies, businessId, page)) > 0 ? 1 : 0;
-          }
-        }
-      }
-      return { status: indexedDocuments > 0 ? "completed" : "skipped", entityId: `${businessId}:${indexedDocuments}` };
-    }
     case "knowledge.reembedBusiness": {
       const businessId = businessIdOrThrow(job);
       const fingerprint = dependencies.embeddings?.fingerprint;
@@ -407,10 +384,11 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       return { status: reembedded > 0 ? "completed" : "skipped", entityId: `${businessId}:${reembedded}` };
     }
     case "calendar.syncAppointment":
-      return await syncAppointmentCalendar(dependencies, { businessId: businessIdOrThrow(job), appointmentId: String(job.payload.appointmentId ?? "") });
+      return await syncAppointmentCalendar(dependencies, { businessId: businessIdOrThrow(job), appointmentId: String(job.payload.appointmentId ?? ""), previousEvent: job.payload.previousEvent, isFinalAttempt: execution.isFinalAttempt !== false });
     case "calendar.reconcileBusiness":
       return await reconcileBusinessCalendar(dependencies, businessIdOrThrow(job));
     case "email.send":
+      if (authEmailExpired(job, execution.queuedAtMs)) return { status: "skipped" };
       if (!dependencies.email) {
         if (["verify_email", "password_reset", "existing_account"].includes(String(job.payload.template))) {
           throw new Error("Authentication email delivery requires SMTP configuration.");
@@ -429,7 +407,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
           const sent = await dependencies.email.sendTemplate({
             template,
             to: String(job.payload.to ?? job.payload.email ?? ""),
-            subject: String(job.payload.subject ?? "Kyra notification"),
+            subject: String(job.payload.subject ?? "Lead My Company notification"),
             variables,
             idempotencyKey: job.idempotencyKey,
             ...(typeof job.payload.from === "string" && job.payload.from ? { from: job.payload.from } : {}),
@@ -483,7 +461,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         return { status: "skipped", entityId: verificationId };
       }
       try {
-        await dependencies.twilio.sendSms({ to: target.to, from: target.from, body: `Kyra verification code: ${target.code}. It expires in 10 minutes.` });
+        await dependencies.twilio.sendSms({ to: target.to, from: target.from, body: `Lead My Company verification code: ${target.code}. It expires in 10 minutes.` });
         await markAppointmentChangeOtpSent(dependencies.domain, { businessId, verificationId });
         return { status: "completed", entityId: verificationId };
       } catch (error) {
@@ -496,7 +474,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const providerStatus = String(job.payload.providerStatus ?? "").trim();
       if (!dependencies.twilio?.getMessagePricing || !providerMessageId || !isTerminalSmsStatus(providerStatus)) return { status: "skipped", entityId: providerMessageId };
       const pricing = await dependencies.twilio.getMessagePricing({ providerMessageId });
-      if (pricing.providerCostUsd === undefined || pricing.providerNumSegments === undefined) throw new Error(`Twilio SMS pricing is incomplete for ${providerMessageId}.`);
+      if (pricing.providerCostUsd === undefined || pricing.providerNumSegments === undefined) throw new RetryLaterError(`Twilio SMS pricing is incomplete for ${providerMessageId}.`);
       const businessId = businessIdOrThrow(job);
       const notificationId = typeof job.payload.notificationId === "string" ? job.payload.notificationId : undefined;
       const operatorDeliveryId = typeof job.payload.operatorDeliveryId === "string" ? job.payload.operatorDeliveryId : undefined;
@@ -517,9 +495,9 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         const call = await loadLiveCallForPricing(dependencies.domain, { businessId, callId: liveCallId });
         if (!call) return { status: "skipped", entityId: liveCallId };
         const twilioCallId = await dependencies.twilio.findTrunkCall({ trunkSid, near: call.startedAt, ...(call.callerPhone ? { from: call.callerPhone } : {}) });
-        if (!twilioCallId) throw new Error(`No Twilio call found yet for live call ${liveCallId}.`);
+        if (!twilioCallId) throw new RetryLaterError(`No Twilio call found yet for live call ${liveCallId}.`);
         const pricing = await dependencies.twilio.getCallPricing({ providerCallId: twilioCallId });
-        if (pricing.providerCostUsd === undefined) throw new Error(`Twilio call pricing is incomplete for ${twilioCallId}.`);
+        if (pricing.providerCostUsd === undefined) throw new RetryLaterError(`Twilio call pricing is incomplete for ${twilioCallId}.`);
         const recorded = await recordCallProviderPricing(dependencies.domain, { businessId, providerCallId: twilioCallId, callId: liveCallId, ...pricing });
         return { status: recorded ? "completed" : "skipped", entityId: liveCallId };
       }
@@ -527,7 +505,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const providerCallStatus = String(job.payload.providerCallStatus ?? "").trim();
       if (!dependencies.twilio?.getCallPricing || !providerCallId || !isTerminalCallStatus(providerCallStatus)) return { status: "skipped", entityId: providerCallId };
       const pricing = await dependencies.twilio.getCallPricing({ providerCallId });
-      if (pricing.providerCostUsd === undefined) throw new Error(`Twilio call pricing is incomplete for ${providerCallId}.`);
+      if (pricing.providerCostUsd === undefined) throw new RetryLaterError(`Twilio call pricing is incomplete for ${providerCallId}.`);
       const recorded = await recordCallProviderPricing(dependencies.domain, { businessId: businessIdOrThrow(job), providerCallId, ...pricing });
       return { status: recorded ? "completed" : "skipped", entityId: providerCallId };
     }
@@ -537,6 +515,13 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const attempt = Number(job.payload.attempt ?? 0);
       if (!callId || !Number.isFinite(requestedAt.getTime()) || !Number.isInteger(attempt)) return { status: "skipped", entityId: callId };
       const outcome = await checkLiveTransfer(dependencies.domain, createTransferLookup(dependencies.twilio), { businessId: businessIdOrThrow(job), callId, requestedAt, attempt, ...(job.payload.connected === true ? { connected: true } : {}) });
+      return { status: outcome === "skipped" ? "skipped" : "completed", entityId: callId };
+    }
+    case "call.saveRecording": {
+      const callId = String(job.payload.callId ?? "").trim();
+      const attempt = Number(job.payload.attempt ?? 0);
+      if (!dependencies.liveRecordings || !dependencies.storage || !callId || !Number.isInteger(attempt)) return { status: "skipped", entityId: callId };
+      const outcome = await saveLiveRecording(dependencies.domain, { source: dependencies.liveRecordings, storage: dependencies.storage }, { businessId: businessIdOrThrow(job), callId, durationMs: Number(job.payload.durationMs ?? 0), attempt });
       return { status: outcome === "skipped" ? "skipped" : "completed", entityId: callId };
     }
     case "billing.syncUsage": {
@@ -621,15 +606,18 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const operatorDeliveryId = String(job.payload.operatorDeliveryId ?? "");
       if (operatorDeliveryId) {
         const businessId = businessIdOrThrow(job);
-        if (!await claimOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) return { status: "skipped", entityId: operatorDeliveryId };
+        if (!await claimOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) {
+          if (await isOperatorNotificationDeliveryUnsettled(dependencies.domain, { businessId, deliveryId: operatorDeliveryId })) throw deliveryInProgress(operatorDeliveryId);
+          return { status: "skipped", entityId: operatorDeliveryId };
+        }
         const delivery = await loadOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: operatorDeliveryId });
         if (!delivery) {
           await markOperatorNotificationSkipped(dependencies.domain, { businessId, deliveryId: operatorDeliveryId, error: "SMS consent or destination changed before delivery." });
           return { status: "skipped", entityId: operatorDeliveryId };
         }
+        let providerMessageId: string;
+        let usageEventId: string | undefined;
         try {
-          let providerMessageId: string;
-          let usageEventId: string | undefined;
           if (delivery.channel === "sms") {
             const sender = dependencies.twilioAlerts?.from === delivery.sender ? dependencies.twilioAlerts : dependencies.twilio;
             if (!sender || !delivery.sender) throw new Error("Operator SMS delivery is not configured.");
@@ -646,21 +634,28 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
             if (!dependencies.email) throw new Error("Operator email delivery is not configured.");
             providerMessageId = (await dependencies.email.sendTemplate({ template: "operator_alert", to: delivery.destination, subject: delivery.subject, variables: { message: delivery.body }, idempotencyKey: `operator-notification:${delivery.id}` })).messageId;
           }
-          await markOperatorNotificationSent(dependencies.domain, { businessId, deliveryId: delivery.id, providerMessageId });
-          if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
-          return { status: "completed", entityId: delivery.id };
         } catch (error) {
           await recordNotificationDeliveryFailed(dependencies, { businessId, kind: delivery.eventKind });
           if (delivery.channel === "sms" && dependencies.domain.db) await correctAlertSmsUsage(dependencies.domain, { businessId, sourceKey: `alert_sms:operator_notification:${delivery.id}`, segments: 0 }).catch(() => undefined);
+          const stop = reasonToStop(delivery.channel, error);
+          if (stop) {
+            await markOperatorNotificationSkipped(dependencies.domain, { businessId, deliveryId: delivery.id, error: stop });
+            throw new UnrecoverableError(stop);
+          }
           await releaseOperatorNotificationDelivery(dependencies.domain, { businessId, deliveryId: delivery.id, error: "Provider delivery failed." });
           throw error;
         }
+        // It went out, so a database error from here on must not send it again.
+        await withRetry(async () => await markOperatorNotificationSent(dependencies.domain, { businessId, deliveryId: delivery.id, providerMessageId }));
+        if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
+        return { status: "completed", entityId: delivery.id };
       }
       if (!dependencies.twilio && !dependencies.email) return { status: "skipped", entityId: String(job.payload.notificationId ?? "") };
       const notificationId = String(job.payload.notificationId ?? "");
       if (!notificationId) return { status: "skipped" };
       const businessId = businessIdOrThrow(job);
       if (!await claimNotificationDelivery(dependencies.domain, { businessId, notificationId })) {
+        if (await isNotificationDeliveryUnsettled(dependencies.domain, { businessId, notificationId })) throw deliveryInProgress(notificationId);
         return { status: "skipped", entityId: notificationId };
       }
       const resolution = await resolveNotificationDelivery(dependencies.domain, { businessId, notificationId });
@@ -673,9 +668,9 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         return { status: "skipped", entityId: resolution.notificationId };
       }
       const delivery = resolution.delivery;
+      let providerMessageId: string;
+      let usageEventId: string | undefined;
       try {
-        let providerMessageId: string;
-        let usageEventId: string | undefined;
         if (delivery.channel === "sms") {
           if (!dependencies.twilio || !delivery.from) {
             await markNotificationSkipped(dependencies.domain, { businessId, notificationId: delivery.notificationId });
@@ -699,15 +694,20 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
           const sent = await dependencies.email.sendTemplate({ template: "operator_alert", to: delivery.to, subject: delivery.subject, variables: { message: delivery.body }, idempotencyKey: `notification:${delivery.notificationId}` });
           providerMessageId = sent.messageId;
         }
-        await markNotificationSent(dependencies.domain, { businessId: delivery.businessId, notificationId: delivery.notificationId, providerMessageId });
-        if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
-        return { status: "completed", entityId: delivery.notificationId };
       } catch (error) {
         await recordNotificationDeliveryFailed(dependencies, { businessId, kind: delivery.kind, ...(delivery.relatedId ? { appointmentId: delivery.relatedId } : {}) });
         if (delivery.channel === "sms" && dependencies.domain.db) await correctAlertSmsUsage(dependencies.domain, { businessId, sourceKey: `alert_sms:notification:${delivery.notificationId}`, segments: 0 }).catch(() => undefined);
+        const stop = reasonToStop(delivery.channel, error);
+        if (stop) {
+          await markNotificationSkipped(dependencies.domain, { businessId, notificationId: delivery.notificationId });
+          throw new UnrecoverableError(stop);
+        }
         await releaseNotificationDelivery(dependencies.domain, { businessId, notificationId: delivery.notificationId });
         throw error;
       }
+      await withRetry(async () => await markNotificationSent(dependencies.domain, { businessId: delivery.businessId, notificationId: delivery.notificationId, providerMessageId }));
+      if (usageEventId) await enqueueBillingUsageSync(dependencies.domain, { businessId, usageEventId });
+      return { status: "completed", entityId: delivery.notificationId };
       }
     case "notification.dailySummary": {
       const businessId = businessIdOrThrow(job);
@@ -762,12 +762,6 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         entityId: result ? JSON.stringify(result) : `${businessId}:${deleted}`,
       };
     }
-    case "privacy.deleteTranscript": {
-      const callId = String(job.payload.callId ?? "");
-      if (!callId) return { status: "skipped" };
-      const deleted = await deleteTranscriptForRetention(dependencies.domain, { businessId: businessIdOrThrow(job), callId });
-      return { status: deleted > 0 ? "completed" : "skipped", entityId: callId };
-    }
     case "privacy.deleteRecording": {
       if (!dependencies.storage) return { status: "skipped", entityId: String(job.payload.callId ?? "") };
       const callId = String(job.payload.callId ?? "");
@@ -803,7 +797,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       try {
         const owned = await dependencies.twilio.findOwnedPhoneNumber({ e164: claim.e164 });
         if (owned) providerPhoneId = owned.providerPhoneId;
-        else { const result = await dependencies.twilio.purchasePhoneNumber({ e164: claim.e164, friendlyName: `Kyra ${businessId}`, smsUrl, statusCallbackUrl }); providerPhoneId = result.providerPhoneId; purchased = true; }
+        else { const result = await dependencies.twilio.purchasePhoneNumber({ e164: claim.e164, friendlyName: `Lead My Company ${businessId}`, smsUrl, statusCallbackUrl }); providerPhoneId = result.providerPhoneId; purchased = true; }
         let voiceTarget: string;
         if (routing === "sip_trunk") {
           await dependencies.twilio.addNumberToSipTrunk!({ trunkSid: sipTrunkSid!, providerPhoneId });
@@ -926,6 +920,30 @@ async function updateWebsiteIngestion(db: Database, input: { businessId: string;
   });
 }
 
+// The other run may have died mid-send. Its lease ends within a minute, and
+// then a retry of this job takes the delivery over.
+/** Why a failed notification must not be tried again, or null when it may. */
+function reasonToStop(channel: string, error: unknown): string | null {
+  if (isFinalRefusal(error)) return "The provider refused this message.";
+  if (channel === "sms" && mayHaveBeenAccepted(error)) return "The provider didn't confirm this text, so it was not sent twice.";
+  return null;
+}
+
+function deliveryInProgress(id: string): RetryLaterError {
+  return new RetryLaterError(`Notification ${id} is still being sent by another run.`);
+}
+
+const AUTH_CODE_LIFETIME_MS = 10 * 60_000;
+const AUTH_LINK_LIFETIME_MS = 60 * 60_000;
+
+/** A sign-in code or link that no longer works only confuses whoever gets it. */
+function authEmailExpired(job: JobEnvelope, queuedAtMs: number | undefined): boolean {
+  if (queuedAtMs === undefined || !["verify_email", "password_reset"].includes(String(job.payload.template))) return false;
+  const variables = job.payload.variables;
+  const isCode = typeof variables === "object" && variables !== null && "code" in variables;
+  return Date.now() - queuedAtMs >= (isCode ? AUTH_CODE_LIFETIME_MS : AUTH_LINK_LIFETIME_MS);
+}
+
 const terminalSmsStatuses = new Set(["sent", "delivered", "undelivered", "failed", "canceled"]);
 const terminalCallStatuses = new Set(["busy", "canceled", "completed", "failed", "no-answer"]);
 
@@ -993,6 +1011,14 @@ async function generateCallSummary(
     }).catch(() => undefined);
     return undefined;
   }
+}
+
+/** Shown to the owner next to the document, so it never carries a parser's own message. */
+function extractionFailureReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message.startsWith("Scanned PDF OCR is limited") || message.startsWith("Knowledge embedding provider")) return message;
+  if (message.startsWith("Unsupported knowledge document content type")) return "This file type isn't supported.";
+  return "This file couldn't be read. It may be damaged or password protected.";
 }
 
 async function indexWebsitePage(

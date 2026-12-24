@@ -45,7 +45,9 @@ export async function loadValidBusinessSnapshot(
   await refreshBusinessSnapshot(createWorkerDomainContext(), { businessId });
   const refreshed = await readLatestSnapshot(businessId);
   if (refreshed === null) return null;
-  const verified = snapshotSchema.parse(refreshed);
-  if (verified.businessId !== businessId) throw new Error("Business snapshot identity mismatch.");
-  return verified;
+  // A stored snapshot that doesn't fit is our fault, never the caller's bad input.
+  const verified = snapshotSchema.safeParse(refreshed);
+  if (!verified.success) throw new Error("The refreshed business snapshot is invalid.", { cause: verified.error });
+  if (verified.data.businessId !== businessId) throw new Error("Business snapshot identity mismatch.");
+  return verified.data;
 }

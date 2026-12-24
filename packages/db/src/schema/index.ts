@@ -218,7 +218,6 @@ export const businessMemberships = pgTable(
   },
   (table) => [
     uniqueIndex("business_memberships_business_user_unique").on(table.businessId, table.userId),
-    index("business_memberships_business_idx").on(table.businessId),
     index("business_memberships_user_idx").on(table.userId),
   ],
 );
@@ -306,7 +305,7 @@ export const services = pgTable(
     ...legacyId,
     ...timestamps,
   },
-  (table) => [uniqueIndex("services_business_slug_unique").on(table.businessId, table.slug), index("services_business_idx").on(table.businessId)],
+  (table) => [uniqueIndex("services_business_slug_unique").on(table.businessId, table.slug)],
 );
 
 export const staffServiceAssignments = pgTable(
@@ -572,6 +571,7 @@ export const messages = pgTable(
     uniqueIndex("messages_provider_id_unique").on(table.providerMessageId),
     index("messages_business_idx").on(table.businessId, table.createdAt),
     index("messages_conversation_idx").on(table.conversationId, table.createdAt),
+    index("messages_expiry_idx").on(table.businessId, table.contentExpiresAt).where(sql`${table.contentExpiresAt} is not null`),
   ],
 );
 
@@ -615,6 +615,8 @@ export const calls = pgTable(
     uniqueIndex("calls_provider_call_unique").on(table.provider, table.providerCallId),
     uniqueIndex("calls_gateway_session_unique").on(table.gatewaySessionId),
     index("calls_business_started_idx").on(table.businessId, table.startedAt),
+    index("calls_contact_started_idx").on(table.contactId, table.startedAt.desc()),
+    index("calls_conversation_idx").on(table.conversationId),
     index("calls_business_recording_idx").on(table.businessId, table.recordingObjectId).where(sql`${table.recordingObjectId} is not null`),
   ],
 );
@@ -658,7 +660,7 @@ export const transcripts = pgTable(
     expiresAt: timestamp("expires_at", { withTimezone: true }),
     ...timestamps,
   },
-  (table) => [uniqueIndex("transcripts_call_sequence_unique").on(table.callId, table.sequence), index("transcripts_call_idx").on(table.callId, table.sequence)],
+  (table) => [uniqueIndex("transcripts_call_sequence_unique").on(table.callId, table.sequence), index("transcripts_expiry_idx").on(table.businessId, table.expiresAt).where(sql`${table.expiresAt} is not null`)],
 );
 
 export const appointments = pgTable(
@@ -689,6 +691,7 @@ export const appointments = pgTable(
     uniqueIndex("appointments_business_id_id_unique").on(table.businessId, table.id),
     index("appointments_business_start_idx").on(table.businessId, table.startsAt),
     index("appointments_staff_start_idx").on(table.staffId, table.startsAt),
+    index("appointments_contact_start_idx").on(table.contactId, table.startsAt.desc()),
     index("appointments_business_created_idx").on(table.businessId, table.createdAt),
     uniqueIndex("appointments_calendar_external_unique").on(table.businessId, table.calendarExternalId),
     uniqueIndex("appointments_call_idempotency_unique").on(table.businessId, table.originCallId, table.idempotencyKey).where(sql`${table.originCallId} is not null and ${table.idempotencyKey} is not null`),
@@ -752,7 +755,7 @@ export const knowledgeChunks = pgTable(
     tokenCount: integer("token_count"),
     ...timestamps,
   },
-  (table) => [uniqueIndex("knowledge_chunks_document_sequence_unique").on(table.documentId, table.sequence), index("knowledge_chunks_business_idx").on(table.businessId), index("knowledge_chunks_business_embedding_fingerprint_idx").on(table.businessId, table.embeddingFingerprint), index("knowledge_chunks_keyword_idx").using("gin", sql`to_tsvector('simple', ${table.content})`)],
+  (table) => [uniqueIndex("knowledge_chunks_document_sequence_unique").on(table.documentId, table.sequence), index("knowledge_chunks_business_embedding_fingerprint_idx").on(table.businessId, table.embeddingFingerprint), index("knowledge_chunks_keyword_idx").using("gin", sql`to_tsvector('simple', ${table.content})`)],
 );
 
 export const knowledgeSnippets = pgTable(
@@ -1019,7 +1022,7 @@ export const billingUsageEvents = pgTable(
     syncStatus: varchar("sync_status", { length: 32 }).default("pending").notNull(),
     ...timestamps,
   },
-  (table) => [uniqueIndex("billing_usage_source_unique").on(table.businessId, table.sourceKey), index("billing_usage_status_idx").on(table.syncStatus, table.createdAt)],
+  (table) => [uniqueIndex("billing_usage_source_unique").on(table.businessId, table.sourceKey), index("billing_usage_status_idx").on(table.syncStatus, table.createdAt), index("billing_usage_events_period_idx").on(table.businessId, table.periodKey, table.createdAt)],
 );
 
 export const billingUsageMonths = pgTable(
@@ -1436,7 +1439,7 @@ export const idempotencyKeys = pgTable(
     response: jsonb("response").$type<Record<string, unknown>>(),
     ...timestamps,
   },
-  (table) => [uniqueIndex("idempotency_scope_key_unique").on(table.scope, table.key), index("idempotency_business_idx").on(table.businessId)],
+  (table) => [uniqueIndex("idempotency_scope_key_unique").on(table.scope, table.key), index("idempotency_business_created_idx").on(table.businessId, table.createdAt)],
 );
 
 export const providerEvents = pgTable(
@@ -1480,6 +1483,7 @@ export const outboxMessages = pgTable(
     index("outbox_available_idx").on(table.publishedAt, table.availableAt),
     index("outbox_dead_letter_idx").on(table.deadLetteredAt, table.createdAt),
     index("outbox_business_idx").on(table.businessId),
+    index("outbox_content_scrub_idx").on(table.publishedAt).where(sql`${table.topic} in ('email.send', 'sms.send', 'appointment.sendChangeOtp') and ${table.payload} <> '{"scrubbed": true}'::jsonb`),
   ],
 );
 
@@ -1531,7 +1535,7 @@ export const unitEconomicsEvents = pgTable(
     ...legacyId,
     ...timestamps,
   },
-  (table) => [uniqueIndex("unit_economics_events_business_event_key_unique").on(table.businessId, table.eventKey), uniqueIndex("unit_economics_events_legacy_convex_id_unique").on(table.legacyConvexId), index("unit_economics_events_business_month_idx").on(table.businessId, table.monthKey, table.occurredAt), index("unit_economics_events_kind_idx").on(table.businessId, table.eventKind, table.occurredAt)],
+  (table) => [uniqueIndex("unit_economics_events_business_event_key_unique").on(table.businessId, table.eventKey), uniqueIndex("unit_economics_events_legacy_convex_id_unique").on(table.legacyConvexId), index("unit_economics_events_business_month_idx").on(table.businessId, table.monthKey, table.occurredAt), index("unit_economics_events_kind_idx").on(table.businessId, table.eventKind, table.occurredAt), index("unit_economics_events_call_idx").on(table.callId).where(sql`${table.callId} is not null`)],
 );
 
 export const unitEconomicsRollups = pgTable(
@@ -2111,6 +2115,7 @@ export const lmcEvents = pgTable("lmc_events", {
   createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, table => [
   uniqueIndex("lmc_events_external_id_unique").on(table.tenantId,table.externalId),
+  index("lmc_events_lead_idx").on(table.tenantId,table.leadId,table.createdAt.desc()),
   foreignKey({ columns: [table.tenantId,table.leadId], foreignColumns: [lmcLeads.tenantId,lmcLeads.id], name: "lmc_events_lead_fk" }).onDelete("cascade"),
 ]);
 
@@ -2130,7 +2135,7 @@ export const lmcJobs = pgTable("lmc_jobs", {
   status: varchar("status", { length: 16 }).default("pending").notNull(), availableAt: timestamp("available_at", { withTimezone: true }).defaultNow().notNull(),
   leasedUntil: timestamp("leased_until", { withTimezone: true }), leaseToken: uuid("lease_token"), attempts: integer("attempts").default(0).notNull(), lastError: text("last_error"), ...timestamps,
 }, table => [
-  uniqueIndex("lmc_jobs_dedupe_unique").on(table.tenantId,table.dedupeKey), index("lmc_jobs_due_idx").on(table.status,table.availableAt,table.tenantId),
+  uniqueIndex("lmc_jobs_dedupe_unique").on(table.tenantId,table.dedupeKey), index("lmc_jobs_due_idx").on(table.status,table.availableAt,table.tenantId), index("lmc_jobs_lead_idx").on(table.tenantId,table.leadId),
   foreignKey({ columns: [table.tenantId,table.leadId], foreignColumns: [lmcLeads.tenantId,lmcLeads.id], name: "lmc_jobs_lead_fk" }).onDelete("cascade"),
 ]);
 

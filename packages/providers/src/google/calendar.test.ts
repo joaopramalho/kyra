@@ -164,3 +164,72 @@ describe("email calendar event identity",()=>{
     expect(new URL(String(request.mock.calls[0]?.[0])).searchParams.get("fields")).toContain("items(id,");
   });
 });
+
+describe("Google Calendar recovery", () => {
+  const provider = new GoogleCalendarProvider({ clientId: "client", clientSecret: "secret", redirectUri: "https://app.example/oauth" });
+  const event = { accessToken: "access", calendarId: "selected", clientEventId: "aabc", title: "Appointment", startsAt: "2030-01-09T14:00:00Z", endsAt: "2030-01-09T15:00:00Z" };
+  const status = (code: number) => new Response(null, { status: code });
+  const calls = (request: ReturnType<typeof vi.fn>) => request.mock.calls.map(([url, init]) => `${init.method ?? "GET"} ${new URL(String(url)).pathname.split("/events")[1] || "/"}`);
+
+  it("creates an event again when the stored one is gone", async () => {
+    for (const gone of [404, 410]) {
+      const request = vi.fn().mockResolvedValueOnce(status(gone)).mockResolvedValueOnce(Response.json({ id: "aabc" }));
+      vi.stubGlobal("fetch", request);
+      await expect(provider.upsertEvent({ ...event, eventId: "legacy" })).resolves.toEqual({ externalEventId: "aabc" });
+      expect(calls(request)).toEqual(["GET /legacy", "POST /"]);
+      expect(JSON.parse(String(request.mock.calls[1]?.[1].body))).toMatchObject({ id: "aabc" });
+    }
+  });
+
+  it("restores a deleted event that Google still returns", async () => {
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ id: "aabc", status: "cancelled" })).mockResolvedValueOnce(Response.json({ id: "aabc" }));
+    vi.stubGlobal("fetch", request);
+    await provider.upsertEvent({ ...event, eventId: "aabc" });
+    expect(JSON.parse(String(request.mock.calls[1]?.[1].body))).toMatchObject({ status: "confirmed" });
+  });
+
+  it("falls back to a second fixed id and stops when that one is gone too", async () => {
+    const request = vi.fn().mockResolvedValueOnce(status(404)).mockResolvedValueOnce(Response.json({ id: "aabcr" }));
+    vi.stubGlobal("fetch", request);
+    await expect(provider.upsertEvent({ ...event, eventId: "aabc" })).resolves.toEqual({ externalEventId: "aabcr" });
+    const never = vi.fn(async (_url: unknown, init: RequestInit) => status(init.method === "POST" ? 409 : 404));
+    vi.stubGlobal("fetch", never);
+    await expect(provider.upsertEvent({ ...event, eventId: "aabc" })).rejects.toMatchObject({ status: 410, accessDenied: false });
+    expect(calls(never)).toEqual(["GET /aabc", "POST /", "GET /aabcr"]);
+  });
+
+  it("tells a login or permission failure from one that passes on its own", async () => {
+    const limited = () => Response.json({ error: { errors: [{ reason: "rateLimitExceeded" }] } }, { status: 403 });
+    const denied = () => Response.json({ error: { errors: [{ reason: "requiredAccessLevel" }] } }, { status: 403 });
+    for (const [response, accessDenied] of [[() => status(401), true], [denied, true], [() => status(404), true], [limited, false], [() => status(429), false], [() => status(503), false]] as const) {
+      vi.stubGlobal("fetch", vi.fn(async () => response()));
+      await expect(provider.upsertEvent(event)).rejects.toMatchObject({ name: "GoogleCalendarRequestError", accessDenied });
+    }
+  });
+
+  it("does not ask the owner to reconnect when the app's own credentials are refused", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "invalid_client" }, { status: 401 })));
+    await expect(provider.refreshAccessToken({ refreshToken: "refresh" })).rejects.toMatchObject({ reconnectRequired: false });
+  });
+
+  it("lists every page of calendars", async () => {
+    const request = vi.fn().mockResolvedValueOnce(Response.json({ nextPageToken: "two", items: [{ id: "a", summary: "A" }] })).mockResolvedValueOnce(Response.json({ items: [{ id: "b", summary: "B" }] }));
+    vi.stubGlobal("fetch", request);
+    expect((await provider.listCalendars({ accessToken: "access" })).map((calendar) => calendar.id)).toEqual(["a", "b"]);
+    expect(new URL(String(request.mock.calls[1]?.[0])).searchParams.get("pageToken")).toBe("two");
+  });
+
+  it("puts a time limit on every request", async () => {
+    const request = vi.fn(async () => Response.json({ access_token: "t", expires_in: 60, sub: "account", items: [], id: "aabc" }));
+    vi.stubGlobal("fetch", request);
+    await provider.exchangeCode("code");
+    await provider.refreshAccessToken({ refreshToken: "refresh" });
+    await provider.getAccount({ accessToken: "access" });
+    await provider.listCalendars({ accessToken: "access" });
+    await provider.getBusyBlocks({ accessToken: "access", calendarId: "selected", startsAt: event.startsAt, endsAt: event.endsAt });
+    await provider.upsertEvent({ ...event, eventId: "aabc" });
+    await provider.deleteEvent({ accessToken: "access", calendarId: "selected", eventId: "aabc" });
+    expect(request).toHaveBeenCalledTimes(8);
+    for (const [, init] of request.mock.calls as unknown as Array<[unknown, RequestInit]>) expect(init.signal).toBeInstanceOf(AbortSignal);
+  });
+});

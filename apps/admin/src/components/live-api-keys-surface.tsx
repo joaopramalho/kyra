@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { apiKeyScopes, type ApiKeyScope } from "@lobbystack/shared";
 
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import { LoadError } from "@/components/load-error";
 import { SecretReveal } from "@/components/secret-reveal";
 import { SectionBlock } from "@/components/section-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -23,7 +24,7 @@ import { Surface } from "@/components/ui/surface";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { WorkspaceViewModel } from "@/lib/page-view-models";
-import { requestJson } from "@/lib/request-json";
+import { requestJson, saveErrorMessage } from "@/lib/request-json";
 
 type ApiKeyRecord = {
   id: string;
@@ -59,7 +60,7 @@ export function LiveApiKeysSurface() {
       setName("");
       await queryClient.invalidateQueries({ queryKey: ["api-keys", business?.businessId] });
     },
-    onError: (error) => toast.error(error.message),
+    onError: (error) => toast.error(saveErrorMessage(error, t("saveFailed"), i18n.language)),
   });
   const revoke = useMutation({
     mutationFn: (key: ApiKeyRecord) => requestJson(`/api/api-keys/${encodeURIComponent(key.id)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "DELETE" }),
@@ -84,7 +85,7 @@ export function LiveApiKeysSurface() {
         title={t("apiKeys.title")}
       >
         <Surface>
-          {keys.isLoading ? <div className="p-6"><Skeleton className="h-24 w-full rounded-xl" /></div> : rows.length === 0 ? (
+          {keys.isError && !keys.data ? <LoadError onRetry={() => void keys.refetch()} retrying={keys.isFetching} title={t("apiKeys.loadFailed")} /> : keys.isLoading ? <div className="p-6"><Skeleton className="h-24 w-full rounded-xl" /></div> : rows.length === 0 ? (
             <p className="type-body-muted p-6 text-center">{t("apiKeys.empty")}</p>
           ) : (
             <div className="overflow-x-auto">

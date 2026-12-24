@@ -12,6 +12,13 @@ type Harness = Awaited<ReturnType<typeof createLmcHarness>>;
 // when the request itself is healthy; keep the enclosing 180-second audit cap
 // while allowing an individual cold compile to finish deterministically.
 export const HTTP_AUDIT_REQUEST_TIMEOUT_MS = 30_000;
+
+/** Names the route and status when an answer isn't JSON, which a parse error alone would hide. */
+async function readJson(response: Response, route: string): Promise<unknown> {
+  return response.json().catch((error: unknown) => {
+    throw new Error(`HTTP_MUTATION_BODY_UNREADABLE:${route}:${response.status}:${error instanceof Error ? error.name : "unknown"}`);
+  });
+}
 type AuditRequest = (
   path: string,
   cookie?: string,
@@ -590,7 +597,7 @@ export async function probeEmailMutationContext({
       ownA.status === 200,
       `HTTP_MUTATION_OWN_A:${target.route}:${ownA.status}`,
     );
-    const ownData = (await ownA.json()) as {
+    const ownData = (await readJson(ownA, target.route)) as {
       id?: string;
       captureToken?: string;
     };
@@ -619,7 +626,7 @@ export async function probeEmailMutationContext({
     await confirm(
       b,
       other.id,
-      (await ownB.json()) as { id?: string; captureToken?: string },
+      (await readJson(ownB, target.route)) as { id?: string; captureToken?: string },
       "B",
     );
     check(
@@ -639,7 +646,7 @@ export async function probeEmailMutationContext({
           {},
           target.bodyA,
         ),
-        data = (await repeat.json()) as { id?: string };
+        data = (await readJson(repeat, target.route)) as { id?: string };
       check(
         repeat.status === 200 &&
           !!ownData.id &&

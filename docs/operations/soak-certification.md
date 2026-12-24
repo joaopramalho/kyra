@@ -87,9 +87,9 @@ pnpm exec tsx --tsconfig tsconfig.base.json scripts/operations/alert-firing-smok
   --confirmed-recovery=ReplacementOutboxDeadLettered,ReplacementWorkerJobFailures,ReplacementOutboxDispatcherUnavailable
 ```
 
-Liveness absence checks (`ops.service.health_check`) belong in Product Analytics absence alerts, because Error
-Tracking cannot notify on an event that never arrived. See
-[provider-failure error tracking](../telemetry/provider-failure-error-tracking.md).
+Liveness absence checks (`ops.service.health_check`) belong in Product Analytics absence alerts, because nothing
+else can notify on an event that never arrived. Provider failures appear as `provider_auth_failure` and
+`provider_outage` incidents in the operations console and its alert emails.
 
 ## Interpreting evidence
 

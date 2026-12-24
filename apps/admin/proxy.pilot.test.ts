@@ -26,6 +26,20 @@ it("denies inherited routes for every method before CSRF, locale redirects or ma
   }
 });
 
+it("gives a person on a closed or mistyped address a page with a way home", async () => {
+  const html = { accept: "text/html,application/xhtml+xml" };
+  const english = proxy(request("/settings/team", "GET", html));
+  expect(english.status).toBe(404);
+  expect(english.headers.get("cache-control")).toBe("no-store");
+  expect(await english.text()).toContain('<a href="/">Go to home</a>');
+  expect(await proxy(request("/nope", "GET", { ...html, cookie: "lobbystack.locale=fr" })).text()).toContain("Cette page n’existe pas");
+  for (const [path, method, headers] of [["/api/billing", "GET", html], ["/nope", "POST", html], ["/nope", "GET", {}], ["/nope", "GET", { ...html, "next-action": "x" }]] as const) {
+    const response = proxy(request(path, method, headers));
+    expect(response.status, `${method} ${path}`).toBe(404);
+    expect(await response.text()).toBe("");
+  }
+});
+
 it("allows concrete pilot actions while refusing other methods on allowed routes", () => {
   const tenant = "11111111-1111-4111-8111-111111111111";
   for (const [path, method] of [["/api/auth/sign-in/email", "POST"], ["/api/auth/two-factor/verify-totp", "POST"], ["/api/auth/get-session", "GET"], ["/api/businesses", "GET"], ["/api/businesses", "PATCH"], ["/api/leads", "GET"], ["/api/leads/lead/reply", "POST"], ["/api/leads/lead/automation", "PATCH"], ["/api/catalog", "GET"], ["/api/catalog", "POST"], [`/api/catalog/${tenant}`, "PATCH"], ["/api/business-hours", "GET"], ["/api/business-hours", "PUT"], ["/api/knowledge", "GET"], ["/api/knowledge", "POST"], [`/api/knowledge/${tenant}`, "GET"], ["/api/knowledge/snippets", "POST"], [`/api/knowledge/snippets/${tenant}`, "DELETE"], ["/api/uploads", "POST"], ["/api/uploads", "PUT"], ["/api/contacts", "GET"], [`/api/contacts/${tenant}`, "GET"], [`/api/contacts/${tenant}`, "PATCH"], ["/api/lmc/settings", "PUT"], ["/api/lmc/setup/calendar", "GET"], ["/api/lmc/setup/calendar", "PATCH"], ["/api/lmc/capture/opaque", "POST"], ["/api/lmc/capture/opaque", "OPTIONS"], ["/api/lmc/unsubscribe/opaque", "POST"], ["/api/webhooks/lmc-email", "POST"], ["/api/calendar/google/start", "GET"], ["/api/calendar/google/callback", "GET"], ["/api/integrations", "GET"], ["/api/integrations", "PATCH"], ["/api/integrations", "POST"], ["/api/integrations", "DELETE"], ["/api/internal/superadmin/overview", "GET"], ["/api/internal/superadmin/clients", "GET"], ["/api/internal/superadmin/clients", "POST"], [`/api/internal/superadmin/clients/${tenant}/draft`, "PUT"], [`/api/internal/superadmin/clients/${tenant}/invite`, "POST"], [`/api/internal/superadmin/clients/${tenant}/activation`, "GET"], [`/api/internal/superadmin/clients/${tenant}/activation`, "POST"], ["/api/team/accept", "POST"], ["/healthz", "HEAD"], ["/leads", "GET"], ["/contacts", "GET"], [`/contacts/${tenant}`, "GET"], ["/agent/knowledge", "GET"], ["/agent/services", "GET"], ["/setup-required", "GET"], ["/settings/email", "GET"], ["/settings/business", "GET"], ["/integrations", "GET"], ["/internal", "GET"], ["/internal/clients", "GET"], ["/internal/clients/new", "GET"], [`/internal/clients/${tenant}`, "GET"], ["/en/accept-invite", "GET"], ["/internal/mfa", "GET"]] as const) {
@@ -60,14 +74,17 @@ it("allows the voice surfaces and only the reviewed call API methods in the pilo
 
 it("allows every API call the open client console pages make", () => {
   const tenant = "11111111-1111-4111-8111-111111111111";
+  const clients = `/api/internal/superadmin/clients/${tenant}`;
   const directory = resolve(import.meta.dirname, "src/components");
-  const calls = readdirSync(directory)
-    .filter((name) => /^managed-.*\.tsx$/.test(name) && !name.endsWith(".test.tsx"))
-    .flatMap((name) => [...readFileSync(resolve(directory, name), "utf8").matchAll(/fetch\(\s*[`"](\/api\/[^`"]+)[`"](?:,\s*\{[^{}]*?method:\s*"([A-Z]+)")?/g)]
-      .map((match) => ({ name, method: match[2] ?? "GET", path: match[1]!.replace(/\?.*$/, "").replace(/\$\{[^}]+\}/g, tenant) })));
+  const calls = readdirSync(directory, { recursive: true, encoding: "utf8" })
+    .filter((name) => /^(?:managed-|operator\/)[^/]*\.tsx$/.test(name) && !name.endsWith(".test.tsx"))
+    .flatMap((name) => [...readFileSync(resolve(directory, name), "utf8").matchAll(/(?:fetch|requestJson(?:<[^(]*>)?)\(\s*[`"]((?:\/api\/|\$\{base\})[^`"]+)[`"](?:,\s*\{\s*method(?::\s*"([A-Z]+)"|(,)))?/g)]
+      // A shared helper passes the method in, and the phone section is the only one: it assigns, changes and removes.
+      .flatMap((match) => (match[3] ? ["PUT", "PATCH", "DELETE"] : [match[2] ?? "GET"]).map((method) => ({ name, method, path: match[1]!.replace("${base}", clients).replace(/\?.*$/, "").replace(/\$\{[^}]+\}/g, tenant) }))));
+  // The form and the checklist choose their address at run time.
+  calls.push({ name: "form", method: "POST", path: "/api/internal/superadmin/clients" }, { name: "form", method: "PUT", path: `${clients}/draft` }, { name: "checks", method: "PATCH", path: `${clients}/checklist` });
   expect(calls.length).toBeGreaterThanOrEqual(14);
   for (const { name, method, path } of calls) expect(proxy(request(path, method)).status, `${name}: ${method} ${path}`).toBe(200);
-  const clients = `/api/internal/superadmin/clients/${tenant}`;
   expect(proxy(request(`${clients}/limits`, "DELETE")).status).toBe(405);
   expect(proxy(request(`${clients}/unknown`, "PUT")).status).toBe(404);
   expect(proxy(request(`${clients}/phones`, "PUT", { origin: "https://foreign.invalid" })).status).toBe(403);

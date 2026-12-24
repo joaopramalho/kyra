@@ -1,21 +1,21 @@
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { twoFactor } from "better-auth/plugins/two-factor";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError,createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { runWithAdapter } from "@better-auth/core/context";
 import Redis from "ioredis";
 import { z } from "zod";
-import { createHash, randomUUID } from "node:crypto";
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { createHash,randomUUID } from "node:crypto";
+import { and,eq,isNotNull,sql } from "drizzle-orm";
 
-import { assertDatabaseRole, enqueueOutbox, withBusinessTransaction } from "@lobbystack/db";
-import { accounts, sessions, twoFactors, users, verifications } from "@lobbystack/db";
+import { assertDatabaseRole,enqueueOutbox,withBusinessTransaction } from "@lobbystack/db";
+import { accounts,sessions,twoFactors,users,verifications } from "@lobbystack/db";
 
 import { getDatabase } from "./databases";
-import { ensureMcpResource, isDisabledOAuthEndpoint, mcpOAuthPlugins, needsMcpResource, oauthProviderSchema, registrationWithApplicationType } from "./oauth-provider";
-import { hashReplacementPassword, isLegacyScryptHash, meetsPasswordRequirements, verifyLegacyPassword } from "./password";
-import { trustedClientIp, trustedClientIpFromHeaders, trustedClientIpHeader } from "./trusted-client-ip";
+import { ensureMcpResource,isDisabledOAuthEndpoint,mcpOAuthPlugins,needsMcpResource,oauthProviderSchema,registrationWithApplicationType } from "./oauth-provider";
+import { hashReplacementPassword,isLegacyScryptHash,meetsPasswordRequirements,verifyLegacyPassword } from "./password";
+import { trustedClientIp,trustedClientIpFromHeaders,trustedClientIpHeader } from "./trusted-client-ip";
 import { verifyTurnstileForSignUp } from "./turnstile";
 
 let instance: any;
@@ -207,6 +207,25 @@ export async function issueEmailVerificationCode(email: string, remoteIp?: strin
     const otp = await runWithAdapter(adapter, () => issuer.api.createVerificationOTP({ body: { email: normalizedEmail, type: "email-verification" } }));
     return await enqueueEmailVerificationCode({ userId: user.id, email: normalizedEmail, otp, issuanceId });
   });
+}
+
+export async function isUnverifiedEmail(email: string): Promise<boolean> {
+  const [user] = await getAuthDatabase().db.select({ emailVerified: users.emailVerified }).from(users).where(eq(users.email, email.trim().toLowerCase())).limit(1);
+  return user?.emailVerified === false;
+}
+
+/**
+ * Someone else may have signed up with this email first. The mailbox owner has
+ * just proved the email is theirs, so their password replaces any earlier one.
+ */
+export async function setPasswordAfterVerification(email: string, hash: string): Promise<void> {
+  const [user] = await getAuthDatabase().db.select({ id: users.id }).from(users).where(and(eq(users.email, email.trim().toLowerCase()), eq(users.emailVerified, true))).limit(1);
+  if (!user) return;
+  await getAuthDatabase().db.transaction(async (tx) => {
+    const updated = await tx.update(accounts).set({ password: hash, updatedAt: new Date() }).where(and(eq(accounts.userId, user.id), eq(accounts.providerId, "credential"))).returning({ id: accounts.id });
+    if (updated.length) await tx.update(users).set({ passwordHash: hash, passwordAlgorithm: "lobbystack-scrypt-v1", updatedAt: new Date() }).where(eq(users.id, user.id));
+  });
+  await (await getAuth().$context).internalAdapter.deleteUserSessions(user.id);
 }
 
 async function rehashLegacyPassword(userId: string, password: string): Promise<void> {
@@ -476,10 +495,3 @@ export async function getSession(headers: Headers): Promise<Session> {
   return (await getAuth().api.getSession({ headers })) as Session;
 }
 
-export async function requireSession(headers: Headers): Promise<NonNullable<Session>> {
-  const session = await getSession(headers);
-  if (!session) {
-    throw new Response("Unauthorized", { status: 401 });
-  }
-  return session;
-}

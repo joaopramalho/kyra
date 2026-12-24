@@ -77,8 +77,8 @@ export const ALERT_CONDITIONS: AlertCondition[] = [
 
 export type AbsenceCheck = { id: string; signal: string; guidance: string };
 
-// Error Tracking cannot notify on an event that never arrived; these belong in
-// Product Analytics absence alerts per docs/telemetry/provider-failure-error-tracking.md.
+// Nothing else can notify on an event that never arrived; these belong in
+// Product Analytics absence alerts. See docs/operations/soak-certification.md.
 export const HEARTBEAT_ABSENCE_CHECKS: AbsenceCheck[] = [
   {
     id: "service-health",
