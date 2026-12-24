@@ -21,3 +21,12 @@ The SAST audit flags the intentional `<script>` negative fixture in `scripts/pil
 Final verification: the unchanged exhaustive API/table test and both historical landing inventory tests passed together (three tests, zero skips/failures; exhaustive runtime 22.06s, original 120s timeout). Strict Semgrep passed 101 rules / 1,794 targets with zero findings/errors; the artifact verifier, HTTP checker, negative-fixture suite and Astro config are confirmed in scanned paths. Existing default ignore/large-file limits remain. The only new exact-rule annotation is the documented unserved negative-script fixture; no parser/rule/exclusion changes were made. Staged Gitleaks passed.
 
 Current gate update: actual [hosted pilot CI](https://github.com/joaopramalho/kyra/actions/runs/39903817220) subsequently passed with no skipped tests; see PILOT_CI.md and RELEASE_GATE.md. This supersedes the earlier hosted-CI pending notes in this historical checkpoint. Provider/DNS/legal/host configuration and actual deployment remain manual as described in STATUS.md.
+
+## Home page film (2026-12-24)
+
+This supersedes the "no JavaScript" and "18 files" statements above. The home page is now a scroll-driven scene, drawn on a canvas by one bundled script (`apps/landing/pilot/src/scripts/scene.ts`). Without JavaScript, or with reduced motion, the same markup reads as a normal page.
+
+- Scripts: only `index.html` may load a script, only from `/_astro/`, never inline. Every other page keeps `script-src 'none'` in its own CSP. The host header allows `'self'`, because it covers all paths. The gate rejects a script on another page, from another host, or that no page loads.
+- Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. The gate allows exactly that destination plus the sign-in link. It is an email link until a scheduling page exists.
+- Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
+- Unchanged: no forms, analytics or outbound connections, and all pages remain noindex.

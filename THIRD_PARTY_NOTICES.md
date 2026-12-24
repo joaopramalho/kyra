@@ -48,3 +48,11 @@ The pilot landing bundles the unmodified Geist Latin variable font from the inst
 - Copyright: Copyright 2024 The Geist Project Authors (https://github.com/vercel/geist-font.git)
 - License: SIL Open Font License 1.1
 - The complete font license is retained in `apps/landing/pilot-public/attributions/GEIST-OFL.txt` and included in the static artifact.
+
+## Geist Serif font
+
+The pilot landing bundles the unmodified Geist Serif Latin 400 font from the installed `@fontsource/geist-serif` package (5.2.2).
+
+- Copyright: Copyright (c) 2023 Vercel, in collaboration with basement.studio
+- License: SIL Open Font License 1.1
+- The complete font license is retained in `apps/landing/pilot-public/attributions/GEIST-SERIF-OFL.txt` and included in the static artifact.

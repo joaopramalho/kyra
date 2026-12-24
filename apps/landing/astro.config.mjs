@@ -12,5 +12,6 @@ export default defineConfig({
   trailingSlash: "always",
   devToolbar: { enabled: false },
   build: { inlineStylesheets: "never" },
-  vite: { plugins: [tailwindcss()] },
+  // The CSP allows external scripts only, so never inline small bundles.
+  vite: { plugins: [tailwindcss()], build: { assetsInlineLimit: 0 } },
 })
