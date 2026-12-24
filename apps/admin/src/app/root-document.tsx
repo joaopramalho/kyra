@@ -4,6 +4,7 @@ import { Providers } from "@/app/providers";
 import { resourcesForRoute } from "@/lib/i18n-resources";
 import type { SupportedLocale } from "@/lib/locale";
 import type { LocaleSource } from "@/lib/locale-request";
+import { themeScript } from "@/lib/theme-script";
 
 export const appMetadata = {
   title: brand.name,
@@ -26,6 +27,7 @@ export function RootDocument({
 }) {
   return (
     <html lang={locale} suppressHydrationWarning>
+      <head><script dangerouslySetInnerHTML={{ __html: themeScript }} /></head>
       <body>
         <Providers
           pilotMode={isPilotMode(process.env)}

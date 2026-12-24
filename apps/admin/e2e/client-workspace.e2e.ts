@@ -64,6 +64,7 @@ for (const viewport of viewports) {
       await settle(page);
       const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("[data-slot=sidebar-inset], main")].map((element) => element.scrollWidth)));
       expect(width, `${name} is wider than a ${viewport.width}px screen`).toBeLessThanOrEqual(viewport.width + 1);
+      await expect(page, name).toHaveTitle(/ · Lead My Company$/);
       problems.push(...(await pageProblems(page, viewport.name === "mobile")).map((problem) => `${name}: ${problem}`));
       await capture(page, `${name}-${viewport.name}`, size);
     }

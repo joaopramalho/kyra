@@ -32,15 +32,17 @@ function applyTheme(theme: Theme): ResolvedTheme {
 }
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("system");
+  const [theme, setThemeState] = useState<Theme | null>(null);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>("light");
 
   useEffect(() => {
     const storedTheme = window.localStorage.getItem(STORAGE_KEY);
-    if (isTheme(storedTheme)) setThemeState(storedTheme);
+    setThemeState(isTheme(storedTheme) ? storedTheme : "system");
   }, []);
 
   useEffect(() => {
+    // Until the saved choice is read, the page keeps what the script in <head> set.
+    if (!theme) return;
     const applyCurrentTheme = () => setResolvedTheme(applyTheme(theme));
     applyCurrentTheme();
 
@@ -57,7 +59,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     window.localStorage.setItem(STORAGE_KEY, nextTheme);
   }, []);
 
-  const value = useMemo(() => ({ theme, resolvedTheme, setTheme }), [theme, resolvedTheme, setTheme]);
+  const value = useMemo(() => ({ theme: theme ?? "system", resolvedTheme, setTheme }), [theme, resolvedTheme, setTheme]);
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }

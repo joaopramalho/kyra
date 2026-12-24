@@ -2,6 +2,8 @@ import type { Page } from "@playwright/test";
 
 /** What a person would trip over on the page as it stands: unnamed controls, cut-off or faint text, tiny touch targets. */
 export async function pageProblems(page: Page, touch: boolean): Promise<string[]> {
+  // Colours are only right once fades have finished. Spinners never do, so they don't count.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finished.catch(() => undefined))));
   return page.evaluate((checkTouch) => {
     const problems = new Set<string>();
     const canvas = document.createElement("canvas");
