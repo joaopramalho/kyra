@@ -266,18 +266,17 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const documentId = String(job.payload.documentId);
       const source = await loadKnowledgeSource(dependencies.domain.db, { businessId, documentId });
        if (!source || !dependencies.storage) return { status: "skipped", entityId: documentId };
-       let body: Uint8Array;
-       try {
-         body = await dependencies.storage.getObject({ key: source.objectKey });
-       } catch (error) {
-         await markKnowledgeDocumentFailed(dependencies.domain, { businessId, documentId });
-         throw error;
-       }
-         const extractionStartedAt = performance.now();
-         const text = await extractDocumentText({ body, contentType: source.contentType });
-         extractionDuration.record(performance.now() - extractionStartedAt, { content_type: source.contentType.split(";", 1)[0] ?? "unknown" });
-       const result = await indexKnowledgeText(dependencies, { businessId, documentId, text });
-       return { status: "completed", entityId: `${documentId}:${result.chunkCount}` };
+      try {
+        const body = await dependencies.storage.getObject({ key: source.objectKey });
+        const extractionStartedAt = performance.now();
+        const text = await extractDocumentText({ body, contentType: source.contentType });
+        extractionDuration.record(performance.now() - extractionStartedAt, { content_type: source.contentType.split(";", 1)[0] ?? "unknown" });
+        const result = await indexKnowledgeText(dependencies, { businessId, documentId, text, deferFailure: true });
+        return { status: "completed", entityId: `${documentId}:${result.chunkCount}` };
+      } catch (error) {
+        if (execution.isFinalAttempt !== false) await markKnowledgeDocumentFailed(dependencies.domain, { businessId, documentId, error: extractionFailureReason(error) });
+        throw error;
+      }
     }
     case "knowledge.crawlWebsite": {
       const url = String(job.payload.url ?? job.payload.websiteUrl ?? "").trim();
@@ -1019,6 +1018,14 @@ async function indexKnowledgeText(
   dependencies: WorkerDependencies,
   input: { businessId: string; documentId: string; text: string; websitePage?: { sourceUrl: string; title: string; sourceRevision: number }; deferFailure?: boolean },
 ): Promise<{ chunkCount: number }> {
+/** Shown to the owner next to the document, so it never carries a parser's own message. */
+function extractionFailureReason(error: unknown): string {
+  const message = error instanceof Error ? error.message : "";
+  if (message.startsWith("Scanned PDF OCR is limited") || message.startsWith("Knowledge embedding provider")) return message;
+  if (message.startsWith("Unsupported knowledge document content type")) return "This file type isn't supported.";
+  return "This file couldn't be read. It may be damaged or password protected.";
+}
+
   const chunks = chunkText(input.text);
   chunkCount.record(chunks.length, { operation: "knowledge.index" });
   if (!dependencies.embeddings) {
