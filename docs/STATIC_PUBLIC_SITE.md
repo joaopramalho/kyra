@@ -26,7 +26,8 @@ Current gate update: actual [hosted pilot CI](https://github.com/joaopramalho/ky
 
 This supersedes the "no JavaScript" and "18 files" statements above. The home page is now a scroll-driven scene, drawn on a canvas by one bundled script (`apps/landing/pilot/src/scripts/scene.ts`). Without JavaScript, or with reduced motion, the same markup reads as a normal page.
 
-- Scripts: only `index.html` may load a script, only from `/_astro/`, never inline. Every other page keeps `script-src 'none'` in its own CSP. The host header allows `'self'`, because it covers all paths. The gate rejects a script on another page, from another host, or that no page loads.
-- Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. The gate allows exactly that destination plus the sign-in link. It is an email link until a scheduling page exists.
+- Scripts: only the home and booking pages may load a script, only from `/_astro/`, never inline. Every other page keeps `script-src 'none'` in its own CSP. The host header allows `'self'`, because it covers all paths. The gate rejects a script on another page, from another host, or that no page loads.
+- Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. By default that is `/book/`, which writes an email request in the visitor's own mail app and sends nothing itself. To use a calendar service, put its URL there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
 - Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
+- Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values. There are seven pages.
 - Unchanged: no forms, analytics or outbound connections, and all pages remain noindex.

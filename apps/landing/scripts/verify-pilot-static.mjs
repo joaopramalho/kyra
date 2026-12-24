@@ -2,12 +2,12 @@ import { lstat, readdir, readFile } from "node:fs/promises";
 import { join, resolve, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
-import { bookingUrl } from "../pilot/site.config.mjs";
+import { bookingUrl, contactEmail, demoPhone } from "../pilot/site.config.mjs";
 
-export const pilotPages = ["404.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","terms/index.html"];
+export const pilotPages = ["404.html","book/index.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","terms/index.html"];
 const fonts = new Map([["fonts/geist-latin-wght-normal.woff2","apps/admin/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"],["fonts/geist-serif-latin-400-normal.woff2","apps/landing/node_modules/@fontsource/geist-serif/files/geist-serif-latin-400-normal.woff2"]]);
-// The home page may load its own bundled scene script. Every other page stays script-free.
-const scriptPage = "index.html";
+// These pages load one bundled script each. Every other page stays script-free.
+const scriptPages = new Set(["index.html","book/index.html"]);
 const scriptFile = /^_astro\/[a-zA-Z0-9_.-]+\.js$/;
 const attributionFiles = new Map([["attributions/LICENSE.txt","LICENSE"],["attributions/NOTICE.txt","NOTICE"],["attributions/THIRD_PARTY_NOTICES.txt","THIRD_PARTY_NOTICES.md"],["attributions/GEIST-SERIF-OFL.txt","apps/landing/node_modules/@fontsource/geist-serif/LICENSE"],["attributions/GEIST-OFL.txt","apps/admin/node_modules/@fontsource-variable/geist/LICENSE"]]);
 const upstream = /lobbystack|kyra|key 20 consultations|app\.cal\.com|cal\.com\/|posthog|cloudflareinsights|pravatar|unsplash|30 browser voice minutes|unlimited concurrent calls|24\/7|free trial/i;
@@ -50,7 +50,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
     if(!value||value.startsWith("#"))return;
     let url;
     try{url=new URL(value,new URL(from==="index.html"?"/":`/${from}`,site));}catch{fail(`INVALID_STATIC_REFERENCE:${from}`);}
-    if(allowApp&&(url.href===app||url.href===new URL(bookingUrl).href))return;
+    if(allowApp&&[app,new URL(bookingUrl,site).href,`mailto:${contactEmail}`,demoPhone.href].includes(url.href)&&url.origin!==site)return;
     if(url.origin!==site||url.username||url.password)fail(`EXTERNAL_STATIC_REFERENCE:${from}`);
     const target=htmlPath(decodeURIComponent(url.pathname));
     if(!fileSet.has(target))fail(`MISSING_STATIC_REFERENCE:${from}:${target}`);
@@ -80,7 +80,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
       if(node.tagName==="script"){
         const attributes=Object.fromEntries((node.attrs??[]).map(attr=>[attr.name,attr.value]));
         const source=(attributes.src??"").slice(1);
-        if(file!==scriptPage||attributes.type!=="module"||!scriptFile.test(source)||(node.childNodes??[]).length)fail(`ACTIVE_PUBLIC_ELEMENT:${file}`);
+        if(!scriptPages.has(file)||attributes.type!=="module"||!scriptFile.test(source)||(node.childNodes??[]).length)fail(`ACTIVE_PUBLIC_ELEMENT:${file}`);
         loadedScripts.add(source);
       }
       if(["style","iframe","form","object","embed"].includes(node.tagName))fail(`ACTIVE_PUBLIC_ELEMENT:${file}`);
@@ -90,12 +90,16 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
       }
       const attrs=Object.fromEntries((node.attrs??[]).map(attr=>[attr.name,attr.value]));
       if(node.tagName==="meta"&&attrs.name==="robots"&&attrs.content?.includes("noindex"))noindex=true;
-      if(node.tagName==="meta"&&attrs["http-equiv"]?.toLowerCase()==="content-security-policy"&&attrs.content?.includes(`script-src ${file===scriptPage?"'self'":"'none'"};`)&&attrs.content?.includes("connect-src 'none'")&&attrs.content?.includes("form-action 'none'"))csp=true;
+      if(node.tagName==="meta"&&attrs["http-equiv"]?.toLowerCase()==="content-security-policy"&&attrs.content?.includes(`script-src ${scriptPages.has(file)?"'self'":"'none'"};`)&&attrs.content?.includes("connect-src 'none'")&&attrs.content?.includes("form-action 'none'"))csp=true;
     });
     if(h1!==1||!noindex||!csp)fail(`MISSING_PILOT_PAGE_CONTROL:${file}`);
-    if(["contact/index.html","cookie-policy/index.html"].includes(file)){
+    if(file==="cookie-policy/index.html"){
       if(!text.includes("[FILL]"))fail(`MISSING_LMC_PLACEHOLDER:${file}`);
       placeholderPages++;
+    }
+    if(file==="contact/index.html"){
+      if(text.includes("[FILL]"))fail(`UNRESOLVED_CONTACT_PLACEHOLDER:${file}`);
+      for(const required of ["BONSES INOVA SIMPLES (I.S.)","68.814.207/0001-33","22790-735",contactEmail,demoPhone.href])if(!text.includes(required))fail(`MISSING_CONTACT_DETAIL:${file}:${required}`);
     }
     if(["privacy/index.html","terms/index.html"].includes(file)){
       if(text.includes("[FILL]"))fail(`UNRESOLVED_LEGAL_PLACEHOLDER:${file}`);

@@ -7,10 +7,10 @@ import test from "node:test";
 import { verifyPilotStatic } from "./verify-pilot-static.mjs";
 
 const source=fileURLToPath(new URL("../dist",import.meta.url));
-test("published pilot artifact has six pages, two remaining placeholder pages and preserved attribution",async()=>{
+test("published pilot artifact has seven pages, one remaining placeholder page and preserved attribution",async()=>{
   const report=await verifyPilotStatic(source);
-  assert.equal(report.pages,6);assert.equal(report.placeholderPages,2);assert.equal(report.requiredAttributions,5);
-  assert.equal(report.scripts,1);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
+  assert.equal(report.pages,7);assert.equal(report.placeholderPages,1);assert.equal(report.requiredAttributions,5);
+  assert.equal(report.scripts,2);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
 });
 
 for(const [name,mutate,reason] of [
@@ -26,7 +26,9 @@ for(const [name,mutate,reason] of [
   ["a script on another host",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace(/src="\/_astro\/([^"]+\.js)"/,'src="https://example.invalid/_astro/$1"'));},/ACTIVE_PUBLIC_ELEMENT/],
   ["inherited company claims",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8"))+"LobbyStack");},/INHERITED_PUBLIC_TEXT/],
   ["external images",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace("/brand/lmc-logo.svg","https://example.invalid/logo.svg"));},/EXTERNAL_STATIC_REFERENCE/],
-  ["removed placeholders",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("[FILL]","Example"));},/MISSING_LMC_PLACEHOLDER/],
+  ["removed placeholders",async root=>{const file=join(root,"cookie-policy/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("[FILL]","Example"));},/MISSING_LMC_PLACEHOLDER/],
+  ["a changed contact detail",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("tel:+17542191002","tel:+15550100"));},/EXTERNAL_STATIC_REFERENCE/],
+  ["a missing company address",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("22790-735",""));},/MISSING_CONTACT_DETAIL/],
   ["unresolved legal placeholder",async root=>{const file=join(root,"terms/index.html");await writeFile(file,(await readFile(file,"utf8")).replace("Terms and Conditions","[FILL]"));},/UNRESOLVED_LEGAL_PLACEHOLDER/],
   ["missing required SMS disclosure",async root=>{const file=join(root,"privacy/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("STOP","REMOVED"));},/MISSING_LEGAL_DISCLOSURE/],
   ["changed license notices",async root=>writeFile(join(root,"attributions/NOTICE.txt"),"Changed notice"),/ALTERED_REQUIRED_ATTRIBUTION/],

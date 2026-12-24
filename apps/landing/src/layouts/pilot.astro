@@ -6,7 +6,7 @@ import { bookingUrl, signInUrl } from "../../pilot/site.config.mjs"
 interface Props { title: string; description: string; interactive?: boolean }
 const { title, description, interactive = false } = Astro.props
 const canonicalPath = Astro.url.pathname === "/404/" ? "/404.html" : Astro.url.pathname
-// Only a page that ships the bundled scene script may run it.
+// Only pages that ship a bundled script may run one.
 const scriptSource = interactive ? "'self'" : "'none'"
 const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'`
 ---
@@ -46,7 +46,7 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
     --background: var(--night); --foreground: #fff; --muted-foreground: var(--mist); --border: #1f2a4a;
     --gutter: clamp(20px, 5vw, 80px);
   }
-  :global(html) { color-scheme: dark; background: var(--night); }
+  :global(html) { scroll-padding-top: 96px; color-scheme: dark; background: var(--night); }
   :global(body) { margin: 0; color: var(--foreground); background: var(--night); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   :global(a:focus-visible) { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
   :global(.button) { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border-radius: 999px; background: #fff; color: var(--night); font-size: 15px; font-weight: 600; text-decoration: none; white-space: nowrap; transition: background-color 160ms var(--ease-out); }

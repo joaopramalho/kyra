@@ -2,7 +2,7 @@
 import Layout from "@/layouts/pilot.astro"
 import LogoSymbol from "../components/LogoSymbol.astro"
 import LogoWordmark from "../components/LogoWordmark.astro"
-import { bookingUrl } from "../../site.config.mjs"
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
 
 // [speaker, line]. scene.ts owns when each line is on screen.
 const lines = [
@@ -30,7 +30,7 @@ const fields = [
         <h1><span class="missed" data-missed>Every missed call</span> <span class="next" data-next><span class="lead-in">could be your</span> <span class="payoff">next job.</span></span></h1>
         <div class="pitch" data-pitch>
           <p>You’re on a job and the phone rings. We answer it, get the details and send you the lead.</p>
-          <a class="button" href={bookingUrl}>Book a demo</a>
+          <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
         </div>
         <div class="dial" data-ring aria-hidden="true">
           <svg data-handset viewBox="0 0 24 24"><path d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
@@ -63,7 +63,7 @@ const fields = [
 
   <section class="close">
     <h2><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
-    <a class="button" href={bookingUrl}>Book a demo</a>
+    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
   </section>
 </Layout>
 <script>import "../scripts/scene.ts"</script>
@@ -79,6 +79,9 @@ const fields = [
   .payoff { display: block; font-family: var(--font-serif); font-weight: 400; font-size: 1.55em; line-height: 0.92; letter-spacing: -0.03em; max-width: 3em; }
   .pitch { margin-top: 32px; }
   .pitch p { max-width: 26em; margin: 0 0 24px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; color: var(--mist); }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 24px; }
+  .try { display: inline-flex; flex-wrap: wrap; align-items: center; column-gap: 6px; min-height: 44px; color: var(--mist); font-size: 16px; text-decoration: none; }
+  .try span { color: #fff; font-weight: 600; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 5px; }
   .dial { width: min(72vw, 400px); aspect-ratio: 1; margin: 64px auto 0; position: relative; display: grid; place-content: center; justify-items: center; }
   .dial::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: repeating-conic-gradient(var(--signal) 0 2deg, transparent 2deg 4deg); mask: radial-gradient(closest-side, transparent 72%, #000 72.5%); }
   .dial svg { width: 22%; min-width: 48px; fill: #fff; }
@@ -141,4 +144,5 @@ const fields = [
     .playing .callback { right: auto; left: 0; bottom: calc(100% + 24px); width: 100%; }
     dl div { padding: clamp(4px, 0.9svh, 10px) 0; }
   }
+  @media (max-width: 760px) and (max-height: 700px) { .playing .dial { width: min(50vw, 28svh); } .playing .dial .calls { margin-top: 0; font-size: 13px; } .playing .dial svg { min-width: 36px; } }
 </style>
