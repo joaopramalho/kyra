@@ -1,9 +1,12 @@
 {
   "page": {
-    "title": "Customers",
-    "description": "Everyone who has called or booked.",
+    "title": "Leads",
+    "description": "Everyone who got in touch, whether they called, texted, chatted or emailed.",
     "searchPlaceholder": "Name, phone or email",
-    "loadFailed": "Customers couldn't load"
+    "loadFailed": "Your leads couldn't load",
+    "recent": "{{people}} in the last 30 days, {{booked}} booked.",
+    "people_one": "{{count}} new person got in touch",
+    "people_other": "{{count}} new people got in touch"
   },
   "table": {
     "contact": "Contact",
@@ -12,8 +15,8 @@
     "appointments": "Appointments",
     "lastInteraction": "Last interaction",
     "messages": "{{count}} messages",
-    "unknownContact": "Unknown customer",
-    "empty": "No customers match",
+    "unknownContact": "Unknown caller",
+    "empty": "No leads match",
     "status": {
       "blocked": "Blocked"
     },
@@ -31,12 +34,12 @@
       "unblockConfirm": "Unblock caller",
       "unblockSuccess": "Contact unblocked.",
       "updateFailed": "Couldn't update the block state.",
-      "deleteContact": "Delete customer",
-      "deleteTitle": "Delete this customer?",
-      "deleteDescription": "They will be removed from your customer list for good.",
-      "deleteConfirm": "Delete customer",
+      "deleteContact": "Delete lead",
+      "deleteTitle": "Delete this lead?",
+      "deleteDescription": "They will be removed from your list for good.",
+      "deleteConfirm": "Delete lead",
       "deleteCancel": "Cancel",
-      "deleteFailed": "The customer wasn't deleted. Try again.",
+      "deleteFailed": "The lead wasn't deleted. Try again.",
       "call": "Call {{name}}",
       "blockFailed": "That didn't save. Try again."
     },
@@ -48,13 +51,13 @@
     "lastSeen": "Last contact {{time}}",
     "hiddenNumber": "Hidden number",
     "emptySearchHint": "Try part of the name, number or email.",
-    "emptyTitle": "No customers yet",
-    "emptyHint": "Callers are added here automatically after their first call."
+    "emptyTitle": "No leads yet",
+    "emptyHint": "Everyone your receptionist talks to appears here, even if they don't book."
   },
   "detail": {
-    "backToList": "All customers",
-    "unknownContact": "Unknown customer",
-    "notFound": "This customer isn't here",
+    "backToList": "All leads",
+    "unknownContact": "Unknown caller",
+    "notFound": "This lead isn't here",
     "notFoundDescription": "They may have been deleted, or they belong to another business.",
     "metadata": {
       "phone": "Phone",
@@ -104,7 +107,8 @@
       "appointmentScheduled": "Appointment",
       "withStaff": "with {{staff}}",
       "emailInbound": "Emailed you",
-      "emailOutbound": "You emailed them"
+      "emailOutbound": "You emailed them",
+      "noSubject": "No subject"
     },
     "appointments": {
       "empty": "No appointments for this contact.",
@@ -164,11 +168,12 @@
       "createdAt": "Created",
       "notSet": "—"
     },
-    "loadFailed": "This customer couldn't load",
-    "summary": "{{calls}}, {{visits}}. Customer since {{date}}.",
+    "loadFailed": "This lead couldn't load",
+    "summary": "{{calls}}, {{visits}}. First in touch {{date}}.",
     "upcomingTitle": "Coming up",
     "historyTitle": "History",
-    "visitLine": "{{time}} with {{staff}}"
+    "visitLine": "{{time}} with {{staff}}",
+    "firstContact": "First in touch {{date}}."
   },
   "pagination": {
     "rowsPerPage": "Rows per page",
@@ -178,5 +183,53 @@
     "nextPage": "Go to next page",
     "lastPage": "Go to last page",
     "goToPage": "Go to page {{page}}"
+  },
+  "status": {
+    "needs_reply": "Needs a reply",
+    "open": "Not booked",
+    "booked": "Booked",
+    "won": "Won",
+    "lost": "Lost",
+    "blocked": "Blocked"
+  },
+  "source": {
+    "call": "Phone call",
+    "sms": "Text message",
+    "web_chat": "Website chat",
+    "email": "Email",
+    "none": "Added by hand"
+  },
+  "filters": {
+    "label": "Show leads by status",
+    "all": "All",
+    "needs_reply": "Needs a reply",
+    "open": "Not booked",
+    "booked": "Booked",
+    "won": "Won",
+    "clear": "Clear search",
+    "empty": {
+      "needs_reply": "Nobody is waiting for a reply",
+      "open": "Everyone has booked or been closed",
+      "booked": "No booked leads right now",
+      "won": "No leads marked as won yet"
+    }
+  },
+  "outcome": {
+    "question": "Did you get the job?",
+    "markWon": "Mark as won",
+    "markLost": "Mark as lost",
+    "reopen": "Reopen lead",
+    "failed": "That didn't save. Try again."
+  },
+  "samePerson": {
+    "title": "Is this the same person?",
+    "phone": "{{person}} wrote this phone number in an email.",
+    "name": "{{person}} has the same name.",
+    "person": "{{name}} ({{contact}})",
+    "view": "View",
+    "combine": "Combine",
+    "confirm": "Everything from {{person}} will move into one lead. This can't be undone, so only combine them if you're sure.",
+    "done": "Now one lead",
+    "failed": "They weren't combined. Try again."
   }
 }

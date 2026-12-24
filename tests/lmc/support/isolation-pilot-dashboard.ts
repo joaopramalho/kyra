@@ -232,6 +232,16 @@ export async function probePilotDashboardContext(context: HttpAuditContext) {
   const contactPatch = await request(contactPath, cookieA, a.tenantId, "PATCH", {}, { smsBlocked: true });
   check(contactPatch.status === 200, `PILOT_DASHBOARD_CONTACT_PATCH:${contactPatch.status}`);
   await contactPatch.arrayBuffer();
+  // Neither a verdict nor a merge may reach into another business, from either side.
+  const foreignOutcome = await request(contactPath, cookieB, b.tenantId, "PATCH", {}, { outcome: "won" });
+  check(foreignOutcome.status === 404, `PILOT_DASHBOARD_CONTACT_FOREIGN_OUTCOME:${foreignOutcome.status}`);
+  await foreignOutcome.arrayBuffer();
+  const foreignCombine = await request(contactPath, cookieA, a.tenantId, "PATCH", {}, { combineWith: contactBId });
+  check(foreignCombine.status === 404 || foreignCombine.status === 409, `PILOT_DASHBOARD_CONTACT_FOREIGN_COMBINE:${foreignCombine.status}`);
+  await foreignCombine.arrayBuffer();
+  const untouched = await request(`/api/contacts/${contactBId}`, cookieB, b.tenantId);
+  check(untouched.status === 200, `PILOT_DASHBOARD_CONTACT_FOREIGN_COMBINE_KEPT:${untouched.status}`);
+  await untouched.arrayBuffer();
   probed.push("PATCH /api/contacts/[contactId]");
 
   const contactDelete = await request(contactPath, cookieA, a.tenantId, "DELETE", {}, {});

@@ -10,11 +10,11 @@
     "appointments": "Rendez-vous",
     "messages": "Messages",
     "agent": "Agent",
-    "contacts": "Clients",
+    "contacts": "Prospects",
     "analytics": "Analytique",
     "affiliate": "Programme d'affiliation",
     "settings": "Réglages",
-    "leads": "Prospects par courriel",
+    "leads": "Boîte courriel",
     "emailSettings": "Agent e-mail",
     "receptionist": "Réceptionniste",
     "business": "Entreprise",
@@ -29,7 +29,7 @@
     "pagesPlaceholder": "Trouver une page",
     "pages": "Pages",
     "unnamed": "Appelant inconnu",
-    "failed": "Impossible de rechercher les clients. Vérifiez votre connexion et réessayez.",
+    "failed": "Impossible de rechercher les prospects. Vérifiez votre connexion et réessayez.",
     "searching": "Recherche…"
   },
   "sidebar": {

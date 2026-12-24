@@ -10,11 +10,11 @@
     "appointments": "Appointments",
     "messages": "Messages",
     "agent": "Agent",
-    "contacts": "Customers",
+    "contacts": "Leads",
     "analytics": "Analytics",
     "affiliate": "Affiliate Program",
     "settings": "Settings",
-    "leads": "Email leads",
+    "leads": "Email inbox",
     "emailSettings": "Email agent",
     "receptionist": "Receptionist",
     "business": "Business",
@@ -24,12 +24,12 @@
   },
   "search": {
     "none": "Nothing found. Try a shorter name or part of the number.",
-    "placeholder": "Customer name, phone number or page",
+    "placeholder": "Lead name, phone number or page",
     "open": "Search",
     "pagesPlaceholder": "Find a page",
     "pages": "Pages",
     "unnamed": "Unknown caller",
-    "failed": "Customers couldn't be searched. Check your connection and try again.",
+    "failed": "Leads couldn't be searched. Check your connection and try again.",
     "searching": "Searching…"
   },
   "sidebar": {

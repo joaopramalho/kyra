@@ -11,6 +11,7 @@ export * from "./catalog";
 export * from "./service-intake";
 export * from "./compliance";
 export * from "./contacts";
+export * from "./leads";
 export * from "./context";
 export * from "./conversations";
 export * from "./demos";

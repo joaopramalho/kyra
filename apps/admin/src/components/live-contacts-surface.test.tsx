@@ -21,7 +21,7 @@ function setup(deleteError?: string) {
     if (init?.method === "DELETE") return Response.json(deleteError ? { error: deleteError } : { ok: true }, { status: deleteError ? 409 : 200 });
     const params = new URL(url, "https://example.invalid").searchParams;
     const offset = Number(params.get("offset")); const search = params.get("search");
-    return Response.json({ contacts: [{ id: `contact-${offset}`, name: search ? "Matching contact beyond first 100" : `Contact ${offset + 1}`, phone: "+14155550100", email: null, operatorBlockedAt: null, createdAt: "2026-09-01T12:00:00Z", updatedAt: "2026-09-04T12:00:00Z", lastInteractionAt: "2026-09-02T12:00:00Z", callCount: 2, messageCount: 0, appointmentCount: 0 }], pagination: { total: search ? 1 : 101 } });
+    return Response.json({ contacts: [{ id: `contact-${offset}`, name: search ? "Matching contact beyond first 100" : `Contact ${offset + 1}`, phone: "+14155550100", email: null, operatorBlockedAt: null, status: params.get("status") ?? "open", sources: ["call", "email"], lastCall: { outcome: { kind: "summary", summary: "Asked about a new furnace" }, disposition: null }, lastEmailSubject: null, createdAt: "2026-09-01T12:00:00Z", updatedAt: "2026-09-04T12:00:00Z", lastInteractionAt: "2026-09-02T12:00:00Z", callCount: 2, messageCount: 0, appointmentCount: 0 }], counts: { all: 101, needs_reply: 2, open: 99, booked: 0, won: 0, lost: 0, blocked: 0 }, recent: { added: 3, booked: 1 }, pagination: { total: search ? 1 : 101 } });
   });
   vi.stubGlobal("fetch", fetchMock);
   const view = render(<QueryClientProvider client={client}><LiveContactsSurface /></QueryClientProvider>);
@@ -66,5 +66,26 @@ describe("contact list parity and pagination", () => {
     setup();
     await userEvent.click(await screen.findByText("Contact 1"));
     telemetryRef.current!.expectEvent("web.contacts.contact_opened", { businessId: "business", contactId: "contact-0" });
+  });
+  it("shows how each lead got in touch, what they wanted and where they stand", async () => {
+    setup();
+    expect(await screen.findByText("Asked about a new furnace")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "source.call and source.email" })).toBeTruthy();
+    expect(screen.getByText("status.open")).toBeTruthy();
+  });
+  it("filters the whole list on the server and starts again at the first page", async () => {
+    const { fetchMock } = setup();
+    await screen.findByText("Contact 1");
+    await userEvent.click(screen.getByRole("button", { name: "pagination.lastPage" }));
+    await screen.findByText("Contact 101");
+    await userEvent.click(screen.getByRole("button", { name: /filters.needs_reply/ }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url.includes("offset=0") && url.includes("status=needs_reply"))).toBe(true));
+    expect(await screen.findByText("status.needs_reply")).toBeTruthy();
+  });
+  it("saves the owner's verdict", async () => {
+    const { fetchMock } = setup();
+    await userEvent.click(await screen.findByRole("button", { name: "table.actions.moreOptions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "outcome.markWon" }));
+    await waitFor(() => expect(fetchMock.mock.calls.find(([, init]) => init?.method === "PATCH")?.[1]?.body).toBe(JSON.stringify({ outcome: "won" })));
   });
 });
