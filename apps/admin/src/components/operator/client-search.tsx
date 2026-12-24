@@ -6,6 +6,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { requestJson } from "@/lib/request-json";
@@ -50,9 +51,9 @@ export function ClientSearch() {
   }
 
   return <>
-    <button aria-label={t("search.open")} className="flex h-9 items-center gap-2 rounded-xl border bg-card px-3 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { setTerm(""); setOpen(true); }} type="button">
-      <Search aria-hidden="true" className="size-4" /><span className="hidden lg:inline">{t("search.open")}</span><kbd className="hidden font-sans text-xs lg:inline">⌘K</kbd>
-    </button>
+    <Button aria-label={t("search.open")} className="text-muted-foreground" onClick={() => { setTerm(""); setOpen(true); }} type="button" variant="outline">
+      <Search aria-hidden="true" /><span className="hidden lg:inline">{t("search.open")}</span><kbd className="hidden font-sans text-xs lg:inline">⌘K</kbd>
+    </Button>
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogContent>
         <DialogTitle>{t("search.open")}</DialogTitle>
