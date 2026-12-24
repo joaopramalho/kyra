@@ -164,7 +164,7 @@ test("operator authentication, workspace access, isolation, and revocation", asy
   await expect(page).toHaveURL("/agent");
   await page.goto("/appointments");
   await expect(page.getByRole("heading", { name: "Appointments", exact: true })).toBeVisible();
-  await expect(page.getByText("No upcoming appointments.")).toBeVisible();
+  await expect(page.getByText("No visits coming up")).toBeVisible();
   await page.goto("/demos");
   await expect(page.getByRole("heading", { name: "Prospect demos", exact: true })).toBeVisible();
   await expect(page.getByText("Prepare a demo", { exact: true })).toBeVisible();
