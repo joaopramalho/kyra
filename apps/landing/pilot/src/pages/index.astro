@@ -6,6 +6,7 @@ import Calculator from "../components/Calculator.astro"
 import Trades from "../components/Trades.astro"
 import Steps from "../components/Steps.astro"
 import Questions from "../components/Questions.astro"
+import WatchFilm from "../components/WatchFilm.astro"
 import { bookingUrl, demoPhone } from "../../site.config.mjs"
 
 // [speaker, line]. scene.ts owns when each line is on screen.
@@ -72,12 +73,13 @@ const fields = [
 
   <section class="close">
     <h2><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
-    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
+    <div class="actions"><a class="button" href={bookingUrl}>Book a demo</a><WatchFilm /><a class="try" href={demoPhone.href}>Hear it answer: <span>{demoPhone.label}</span></a></div>
   </section>
 </Layout>
 <script>
   import "../scripts/scene.ts"
   import "../scripts/calculator.ts"
+  import "../scripts/film.ts"
 </script>
 <style>
   /* Base styles are the still version: no script or reduced motion. The

@@ -31,6 +31,7 @@ This supersedes the "no JavaScript" and "18 files" statements above. The home pa
 - Links: "Book a demo" points at `bookingUrl` in `apps/landing/pilot/site.config.mjs`. That is the Google Calendar booking page, which opens on Google's site; its hours and form are managed there. The gate allows exactly that destination, the sign-in link, the contact email and the public demo line.
 - Assets: Geist Serif (OFL 1.1) joins Geist, with its license in `attributions/`. The logo and favicon are the approved artwork.
 - Contact: the page now carries the same company details as the terms, so only the cookie policy still has `[FILL]` values.
+- Film: `film/` holds the brand film at 16:9 and 9:16, 720p and about 3 MB each. Nothing downloads until a visitor presses play; upright screens get the 9:16 cut.
 - Unchanged: no forms, analytics or outbound connections.
 
 ## Publishing
@@ -40,6 +41,6 @@ This section supersedes the noindex, robots and `[FILL]` notes above.
 - `Dockerfile.landing` builds the site, runs the gate and starts `apps/landing/server.mjs`, a small server with no dependencies, environment variables or secrets. It applies `_headers` and `_redirects`, sends `www` to the bare domain, answers `/health` and returns a real 404.
 - Pages are indexable, with `sitemap.xml` and a link-preview image (`brand/share.png`). The server adds `noindex` on every host except `leadmycompany.com`, so a preview address stays out of search. Only `404.html` is noindex in the HTML.
 - The gate now rejects any `[FILL]`, a blocked robots file, a stale sitemap or a noindex page.
-- Railway: create a service from this repository with `Dockerfile.landing` and health check `/health`. Set its watch paths to `/apps/landing/**`, `/packages/shared/**`, `/pnpm-lock.yaml` and `/Dockerfile.landing`. Check it on its Railway address, then move `leadmycompany.com` from `lmc-legal`. Keep `lmc-legal` running until the new site is confirmed: moving the domain back is the rollback.
-- The terms and privacy text was compared with the text live on `lmc-legal` on 2026-12-24 and matches.
+- Railway: the `lmc-legal` service serves `leadmycompany.com` from this repository since 2026-12-24, using `Dockerfile.landing`, port 3000 and health check `/health`. Its watch paths are `/apps/landing/**`, `/packages/shared/**`, `/pnpm-lock.yaml` and `/Dockerfile.landing`, so a push to `lmc/v1` that touches them goes live. To return to the earlier legal-only page, roll back to the deployment of 2026-11-17.
+- The terms and privacy text was compared with the earlier legal-only page on 2026-12-24 and matches.
 - `admin`, the worker and `migrator` have no watch paths, so every push to `lmc/v1` redeploys them, including pushes that only change this site.

@@ -9,6 +9,8 @@ const fonts = new Map([["fonts/geist-latin-wght-normal.woff2","apps/admin/node_m
 // The home page may load its own bundled scene script. Every other page stays script-free.
 const scriptPages = new Set(["index.html"]);
 const scriptFile = /^_astro\/[a-zA-Z0-9_.-]+\.js$/;
+// The brand film, loaded only when a visitor plays it.
+const films = ["film/lmc-film-tall.mp4","film/lmc-film-wide.mp4"];
 const attributionFiles = new Map([["attributions/LICENSE.txt","LICENSE"],["attributions/NOTICE.txt","NOTICE"],["attributions/THIRD_PARTY_NOTICES.txt","THIRD_PARTY_NOTICES.md"],["attributions/GEIST-SERIF-OFL.txt","apps/landing/node_modules/@fontsource/geist-serif/LICENSE"],["attributions/GEIST-OFL.txt","apps/admin/node_modules/@fontsource-variable/geist/LICENSE"]]);
 const upstream = /lobbystack|kyra|key 20 consultations|app\.cal\.com|cal\.com\/|posthog|cloudflareinsights|pravatar|unsplash|30 browser voice minutes|unlimited concurrent calls|24\/7|free trial/i;
 const site = "https://leadmycompany.com";
@@ -30,7 +32,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
         await walk(path);continue;
       }
       if(!info.isFile())fail(`NON_FILE_IN_STATIC_ARTIFACT:${label}`);
-      if(!/\.(?:html|css|svg|woff2?|txt)$/.test(name)&&!["_headers","_redirects"].includes(name)&&!["sitemap.xml","brand/share.png"].includes(label)&&!scriptFile.test(label))fail(`UNEXPECTED_STATIC_FILE:${label}`);
+      if(!/\.(?:html|css|svg|woff2?|txt)$/.test(name)&&!["_headers","_redirects"].includes(name)&&!["sitemap.xml","brand/share.png",...films].includes(label)&&!scriptFile.test(label))fail(`UNEXPECTED_STATIC_FILE:${label}`);
       if(upstream.test(label))fail(`INHERITED_ASSET_NAME:${label}`);
       files.push(label);
     }
@@ -39,7 +41,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
   const html=files.filter(file=>file.endsWith(".html")).sort();
   if(JSON.stringify(html)!==JSON.stringify([...pilotPages].sort()))fail("UNEXPECTED_PUBLIC_PAGE_INVENTORY");
   const fileSet=new Set(files);
-  const publicFiles=new Set(["_headers","_redirects","robots.txt","sitemap.xml","brand/share.png","favicon.svg","brand/lmc-logo.svg",...fonts.keys(),...attributionFiles.keys()]);
+  const publicFiles=new Set(["_headers","_redirects","robots.txt","sitemap.xml","brand/share.png",...films,"favicon.svg","brand/lmc-logo.svg",...fonts.keys(),...attributionFiles.keys()]);
   for(const file of files)if(!pilotPages.includes(file)&&!publicFiles.has(file)&&!/^_astro\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.css$/.test(file)&&!scriptFile.test(file))fail(`UNDECLARED_STATIC_ASSET:${file}`);
   for(const [path,source] of fonts)if(!(await readFile(join(root,path))).equals(await readFile(join(repo,source))))fail("ALTERED_LOCAL_FONT");
   for(const [path,source] of attributionFiles){
@@ -55,10 +57,10 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
     const target=htmlPath(decodeURIComponent(url.pathname));
     if(!fileSet.has(target))fail(`MISSING_STATIC_REFERENCE:${from}:${target}`);
   }
-  for(const path of ["sitemap.xml","brand/share.png"])if(!fileSet.has(path))fail(`MISSING_PUBLIC_FILE:${path}`);
+  for(const path of ["sitemap.xml","brand/share.png",...films])if(!fileSet.has(path))fail(`MISSING_PUBLIC_FILE:${path}`);
   const loadedScripts=new Set();
   for(const file of files){
-    if(attributionFiles.has(file)||/\.(?:woff2?|png)$/.test(file))continue;
+    if(attributionFiles.has(file)||/\.(?:woff2?|png|mp4)$/.test(file))continue;
     const text=await readFile(join(root,file),"utf8");
     if(upstream.test(text))fail(`INHERITED_PUBLIC_TEXT:${file}`);
     if(/DATABASE_URL|postgres(?:ql)?:|REDIS_URL|GOOGLE_CLIENT_SECRET|RESEND_API_KEY|OPENAI_API_KEY/.test(text))fail(`RUNTIME_CONFIGURATION_IN_STATIC_ARTIFACT:${file}`);

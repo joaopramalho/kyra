@@ -36,6 +36,14 @@ test("unknown, private and traversal paths return the 404 page",async()=>{
     assert.equal(missing.status,404,path);assert.match(missing.body.toString(),/Page not found/);assert.equal(missing.headers["cache-control"],"no-store");
   }
 });
+test("the film answers byte ranges, which Safari needs",async()=>{
+  const path="/film/lmc-film-tall.mp4",full=await get(path);
+  assert.equal(full.status,200);assert.equal(full.headers["content-type"],"video/mp4");
+  const part=await get(path,{headers:{range:"bytes=0-1"}});
+  assert.equal(part.status,206);assert.equal(part.body.length,2);assert.equal(part.headers["content-range"],`bytes 0-1/${full.body.length}`);
+  const tail=await get(path,{headers:{range:"bytes=-5"}});assert.ok(tail.body.equals(full.body.subarray(-5)));
+  assert.equal((await get(path,{headers:{range:`bytes=${full.body.length}-`}})).status,416);
+});
 test("bundled files are cached for good, compressed, and HEAD has no body",async()=>{
   const script=(await get("/")).body.toString().match(/\/_astro\/[^"]+\.js/)[0];
   const file=await get(script,{headers:{"accept-encoding":"gzip, br"}});
