@@ -51,8 +51,10 @@ export function computeAvailability(input: AvailabilityInput): Array<Availabilit
   const requestedEndLocal = requestedEndUtc.setZone(input.request.timezone);
   const weekday = weekdayToSnapshotDay(requestedStartLocal.weekday);
   const startMinutes = requestedStartLocal.hour * 60 + requestedStartLocal.minute;
-  const endMinutes = requestedEndLocal.hour * 60 + requestedEndLocal.minute;
-  const endsSameLocalDay = requestedEndLocal.hasSame(requestedStartLocal, "day");
+  // Hours can close at 24:00, which is the first moment of the next local day.
+  const endsAtMidnight = requestedEndLocal.toMillis() === requestedStartLocal.startOf("day").plus({ days: 1 }).toMillis();
+  const endMinutes = endsAtMidnight ? 24 * 60 : requestedEndLocal.hour * 60 + requestedEndLocal.minute;
+  const endsSameLocalDay = endsAtMidnight || requestedEndLocal.hasSame(requestedStartLocal, "day");
 
   const openWindow = input.hours.find(
     (window) =>

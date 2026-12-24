@@ -1,7 +1,7 @@
-import { and, asc, eq, ilike, or } from "drizzle-orm";
+import { and, asc, eq, gt, ilike, or } from "drizzle-orm";
 import { DateTime } from "luxon";
 
-import { receptionistProfiles, services, withBusinessTransaction } from "@lobbystack/db";
+import { appointments, receptionistProfiles, services, withBusinessTransaction } from "@lobbystack/db";
 import { normalizeAppointmentChangePolicy, type HoursWindow } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
@@ -29,6 +29,12 @@ async function resolveActiveService(context: DomainContext, businessId: string, 
   });
 }
 
+async function resolveAppointmentToMove(context: DomainContext, businessId: string, appointmentId: string) {
+  return await withBusinessTransaction(context.db, { businessId, actorType: "worker" }, async (tx) => (await tx.select({ id: appointments.id, staffId: appointments.staffId, service: { id: services.id, name: services.name, durationMinutes: services.durationMinutes } }).from(appointments)
+    .innerJoin(services, and(eq(services.id, appointments.serviceId), eq(services.businessId, businessId)))
+    .where(and(eq(appointments.id, appointmentId), eq(appointments.businessId, businessId), eq(appointments.status, "confirmed"), gt(appointments.endsAt, new Date()))).limit(1))[0]);
+}
+
 async function safeRecordProductEvent(context: DomainContext, input: Parameters<typeof recordProductEvent>[1]): Promise<void> {
   try {
     await recordProductEvent(context, input);
@@ -47,6 +53,12 @@ export function bookingFailureReason(error: unknown): string {
   if (message.includes("Appointment could not be created")) return "appointment_create_failed";
   if (message.includes("Booking confirmation notification")) return "notification_create_failed";
   return "unknown";
+}
+
+const SLOT_TAKEN = { ok: false as const, reasonCode: "slot_unavailable" as const, reason: "That time is no longer available. Check availability again and offer another time." };
+
+function isSlotTaken(failureReason: string): boolean {
+  return failureReason === "slot_unavailable" || failureReason === "no_staff_available";
 }
 
 const OPENING_STEP_MINUTES = 30;
@@ -76,9 +88,12 @@ export function candidateStartTimes(input: { date: string; timezone: string; hou
 
 export async function findOpenings(
   context: DomainContext,
-  input: { businessId: string; serviceName: string; date: string; timezone: string; hours: HoursWindow[]; preferredHour24?: number; preferredMinute?: number; limit?: number; callId?: string },
+  input: { businessId: string; serviceName: string; date: string; timezone: string; hours: HoursWindow[]; preferredHour24?: number; preferredMinute?: number; limit?: number; callId?: string; reschedulingAppointmentId?: string },
 ) {
-  const service = await resolveActiveService(context, input.businessId, input.serviceName);
+  // A moved appointment keeps its service and staff member, and its own time doesn't count as taken.
+  const moving = input.reschedulingAppointmentId ? await resolveAppointmentToMove(context, input.businessId, input.reschedulingAppointmentId) : undefined;
+  if (input.reschedulingAppointmentId && !moving) return { ok: false as const, reason: "That appointment could not be found." };
+  const service = moving?.service ?? await resolveActiveService(context, input.businessId, input.serviceName);
   if (!service) return { ok: false as const, reason: "Service is not available." };
   const candidates = candidateStartTimes({
     date: input.date,
@@ -92,7 +107,7 @@ export async function findOpenings(
   // Scan the whole day, nearest first, and stop once there are enough openings.
   for (let index = 0; index < candidates.length && openings.length < limit; index += OPENING_CHECK_BATCH) {
     const batch = candidates.slice(index, index + OPENING_CHECK_BATCH);
-    const available = await Promise.all(batch.map(async (startsAt) => (await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt, timezone: input.timezone })).length > 0));
+    const available = await Promise.all(batch.map(async (startsAt) => (await findAvailability(context, { businessId: input.businessId, serviceId: service.id, startsAt, timezone: input.timezone, ...(moving ? { staffIds: [moving.staffId], ignoreAppointmentId: moving.id } : {}) })).length > 0));
     for (const [position, startsAt] of batch.entries()) if (available[position] && openings.length < limit) openings.push(startsAt);
   }
   if (input.callId) await recordCallSchedulingProgress(context, { businessId: input.businessId, callId: input.callId, serviceName: service.name });
@@ -162,7 +177,7 @@ export async function bookForCaller(
     const reason = bookingFailureReason(error);
     operationalLog("voice.booking.failed", reason);
     await safeRecordProductEvent(context, { name: "appointment.booking_failed", businessId: input.businessId, distinctId, properties: { reason, requestedServiceName: input.serviceName, channel: input.channel, sourceChannel: input.channel } });
-    return { ok: false as const, reason: reason === "slot_unavailable" ? "That time is no longer available." : "The booking could not be completed." };
+    return isSlotTaken(reason) ? SLOT_TAKEN : { ok: false as const, reason: "The booking could not be completed." };
   }
 }
 
@@ -205,7 +220,13 @@ export async function rescheduleForCaller(
 ) {
   if (!input.finalConfirmation) return { ok: false as const, reason: "Final confirmation is required." };
   if (!input.verificationId) return { ok: false as const, reason: "The appointment change verification is required." };
-  const result = await rescheduleAppointmentForCaller(context, { businessId: input.businessId, appointmentId: input.appointmentId, callerPhone: input.callerPhone, startsAt: input.startsAt, verificationId: input.verificationId });
+  let result: Awaited<ReturnType<typeof rescheduleAppointmentForCaller>>;
+  try {
+    result = await rescheduleAppointmentForCaller(context, { businessId: input.businessId, appointmentId: input.appointmentId, callerPhone: input.callerPhone, startsAt: input.startsAt, verificationId: input.verificationId });
+  } catch (error) {
+    if (isSlotTaken(bookingFailureReason(error))) return SLOT_TAKEN;
+    throw error;
+  }
   if (!result) return { ok: false as const, reason: "The appointment could not be verified." };
   return { ok: true as const, appointmentId: input.appointmentId, startsAt: result.startsAt.toISOString(), status: "confirmed" };
 }

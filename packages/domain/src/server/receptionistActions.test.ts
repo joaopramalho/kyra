@@ -77,8 +77,10 @@ describe("bookForCaller telemetry", () => {
   });
 
   it("records appointment.booking_failed with the reason when booking fails", async () => {
+    mocks.bookAppointment.mockRejectedValue(new Error("No staff member is available for this service."));
+    await expect(bookForCaller(context, input)).resolves.toMatchObject({ ok: false, reasonCode: "slot_unavailable", reason: expect.stringContaining("no longer available") });
     mocks.bookAppointment.mockRejectedValue(new Error("That time is no longer available."));
-    await expect(bookForCaller(context, input)).resolves.toMatchObject({ ok: false });
+    await expect(bookForCaller(context, input)).resolves.toMatchObject({ ok: false, reasonCode: "slot_unavailable" });
     expect(mocks.recordProductEvent).toHaveBeenCalledWith(context, expect.objectContaining({ name: "appointment.booking_failed", properties: expect.objectContaining({ reason: "slot_unavailable" }) }));
   });
 

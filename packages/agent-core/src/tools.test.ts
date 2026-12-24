@@ -1,8 +1,8 @@
 import { demoSnapshot, type BookingMode, type BusinessContextSnapshot } from "@lobbystack/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn() }));
-vi.mock("@lobbystack/domain", () => ({ bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
+const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn(), rescheduleForCaller: vi.fn(), cancelForCaller: vi.fn() }));
+vi.mock("@lobbystack/domain", () => ({ rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
 
 import { createReceptionistTools, type AgentToolContext } from "./tools";
 
@@ -82,6 +82,68 @@ describe("createReceptionistTools", () => {
     await execute(input, { toolCallId: "5", messages: [] });
     await execute(input, { toolCallId: "6", messages: [] });
     expect(domainMocks.findOpenings).toHaveBeenCalledTimes(1);
+  });
+
+  type Execute = (input: object, options: object) => Promise<Record<string, unknown>>;
+  const run = async (tools: ReturnType<typeof createReceptionistTools>, name: string, input: object) => await (tools[name]!.execute! as Execute)(input, { toolCallId: name, messages: [] });
+  const voiceTools = () => createReceptionistTools({ domain: { db: {} as never }, channel: "voice", callerPhone: "+14165550100", snapshot: demoSnapshot });
+  const lookup = { serviceName: "HVAC maintenance", date: "2030-01-01" };
+  const booking = { serviceName: "HVAC maintenance", startsAt: offeredStartsAt, smsConsentGranted: false };
+  const move = { appointmentId: "apt_1", verificationId: "ver_1", startsAt: offeredStartsAt, finalConfirmation: true };
+
+  it("tries a failed booking again and checks availability again after losing a slot", async () => {
+    domainMocks.bookForCaller.mockResolvedValueOnce({ ok: false, reason: "The booking could not be completed." }).mockResolvedValueOnce({ ok: false, reasonCode: "slot_unavailable", reason: "That time is no longer available." });
+    const tools = voiceTools();
+    await run(tools, "findAvailability", lookup);
+    await expect(run(tools, "bookAppointment", booking)).resolves.toMatchObject({ ok: false });
+    await expect(run(tools, "bookAppointment", booking)).resolves.toMatchObject({ reasonCode: "slot_unavailable" });
+    expect(domainMocks.bookForCaller).toHaveBeenCalledTimes(2);
+    // The lost time has to be offered again before it can be booked.
+    await expect(run(tools, "bookAppointment", booking)).resolves.toMatchObject({ reason: expect.stringContaining("findAvailability") });
+    await run(tools, "findAvailability", lookup);
+    expect(domainMocks.findOpenings).toHaveBeenCalledTimes(2);
+  });
+
+  it("reuses an availability answer only briefly", async () => {
+    vi.useFakeTimers();
+    try {
+      const tools = voiceTools();
+      await run(tools, "findAvailability", lookup);
+      vi.advanceTimersByTime(59_000);
+      await run(tools, "findAvailability", lookup);
+      expect(domainMocks.findOpenings).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(2_000);
+      await run(tools, "findAvailability", lookup);
+      expect(domainMocks.findOpenings).toHaveBeenCalledTimes(2);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("answers a repeated booking once, and books the time again after a cancellation", async () => {
+    domainMocks.bookForCaller.mockResolvedValue({ ok: true, appointmentId: "apt_1" });
+    domainMocks.cancelForCaller.mockResolvedValue({ ok: true });
+    const tools = voiceTools();
+    await run(tools, "findAvailability", lookup);
+    await run(tools, "bookAppointment", booking);
+    await run(tools, "bookAppointment", booking);
+    expect(domainMocks.bookForCaller).toHaveBeenCalledTimes(1);
+    await run(tools, "cancelAppointment", { appointmentId: "apt_1", verificationId: "ver_1", finalConfirmation: true });
+    await run(tools, "findAvailability", lookup);
+    expect(domainMocks.findOpenings).toHaveBeenCalledTimes(2);
+    await run(tools, "bookAppointment", booking);
+    expect(domainMocks.bookForCaller).toHaveBeenCalledTimes(2);
+  });
+
+  it("moves an appointment only to a time findAvailability returned", async () => {
+    domainMocks.rescheduleForCaller.mockResolvedValue({ ok: true });
+    const tools = voiceTools();
+    await expect(run(tools, "rescheduleAppointment", move)).resolves.toMatchObject({ ok: false, reason: expect.stringContaining("findAvailability") });
+    expect(domainMocks.rescheduleForCaller).not.toHaveBeenCalled();
+    await run(tools, "findAvailability", { ...lookup, reschedulingAppointmentId: "apt_1" });
+    expect(domainMocks.findOpenings).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ reschedulingAppointmentId: "apt_1" }));
+    // A time that is only free because it moves the caller's own appointment can't be booked separately.
+    await expect(run(tools, "bookAppointment", booking)).resolves.toMatchObject({ ok: false });
+    expect(domainMocks.bookForCaller).not.toHaveBeenCalled();
+    await expect(run(tools, "rescheduleAppointment", move)).resolves.toMatchObject({ ok: true });
   });
 
   it("accepts the canonical service name returned for an offered service alias", async () => {
