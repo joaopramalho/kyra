@@ -646,6 +646,11 @@ export class LiveCallController {
 
   /** Stops handling the call and ends its session. Resolves once OpenAI has been asked to hang up. */
   close(): Promise<void> {
+    if (!this.ready && this.startupFailureReject) {
+      // Whoever asked for this call still owns it, and can hand it to another worker.
+      this.failStartup("sideband_connection_failed", "worker_shutting_down");
+      return Promise.resolve();
+    }
     this.finish("sideband_closed");
     return this.sessionEnded;
   }

@@ -103,6 +103,14 @@ export function liveCallDrainMs(environment: Record<string, string | undefined> 
   return Number.isFinite(seconds) ? Math.max(0, Math.min(MAX_PHONE_CALL_MS, seconds * 1_000 - SHUTDOWN_RESERVE_MS)) : 0;
 }
 
+/** A deploy that doesn't wait hangs up on every caller, so say so at startup rather than on the next deploy. */
+export function liveCallDrainWarning(environment: Record<string, string | undefined> = process.env): string | undefined {
+  if (environment.NODE_ENV !== "production" || environment.LIVE_PROTOTYPE_ENABLED !== "true" || liveCallDrainMs(environment) >= MAX_PHONE_CALL_MS) return undefined;
+  const needed = (MAX_PHONE_CALL_MS + SHUTDOWN_RESERVE_MS) / 1_000;
+  const waits = Math.round(liveCallDrainMs(environment) / 1_000);
+  return `Every deploy or restart of this worker ${waits > 0 ? `hangs up on callers after ${waits} seconds` : "hangs up on callers immediately"}. Set RAILWAY_DEPLOYMENT_DRAINING_SECONDS to at least ${needed} on the worker so calls can finish.`;
+}
+
 export function isLivePrototypeEnabled(): boolean {
   return process.env.LIVE_PROTOTYPE_ENABLED === "true";
 }
@@ -181,6 +189,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
   // this id, so a crashed worker's calls stop counting.
   const presenceOwner = `worker:${randomUUID()}`;
   let draining = false;
+  // The drain time is over: calls that haven't started yet must not start here.
+  let closing = false;
   let storage: BinaryStorageProvider | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
 
@@ -194,6 +204,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     void renewVoicePresenceGateway(presenceOwner).catch(logError("-", "presence renewal failed"));
     for (const { request } of active.values()) setPresence(request, true);
   }
+  const drainWarning = liveCallDrainWarning();
+  if (drainWarning) console.warn(JSON.stringify({ event: "live.drain.too_short", message: drainWarning }));
   if (isLivePrototypeEnabled() && process.env.REDIS_URL) {
     presenceTimer = setInterval(renewPresence, PRESENCE_INTERVAL_MS);
     presenceTimer.unref();
@@ -244,6 +256,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     const snapshot = await getCachedBusinessSnapshot(input.domain, { businessId: request.businessId });
     if (!snapshot) throw new Error("The business has no published snapshot.");
     if (signal?.aborted) throw new LiveCallStartupError("sideband_connection_failed", "attach_request_cancelled");
+    if (closing) throw new LiveCallStartupError("sideband_connection_failed", "worker_shutting_down");
     const phone = request.channel === "voice";
     const call = { businessId: request.businessId, callId: request.callId };
     const requestPhoneIsValid = typeof request.callerPhone === "string" && /^\+[1-9]\d{7,14}$/.test(request.callerPhone);
@@ -480,9 +493,10 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       const deadline = Date.now() + drainMs;
       while ((active.size > 0 || starting.size > 0) && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, Math.min(1_000, Math.max(1, deadline - Date.now()))));
       if (presenceTimer) clearInterval(presenceTimer);
-      // close() finishes synchronously, so every call is in `finishing` afterwards.
+      closing = true;
+      // close() finishes synchronously, so every running call is in `finishing` afterwards.
       const hangups = [...active.values()].map(({ controller }) => controller.close());
-      await Promise.allSettled([...hangups, ...finishing]);
+      await Promise.allSettled([...hangups, ...starting.values(), ...finishing]);
     },
   };
 }

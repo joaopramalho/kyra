@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   finishLiveCall: vi.fn(async (..._args: unknown[]) => false),
   controllerStart: vi.fn(async () => undefined),
   controllerCancel: vi.fn(),
+  controllerClose: vi.fn(async (_options: Record<string, (...args: never[]) => unknown>) => undefined),
   saveTurn: vi.fn(async (..._args: unknown[]) => undefined),
   takeMessage: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
   StartupError: class LiveCallStartupError extends Error {
@@ -34,6 +35,7 @@ vi.mock("@lobbystack/agent-core", () => ({
       mocks.controllerOptions.push(options);
     }
     start() { return mocks.controllerStart(); }
+    close() { return mocks.controllerClose(mocks.controllerOptions.at(-1)!); }
     cancelStartup() { mocks.controllerCancel(); }
   },
 }));
@@ -51,7 +53,7 @@ vi.mock("@lobbystack/domain", () => ({
 vi.mock("@lobbystack/jobs", () => ({ renewVoicePresenceGateway: vi.fn(async () => undefined), updateVoicePresence: vi.fn(async () => undefined) }));
 vi.mock("openai", () => ({ default: class { live = { sessions: { hangup: mocks.providerHangup, refer: mocks.refer } }; } }));
 
-import { actualLiveCallEnd, createLiveCallHandler, liveCallDrainMs, parseAttachRequest, providerSeconds } from "./liveCalls";
+import { actualLiveCallEnd, createLiveCallHandler, liveCallDrainMs, liveCallDrainWarning, parseAttachRequest, providerSeconds } from "./liveCalls";
 
 function attachRequest(body: Record<string, unknown>): IncomingMessage {
   return Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { url: "/internal/live/attach", method: "POST", headers: { "x-internal-service-token": "token" } }) as unknown as IncomingMessage;
@@ -356,6 +358,26 @@ describe("calls the AI can't finish alone", () => {
     expect(liveCallDrainMs({ RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "600" })).toBe(585_000);
   });
 
+  it("warns in production when a deploy would cut calls off", () => {
+    const production = { NODE_ENV: "production", LIVE_PROTOTYPE_ENABLED: "true" };
+    expect(liveCallDrainWarning(production)).toContain("immediately");
+    expect(liveCallDrainWarning(production)).toContain("RAILWAY_DEPLOYMENT_DRAINING_SECONDS to at least 1815");
+    expect(liveCallDrainWarning({ ...production, RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "60" })).toContain("after 45 seconds");
+    expect(liveCallDrainWarning({ ...production, RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "1830" })).toBeUndefined();
+    expect(liveCallDrainWarning({ LIVE_PROTOTYPE_ENABLED: "true" })).toBeUndefined();
+  });
+
+  it("logs that warning when it starts", () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("REDIS_URL", "");
+    vi.stubEnv("RAILWAY_DEPLOYMENT_DRAINING_SECONDS", undefined);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    createLiveCallHandler({ domain: {} as never });
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("live.drain.too_short"));
+    warn.mockRestore();
+  });
+
   it("refuses new calls while shutting down", async () => {
     const { handler } = await attached({ sessionId: "live_before" });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -423,5 +445,30 @@ describe("attaches that fail without a provider fault", () => {
     await handler.handle(attachRequest({ sessionId: "live_early", businessId: "business_1", callId: "call_1", channel: "voice" }), res);
     expect(onProviderFailure).toHaveBeenCalledTimes(failures);
     expect(JSON.parse(vi.mocked(res.end).mock.calls[0]![0] as string)).toMatchObject({ error: "voice_startup_failed", reason });
+  });
+});
+
+describe("a deploy during a call", () => {
+  it("waits for the cut call to be saved as dropped", async () => {
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    mocks.snapshot.mockResolvedValue({ businessId: "business_1", greeting: "Hi" });
+    let saved = false;
+    mocks.finishLiveCall.mockReset().mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      saved = true;
+      return true;
+    });
+    mocks.controllerClose.mockImplementationOnce(async (options) => {
+      options.onClose!({ sessionId: "live_cut", durationMs: 30_000, sessionConfirmedClosed: false, providerCallDisconnected: false, closeReason: "sideband_closed", delegations: [] } as never);
+      return undefined;
+    });
+    const handler = createLiveCallHandler({ domain: {} as never });
+    await handler.handle(attachRequest({ sessionId: "live_cut", businessId: "business_1", callId: "call_1", channel: "voice" }), response());
+    await handler.closeAll(0);
+    expect(saved).toBe(true);
+    expect(mocks.finishLiveCall).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ callId: "call_1", end: "connection_lost", closing: false }));
   });
 });

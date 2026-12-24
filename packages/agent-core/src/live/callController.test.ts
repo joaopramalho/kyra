@@ -1005,3 +1005,22 @@ describe("a caller who hangs up during the greeting", () => {
     await failure;
   });
 });
+
+describe("closing for a shutdown", () => {
+  it("hands back a call that is still starting instead of ending it", async () => {
+    behavior.autoAudio = false;
+    const state = await setup();
+    const failure = expect(state.start).rejects.toMatchObject({ errorCode: "worker_shutting_down" });
+    await state.controller.close();
+    await failure;
+    expect(state.onHangup).not.toHaveBeenCalled();
+    expect(state.closed).toHaveLength(0);
+  });
+
+  it("ends a running call and reports the lost connection", async () => {
+    const state = await setup({ channel: "voice" });
+    await state.controller.close();
+    expect(state.onHangup).toHaveBeenCalledExactlyOnceWith("connection_lost");
+    expect(state.closed).toEqual([expect.objectContaining({ closeReason: "sideband_closed", sessionConfirmedClosed: false })]);
+  });
+});
