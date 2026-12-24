@@ -660,7 +660,8 @@
         "mismatch": "Les nouveaux mots de passe ne correspondent pas.",
         "failed": "Impossible de mettre a jour le mot de passe."
       }
-    }
+    },
+    "loadFailed": "Impossible de charger votre compte"
   },
   "workspaceTeam": {
     "members": {

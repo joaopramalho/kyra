@@ -4,7 +4,9 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { AccountSecurityForms } from "./account-security-forms";
+import { LoadError } from "./load-error";
 import { PageSurface } from "./page-surface";
+import { Skeleton } from "./ui/skeleton";
 
 type Account = { user: { id: string; name?: string | null; email?: string | null }; session: { id: string; expiresAt: string }; businesses: Array<{ businessId: string; name: string; role: string; active: boolean }> };
 
@@ -17,5 +19,5 @@ async function getAccount(): Promise<Account> {
 export function LiveAccountSurface() {
   const { t } = useTranslation("settings");
   const account = useQuery({ queryKey: ["account"], queryFn: getAccount });
-  return <PageSurface title={t("account.title")} description=""><div className="w-full">{account.isLoading ? <p className="text-sm text-muted-foreground">Loading account...</p> : account.isError || !account.data ? <p className="text-sm text-destructive">Account data is unavailable.</p> : <AccountSecurityForms currentEmail={account.data.user.email} />}</div></PageSurface>;
+  return <PageSurface title={t("account.title")} description=""><div className="w-full">{account.isLoading ? <Skeleton className="h-64 rounded-xl" /> : account.isError || !account.data ? <LoadError onRetry={() => void account.refetch()} retrying={account.isFetching} title={t("account.loadFailed")} /> : <AccountSecurityForms currentEmail={account.data.user.email} />}</div></PageSurface>;
 }

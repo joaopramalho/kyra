@@ -660,7 +660,8 @@
         "mismatch": "New passwords do not match.",
         "failed": "Unable to update password."
       }
-    }
+    },
+    "loadFailed": "Your account couldn't load"
   },
   "workspaceTeam": {
     "members": {

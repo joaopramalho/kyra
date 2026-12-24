@@ -64,7 +64,7 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
       </main>
       <footer className="flex flex-col items-center gap-4 px-6 pb-12 pt-16">
         {progress ? (
-          <nav aria-label={`Onboarding progress: step ${progress.current} of ${progress.total}`}>
+          <nav aria-label={t("shell.progress", { current: progress.current, total: progress.total })}>
             <ol className="flex items-center justify-center gap-1.5">
               {Array.from({ length: progress.total }, (_, index) => index + 1)
                 .map((step) => {
@@ -77,7 +77,7 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
                     active ? "w-6 bg-foreground" : "w-1.5",
                     completed ? "bg-foreground/40" : active ? "bg-foreground" : "bg-border",
                   );
-                  return <li className="flex" key={step}>{href ? <Link aria-label={`Go to onboarding step ${step}`} className={className} href={href} /> : <span role="img" aria-label={`Onboarding step ${step}${active ? ", current step" : ""}`} aria-current={active ? "step" : undefined} className={className} />}</li>;
+                  return <li className="flex" key={step}>{href ? <Link aria-label={t("shell.goToStep", { step })} className={className} href={href} /> : <span role="img" aria-label={t("shell.step", { step })} aria-current={active ? "step" : undefined} className={className} />}</li>;
                 })}
             </ol>
           </nav>

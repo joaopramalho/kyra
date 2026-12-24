@@ -3,7 +3,10 @@
     "signOut": "Déconnexion",
     "terms": "Conditions",
     "privacy": "Confidentialité",
-    "tagline": "Chaque appel manqué pourrait être votre prochain chantier."
+    "tagline": "Chaque appel manqué pourrait être votre prochain chantier.",
+    "progress": "Étape {{current}} sur {{total}}",
+    "goToStep": "Revenir à l’étape {{step}}",
+    "step": "Étape {{step}}"
   },
   "errors": {
     "tooManyBusinesses": "Trop de tentatives de configuration. Attendez un peu, puis réessayez."
@@ -72,7 +75,7 @@
     "upload": {
       "headline": "Glissez-déposez ou cliquez pour téléverser",
       "formats": "PDF, DOCX, TXT, MD pris en charge",
-      "remove": "Retirer",
+      "remove": "Retirer {{name}}",
       "tooLarge": "Les documents doivent faire 10 Mo ou moins.",
       "unsupportedType": "Types pris en charge : PDF, DOCX, TXT, Markdown.",
       "failed": "Impossible de téléverser ce document. Réessayez."

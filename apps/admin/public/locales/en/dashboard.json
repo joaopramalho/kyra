@@ -5,7 +5,8 @@
   },
   "analyticsPage": {
     "title": "Analytics",
-    "description": "Review engagement trends across calls, messages, and booking activity."
+    "description": "Review engagement trends across calls, messages, and booking activity.",
+    "loadFailed": "Your analytics couldn't load"
   },
   "delta": {
     "flat": "No change from last month",

@@ -5,7 +5,8 @@
   },
   "analyticsPage": {
     "title": "Analytique",
-    "description": "Consultez les tendances d'engagement pour les appels, les messages et l'activite de reservation."
+    "description": "Consultez les tendances d'engagement pour les appels, les messages et l'activite de reservation.",
+    "loadFailed": "Impossible de charger vos statistiques"
   },
   "delta": {
     "flat": "Aucun changement depuis le mois dernier",
