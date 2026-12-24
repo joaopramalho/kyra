@@ -8,20 +8,15 @@ import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
-import {
-  Item,
-  ItemActions,
-  ItemContent,
-  ItemDescription,
-  ItemTitle,
-} from "@/components/ui/item";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { PhoneInput } from "@/components/ui/phone-input";
-import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Surface } from "@/components/ui/surface";
 import { Switch } from "@/components/ui/switch";
+import { LoadError } from "@/components/load-error";
 import { useTelemetry } from "@/components/product-analytics";
+import { SettingGroup, SettingRow } from "@/components/setting-row";
+import { selectActiveBusiness } from "@/lib/active-business";
 
 type AgentBasicSettingsPageProps = {
   businessId: string;
@@ -70,552 +65,142 @@ export function buildAppointmentChangePolicyForSave({
   };
 }
 
-export function AgentBasicSettingsPage({
-  businessId,
-  canManageTenant,
-}: AgentBasicSettingsPageProps) {
-  const { i18n, t } = useTranslation(["agent", "common", "settings"]);
+type Profile = { greeting: string; transferNumber: string | null; transferMode: string; appointmentChangePolicy: AppointmentChangePolicy | null; bookingMode: BookingMode };
+type ProfilePatch = { locale?: RuntimeLocale; greeting?: string; transferNumber?: string | null; appointmentChangePolicy?: AppointmentChangePolicy; bookingMode?: BookingMode };
+type Setting = "greeting" | "default_locale" | "transfer_number" | "booking_mode" | "appointment_change_policy";
+
+export function AgentBasicSettingsPage({ businessId, canManageTenant }: AgentBasicSettingsPageProps) {
+  const { i18n, t } = useTranslation(["agent", "common"]);
   const telemetry = useTelemetry();
   const queryClient = useQueryClient();
   const query = useQuery({
     queryKey: ["agent-settings", businessId],
-    queryFn: () => requestJson<{ business: { defaultLocale: RuntimeLocale } | null; profile: { greeting: string; transferNumber: string | null; transferMode: string; appointmentChangePolicy: AppointmentChangePolicy | null; bookingMode: BookingMode } | null }>(`/api/agent?businessId=${encodeURIComponent(businessId)}`),
+    queryFn: () => requestJson<{ business: { defaultLocale: RuntimeLocale } | null; profile: Profile | null }>(`/api/agent?businessId=${encodeURIComponent(businessId)}`),
     enabled: Boolean(businessId),
   });
   const configuration = query.data;
-  const isLoadingConfiguration = !businessId || query.isLoading;
-  async function saveProfile({ defaultLocale: locale, ...patch }: { businessId: string; defaultLocale?: RuntimeLocale; greeting?: string; transferNumber?: string | null; transferMode?: string; appointmentChangePolicy?: AppointmentChangePolicy; bookingMode?: BookingMode }) {
-    await requestJson(`/api/agent?businessId=${encodeURIComponent(businessId)}`, { method: "PATCH", body: JSON.stringify({ ...patch, ...(locale ? { locale } : {}) }) });
-    await queryClient.invalidateQueries({ queryKey: ["agent-settings", businessId] });
-  }
-  const persistedProfile = configuration?.profile;
 
   const [greeting, setGreeting] = useState("");
-  const [defaultLocale, setDefaultLocale] = useState<RuntimeLocale>("en");
+  const [locale, setLocale] = useState<RuntimeLocale>("en");
   const [transferNumber, setTransferNumber] = useState("");
   const [transferNumberInputValue, setTransferNumberInputValue] = useState("");
-  const [allowAppointmentCancel, setAllowAppointmentCancel] = useState(true);
-  const [allowAppointmentReschedule, setAllowAppointmentReschedule] = useState(true);
-  const [requireAppointmentChangeOtp, setRequireAppointmentChangeOtp] = useState(false);
+  const [transferError, setTransferError] = useState<string | null>(null);
+  const [allowCancel, setAllowCancel] = useState(true);
+  const [allowReschedule, setAllowReschedule] = useState(true);
+  const [requireOtp, setRequireOtp] = useState(false);
   const [bookingMode, setBookingMode] = useState<BookingMode>("instant");
-  const [bookingModeStatus, setBookingModeStatus] = useState<string | null>(null);
-  const [isBookingModeSaving, setIsBookingModeSaving] = useState(false);
-  const [greetingStatus, setGreetingStatus] = useState<string | null>(null);
-  const [localeStatus, setLocaleStatus] = useState<string | null>(null);
-  const [transferStatus, setTransferStatus] = useState<string | null>(null);
-  const [appointmentChangeStatus, setAppointmentChangeStatus] = useState<string | null>(null);
-  const [isGreetingSaving, setIsGreetingSaving] = useState(false);
-  const [isLocaleSaving, setIsLocaleSaving] = useState(false);
-  const [isTransferSaving, setIsTransferSaving] = useState(false);
-  const [isAppointmentChangeSaving, setIsAppointmentChangeSaving] = useState(false);
-  const [transferStatusTone, setTransferStatusTone] = useState<"success" | "error">("success");
+  const [saving, setSaving] = useState<Setting | null>(null);
+
   useEffect(() => {
-    const profile = configuration?.profile;
-    if (!profile) {
-      return;
-    }
-    setGreeting(profile.greeting);
-    setDefaultLocale(configuration.business?.defaultLocale ?? "en");
-    setTransferNumber(profile.transferNumber ?? "");
-    setTransferNumberInputValue(profile.transferNumber ?? "");
-    setBookingMode(normalizeBookingMode(profile.bookingMode));
-    const appointmentChangePolicy = profile.appointmentChangePolicy as AppointmentChangePolicy | null;
-    setAllowAppointmentCancel(appointmentChangePolicy?.allowCancel ?? true);
-    setAllowAppointmentReschedule(appointmentChangePolicy?.allowReschedule ?? true);
-    setRequireAppointmentChangeOtp(
-      appointmentChangePolicy?.verificationMode === "otp_required",
-    );
+    if (!configuration) return;
+    const { profile, business } = configuration;
+    const policy = profile?.appointmentChangePolicy;
+    setLocale(business?.defaultLocale ?? "en");
+    setGreeting(profile?.greeting ?? "");
+    setTransferNumber(profile?.transferNumber ?? "");
+    setTransferNumberInputValue(profile?.transferNumber ?? "");
+    setBookingMode(normalizeBookingMode(profile?.bookingMode));
+    setAllowCancel(policy?.allowCancel ?? true);
+    setAllowReschedule(policy?.allowReschedule ?? true);
+    setRequireOtp(policy?.verificationMode === "otp_required");
   }, [configuration]);
 
-  useEffect(() => {
-    const timeouts: number[] = [];
-
-    if (greetingStatus) {
-      timeouts.push(window.setTimeout(() => {
-        setGreetingStatus(null);
-      }, 3000));
-    }
-
-    if (localeStatus) {
-      timeouts.push(window.setTimeout(() => {
-        setLocaleStatus(null);
-      }, 3000));
-    }
-
-    if (transferStatus) {
-      timeouts.push(window.setTimeout(() => {
-        setTransferStatus(null);
-        setTransferStatusTone("success");
-      }, 3000));
-    }
-
-    if (appointmentChangeStatus) {
-      timeouts.push(window.setTimeout(() => {
-        setAppointmentChangeStatus(null);
-      }, 3000));
-    }
-
-    return () => {
-      for (const timeoutId of timeouts) {
-        window.clearTimeout(timeoutId);
-      }
-    };
-  }, [appointmentChangeStatus, greetingStatus, localeStatus, transferStatus]);
-
-  async function saveGreeting(): Promise<void> {
-    if (!canManageTenant || !persistedProfile) {
-      return;
-    }
-
-    const transferNumberResolution = resolveTransferNumberForSave({
-      rawInputValue: transferNumberInputValue,
-      validTransferNumber: transferNumber,
-    });
-    if (!transferNumberResolution.ok) {
-      setTransferStatus(t(transferNumberResolution.errorKey));
-      setTransferStatusTone("error");
-      return;
-    }
-
-    setIsGreetingSaving(true);
-    setGreetingStatus(null);
+  /** Sends only the setting that changed, so saving one never overwrites another. */
+  async function save(setting: Setting, patch: ProfilePatch, undo?: () => void): Promise<void> {
+    if (!canManageTenant || saving) return;
+    setSaving(setting);
     try {
-      await saveProfile({
-        businessId,
-        defaultLocale,
-        greeting,
-        transferNumber: transferNumberResolution.value,
-      });
-      telemetry.track("web.agent.settings_saved", { businessId, setting: "greeting" });
-      setGreetingStatus(t("agent:actions.saved"));
+      await requestJson(`/api/agent?businessId=${encodeURIComponent(businessId)}`, { method: "PATCH", body: JSON.stringify({ businessId, ...patch }) });
+      telemetry.track("web.agent.settings_saved", { businessId, setting });
+      toast.success(t("agent:actions.saved"));
+      await queryClient.invalidateQueries({ queryKey: ["agent-settings", businessId] });
     } catch {
+      undo?.();
       toast.error(t("agent:actions.saveFailed"));
     } finally {
-      setIsGreetingSaving(false);
+      setSaving(null);
     }
   }
 
-  async function saveTransferNumber(): Promise<void> {
-    if (!canManageTenant || !persistedProfile) {
-      return;
-    }
-
-    const transferNumberResolution = resolveTransferNumberForSave({
-      rawInputValue: transferNumberInputValue,
-      validTransferNumber: transferNumber,
-    });
-    if (!transferNumberResolution.ok) {
-      setTransferStatus(t(transferNumberResolution.errorKey));
-      setTransferStatusTone("error");
-      return;
-    }
-
-    setIsTransferSaving(true);
-    setTransferStatus(null);
-    try {
-      await saveProfile({
-        businessId,
-        defaultLocale,
-        greeting,
-        transferNumber: transferNumberResolution.value,
-      });
-      telemetry.track("web.agent.settings_saved", { businessId, setting: "transfer_number" });
-      setTransferStatus(t("agent:actions.saved"));
-      setTransferStatusTone("success");
-    } catch {
-      toast.error(t("agent:actions.saveFailed"));
-    } finally {
-      setIsTransferSaving(false);
-    }
+  function saveTransferNumber() {
+    const resolved = resolveTransferNumberForSave({ rawInputValue: transferNumberInputValue, validTransferNumber: transferNumber });
+    if (!resolved.ok) { setTransferError(t(resolved.errorKey)); return; }
+    void save("transfer_number", { transferNumber: resolved.value });
   }
 
-  async function saveAppointmentChangePolicy({
-    allowCancel = allowAppointmentCancel,
-    allowReschedule = allowAppointmentReschedule,
-    requireOtp = requireAppointmentChangeOtp,
-  }: {
-    allowCancel?: boolean;
-    allowReschedule?: boolean;
-    requireOtp?: boolean;
-  } = {}): Promise<void> {
-    if (!canManageTenant || !persistedProfile) {
-      return;
-    }
-
-    const transferNumberResolution = resolveTransferNumberForSave({
-      rawInputValue: transferNumberInputValue,
-      validTransferNumber: transferNumber,
-    });
-    if (!transferNumberResolution.ok) {
-      setTransferStatus(t(transferNumberResolution.errorKey));
-      setTransferStatusTone("error");
-      return;
-    }
-
-    setIsAppointmentChangeSaving(true);
-    setAppointmentChangeStatus(null);
-    try {
-      await saveProfile({
-        businessId,
-        defaultLocale,
-        greeting,
-        transferNumber: transferNumberResolution.value,
-        appointmentChangePolicy: buildAppointmentChangePolicyForSave({
-          allowCancel,
-          allowReschedule,
-          requireOtp,
-        }),
-      });
-      telemetry.track("web.agent.settings_saved", { businessId, setting: "appointment_change_policy" });
-      setAppointmentChangeStatus(t("agent:actions.saved"));
-    } catch {
-      toast.error(t("agent:actions.saveFailed"));
-    } finally {
-      setIsAppointmentChangeSaving(false);
-    }
+  function savePolicy(next: { allowCancel?: boolean; allowReschedule?: boolean; requireOtp?: boolean }, undo: () => void) {
+    void save("appointment_change_policy", { appointmentChangePolicy: buildAppointmentChangePolicyForSave({ allowCancel, allowReschedule, requireOtp, ...next }) }, undo);
   }
 
-  async function saveBookingMode(nextMode: BookingMode): Promise<void> {
-    if (!canManageTenant || !persistedProfile) return;
-    setIsBookingModeSaving(true);
-    setBookingModeStatus(null);
-    try {
-      await saveProfile({ businessId, bookingMode: nextMode });
-      telemetry.track("web.agent.settings_saved", { businessId, setting: "booking_mode" });
-      setBookingModeStatus(t("agent:actions.saved"));
-    } catch {
-      toast.error(t("agent:actions.saveFailed"));
-    } finally {
-      setIsBookingModeSaving(false);
-    }
-  }
+  if (query.isError) return <LoadError onRetry={() => void query.refetch()} retrying={query.isFetching} title={t("agent:loadFailed")} />;
+  if (!configuration) return <div aria-busy="true" className="flex flex-col gap-8"><Skeleton className="h-72 w-full rounded-xl" /><Skeleton className="h-56 w-full rounded-xl" /></div>;
+
+  const locked = !canManageTenant || saving !== null;
+  const toggles = [
+    { key: "allowCancel", value: allowCancel, set: setAllowCancel },
+    { key: "allowReschedule", value: allowReschedule, set: setAllowReschedule },
+    { key: "requireOtp", value: requireOtp, set: setRequireOtp },
+  ] as const;
 
   return (
-    <div className="w-full overflow-y-auto pb-12">
-      <div className="flex w-full flex-col gap-8">
-        <section className="flex flex-col gap-3">
-          <h2 className="font-heading text-sm leading-snug font-medium">
-            {t("agent:fields.defaults.title")}
-          </h2>
-          <Surface className="flex flex-col">
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:fields.greeting.label")}</ItemTitle>
-                <ItemDescription>{t("agent:fields.greeting.hint")}</ItemDescription>
-                <div className="pt-2">
-                  {isLoadingConfiguration ? (
-                    <Skeleton className="h-10 w-full rounded-md sm:max-w-md" />
-                  ) : (
-                    <Input
-                      className="w-full sm:max-w-md"
-                      disabled={!canManageTenant}
-                      id="agent-greeting"
-                      onChange={(event) => {
-                        setGreeting(event.target.value);
-                        setGreetingStatus(null);
-                      }}
-                      placeholder={t("agent:fields.greeting.placeholder")}
-                      value={greeting}
-                    />
-                  )}
-                </div>
-                {greetingStatus ? <ItemDescription>{greetingStatus}</ItemDescription> : null}
-              </ItemContent>
-              <ItemActions className="w-full justify-end self-center sm:w-auto">
-                <Button
-                  disabled={
-                    isLoadingConfiguration ||
-                    isGreetingSaving ||
-                    !persistedProfile ||
-                    !canManageTenant
-                  }
-                  onClick={() => void saveGreeting()}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {isGreetingSaving ? t("agent:actions.saving") : t("agent:actions.save")}
-                </Button>
-              </ItemActions>
-            </Item>
+    <div className="flex flex-col gap-10">
+      {!canManageTenant ? <p className="text-sm text-muted-foreground">{t("agent:readOnly")}</p> : null}
+      <SettingGroup title={t("agent:fields.defaults.title")}>
+        <SettingRow hint={t("agent:fields.greeting.hint")} htmlFor="agent-greeting" label={t("agent:fields.greeting.label")} stacked>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <Textarea className="min-h-20 sm:max-w-2xl" disabled={!canManageTenant} id="agent-greeting" maxLength={2000} onChange={(event) => setGreeting(event.target.value)} placeholder={t("agent:fields.greeting.placeholder")} value={greeting} />
+            {canManageTenant ? <Button className="self-start sm:self-end" disabled={locked || !greeting.trim()} loading={saving === "greeting"} loadingLabel={t("agent:actions.saving")} onClick={() => void save("greeting", { greeting: greeting.trim() })} type="button" variant="outline">{t("agent:actions.save")}</Button> : null}
+          </div>
+        </SettingRow>
+        <SettingRow hint={t("agent:fields.transferNumber.hint")} htmlFor="agent-transfer-number" label={t("agent:fields.transferNumber.label")} stacked>
+          <div className="flex flex-wrap items-center gap-3">
+            <PhoneInput
+              aria-describedby={transferError ? "agent-transfer-error" : undefined}
+              aria-invalid={transferError ? true : undefined}
+              className="w-full min-w-0 sm:w-56"
+              containerClassName="w-full sm:w-fit"
+              disabled={!canManageTenant}
+              id="agent-transfer-number"
+              locale={i18n.language}
+              maxLength={18}
+              onChange={(value) => { setTransferNumber(value ?? ""); setTransferError(null); }}
+              onRawValueChange={(value) => { setTransferNumberInputValue(value); setTransferError(null); }}
+              {...(transferNumber ? { value: transferNumber } : {})}
+            />
+            {canManageTenant ? <Button disabled={locked} loading={saving === "transfer_number"} loadingLabel={t("agent:actions.saving")} onClick={saveTransferNumber} type="button" variant="outline">{t("agent:actions.save")}</Button> : null}
+          </div>
+          {transferError ? <p className="mt-2 text-sm text-destructive" id="agent-transfer-error" role="alert">{transferError}</p> : null}
+        </SettingRow>
+        <SettingRow hint={t("agent:fields.defaultLocale.hint")} htmlFor="agent-default-language" label={t("agent:fields.defaultLocale.label")}>
+          <NativeSelect className="w-full sm:w-48" disabled={locked} id="agent-default-language" onChange={(event) => { const previous = locale; const next = event.target.value as RuntimeLocale; setLocale(next); void save("default_locale", { locale: next }, () => setLocale(previous)); }} value={locale}>
+            <NativeSelectOption value="en">{t("common:language.english")}</NativeSelectOption>
+            <NativeSelectOption value="fr">{t("common:language.french")}</NativeSelectOption>
+          </NativeSelect>
+        </SettingRow>
+      </SettingGroup>
 
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:fields.defaultLocale.label")}</ItemTitle>
-                <ItemDescription>{t("agent:fields.defaultLocale.hint")}</ItemDescription>
-                {isLocaleSaving ? (
-                  <ItemDescription>{t("agent:actions.saving")}</ItemDescription>
-                ) : null}
-                {!isLocaleSaving && localeStatus ? (
-                  <ItemDescription>{localeStatus}</ItemDescription>
-                ) : null}
-              </ItemContent>
-              <ItemActions className="w-full sm:w-auto">
-                {isLoadingConfiguration ? (
-                  <Skeleton className="h-10 w-full rounded-md sm:w-[9.5ch]" />
-                ) : (
-                  <NativeSelect
-                    aria-label={t("agent:fields.defaultLocale.label")}
-                    className="w-full sm:w-[9.5ch]"
-                    disabled={!canManageTenant}
-                    id="agent-default-language"
-                    onChange={(event) => {
-                      const nextLocale = ((event.target.value as RuntimeLocale | "") || "en");
-                      setDefaultLocale(nextLocale);
-                      setLocaleStatus(null);
-                      void (async () => {
-                        if (!canManageTenant || !persistedProfile) {
-                          return;
-                        }
-
-                        const transferNumberResolution = resolveTransferNumberForSave({
-                          rawInputValue: transferNumberInputValue,
-                          validTransferNumber: transferNumber,
-                        });
-                        if (!transferNumberResolution.ok) {
-                          setTransferStatus(t(transferNumberResolution.errorKey));
-                          setTransferStatusTone("error");
-                          return;
-                        }
-
-                        setIsLocaleSaving(true);
-                        try {
-                          await saveProfile({
-                            businessId,
-                            defaultLocale: nextLocale,
-                            greeting,
-                            transferNumber: transferNumberResolution.value,
-                          });
-                          telemetry.track("web.agent.settings_saved", { businessId, setting: "default_locale" });
-                          setLocaleStatus(t("agent:actions.saved"));
-                        } catch {
-      toast.error(t("agent:actions.saveFailed"));
-    } finally {
-                          setIsLocaleSaving(false);
-                        }
-                      })();
-                    }}
-                    value={defaultLocale}
-                  >
-                    <NativeSelectOption value="en">
-                      {t("common:language.english")}
-                    </NativeSelectOption>
-                    <NativeSelectOption value="fr">
-                      {t("common:language.french")}
-                    </NativeSelectOption>
-                  </NativeSelect>
-                )}
-              </ItemActions>
-            </Item>
-
-
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:fields.transferNumber.label")}</ItemTitle>
-                <ItemDescription>{t("agent:fields.transferNumber.hint")}</ItemDescription>
-                <div className="pt-2">
-                  {isLoadingConfiguration ? (
-                    <Skeleton className="h-10 w-32 rounded-md" />
-                  ) : (
-                    <PhoneInput
-                      className="w-full min-w-0 sm:w-[12ch]"
-                      containerClassName="w-full sm:w-fit"
-                      disabled={!canManageTenant}
-                      id="agent-transfer-number"
-                      locale={i18n.language}
-                      maxLength={18}
-                      onChange={(nextValue) => {
-                        setTransferNumber(nextValue ?? "");
-                        setTransferStatus(null);
-                        setTransferStatusTone("success");
-                      }}
-                      onRawValueChange={(nextRawValue) => {
-                        setTransferNumberInputValue(nextRawValue);
-                        setTransferStatus(null);
-                        setTransferStatusTone("success");
-                      }}
-                      {...(transferNumber ? { value: transferNumber } : {})}
-                    />
-                  )}
-                </div>
-                {transferStatus ? (
-                  <ItemDescription
-                    className={transferStatusTone === "error" ? "text-destructive" : undefined}
-                  >
-                    {transferStatus}
-                  </ItemDescription>
-                ) : null}
-              </ItemContent>
-              <ItemActions className="w-full justify-end self-center sm:w-auto">
-                <Button
-                  disabled={
-                    isLoadingConfiguration ||
-                    isTransferSaving ||
-                    !persistedProfile ||
-                    !canManageTenant
-                  }
-                  onClick={() => void saveTransferNumber()}
-                  size="sm"
-                  type="button"
-                  variant="outline"
-                >
-                  {isTransferSaving ? t("agent:actions.saving") : t("agent:actions.save")}
-                </Button>
-              </ItemActions>
-            </Item>
-          </Surface>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h2 className="font-heading text-sm leading-snug font-medium">
-            {t("agent:booking.title")}
-          </h2>
-          <Surface className="flex flex-col">
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:booking.mode.label")}</ItemTitle>
-                <ItemDescription>{t(`agent:booking.mode.descriptions.${bookingMode}`)}</ItemDescription>
-                {isBookingModeSaving ? <ItemDescription>{t("agent:actions.saving")}</ItemDescription> : null}
-                {!isBookingModeSaving && bookingModeStatus ? <ItemDescription>{bookingModeStatus}</ItemDescription> : null}
-              </ItemContent>
-              <ItemActions className="w-full sm:w-auto">
-                {isLoadingConfiguration ? (
-                  <Skeleton className="h-10 w-full rounded-md sm:w-48" />
-                ) : (
-                  <NativeSelect
-                    aria-label={t("agent:booking.mode.label")}
-                    className="w-full sm:w-48"
-                    disabled={isBookingModeSaving || !persistedProfile || !canManageTenant}
-                    id="agent-booking-mode"
-                    onChange={(event) => {
-                      const nextMode = normalizeBookingMode(event.target.value);
-                      setBookingMode(nextMode);
-                      void saveBookingMode(nextMode);
-                    }}
-                    value={bookingMode}
-                  >
-                    <NativeSelectOption value="instant">{t("agent:booking.mode.options.instant")}</NativeSelectOption>
-                    <NativeSelectOption value="request">{t("agent:booking.mode.options.request")}</NativeSelectOption>
-                    <NativeSelectOption value="off">{t("agent:booking.mode.options.off")}</NativeSelectOption>
-                  </NativeSelect>
-                )}
-              </ItemActions>
-            </Item>
-          </Surface>
-        </section>
-
-        <section className="flex flex-col gap-3">
-          <h2 className="font-heading text-sm leading-snug font-medium">
-            {t("agent:appointmentChanges.title")}
-          </h2>
-          <Surface className="flex flex-col">
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:appointmentChanges.allowCancel.label")}</ItemTitle>
-                <ItemDescription>
-                  {t("agent:appointmentChanges.allowCancel.hint")}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                {isLoadingConfiguration ? (
-                  <Skeleton className="h-5 w-8 rounded-full" />
-                ) : (
-                  <Switch
-                    aria-label={t("agent:appointmentChanges.allowCancel.label")}
-                    checked={allowAppointmentCancel}
-                    disabled={isAppointmentChangeSaving || !persistedProfile || !canManageTenant}
-                    onCheckedChange={(checked) => {
-                      setAllowAppointmentCancel(checked);
-                      setAppointmentChangeStatus(null);
-                      void saveAppointmentChangePolicy({ allowCancel: checked });
-                    }}
-                  />
-                )}
-              </ItemActions>
-            </Item>
-
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:appointmentChanges.allowReschedule.label")}</ItemTitle>
-                <ItemDescription>
-                  {t("agent:appointmentChanges.allowReschedule.hint")}
-                </ItemDescription>
-              </ItemContent>
-              <ItemActions>
-                {isLoadingConfiguration ? (
-                  <Skeleton className="h-5 w-8 rounded-full" />
-                ) : (
-                  <Switch
-                    aria-label={t("agent:appointmentChanges.allowReschedule.label")}
-                    checked={allowAppointmentReschedule}
-                    disabled={isAppointmentChangeSaving || !persistedProfile || !canManageTenant}
-                    onCheckedChange={(checked) => {
-                      setAllowAppointmentReschedule(checked);
-                      setAppointmentChangeStatus(null);
-                      void saveAppointmentChangePolicy({ allowReschedule: checked });
-                    }}
-                  />
-                )}
-              </ItemActions>
-            </Item>
-
-            <Item
-              className="rounded-none border-x-0 border-t-0 border-b border-border last:border-b-0"
-              variant="default"
-            >
-              <ItemContent>
-                <ItemTitle>{t("agent:appointmentChanges.requireOtp.label")}</ItemTitle>
-                <ItemDescription>
-                  {t("agent:appointmentChanges.requireOtp.hint")}
-                </ItemDescription>
-                {appointmentChangeStatus ? (
-                  <ItemDescription>{appointmentChangeStatus}</ItemDescription>
-                ) : null}
-              </ItemContent>
-              <ItemActions>
-                {isLoadingConfiguration ? (
-                  <Skeleton className="h-5 w-8 rounded-full" />
-                ) : (
-                  <Switch
-                    aria-label={t("agent:appointmentChanges.requireOtp.label")}
-                    checked={requireAppointmentChangeOtp}
-                    disabled={isAppointmentChangeSaving || !persistedProfile || !canManageTenant}
-                    onCheckedChange={(checked) => {
-                      setRequireAppointmentChangeOtp(checked);
-                      setAppointmentChangeStatus(null);
-                      void saveAppointmentChangePolicy({ requireOtp: checked });
-                    }}
-                  />
-                )}
-              </ItemActions>
-            </Item>
-          </Surface>
-        </section>
-      </div>
+      <SettingGroup title={t("agent:booking.title")}>
+        <SettingRow hint={t(`agent:booking.mode.descriptions.${bookingMode}`)} label={t("agent:booking.mode.label")}>
+          <NativeSelect aria-label={t("agent:booking.mode.label")} className="w-full sm:w-48" disabled={locked} id="agent-booking-mode" onChange={(event) => { const previous = bookingMode; const next = normalizeBookingMode(event.target.value); setBookingMode(next); void save("booking_mode", { bookingMode: next }, () => setBookingMode(previous)); }} value={bookingMode}>
+            <NativeSelectOption value="instant">{t("agent:booking.mode.options.instant")}</NativeSelectOption>
+            <NativeSelectOption value="request">{t("agent:booking.mode.options.request")}</NativeSelectOption>
+            <NativeSelectOption value="off">{t("agent:booking.mode.options.off")}</NativeSelectOption>
+          </NativeSelect>
+        </SettingRow>
+        {toggles.map((toggle) => (
+          <SettingRow hint={t(`agent:appointmentChanges.${toggle.key}.hint`)} inline key={toggle.key} label={t(`agent:appointmentChanges.${toggle.key}.label`)}>
+            <Switch aria-label={t(`agent:appointmentChanges.${toggle.key}.label`)} checked={toggle.value} disabled={locked} onCheckedChange={(checked) => { toggle.set(checked); savePolicy({ [toggle.key]: checked }, () => toggle.set(!checked)); }} />
+          </SettingRow>
+        ))}
+      </SettingGroup>
     </div>
   );
 }
 
 export function LiveAgentBasicSettingsSurface() {
-  const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Array<{ businessId: string; active: boolean; role: string }> }>("/api/businesses") });
-  const business = businesses.data?.businesses.find((item) => item.active) ?? businesses.data?.businesses[0];
+  const { t } = useTranslation("agent");
+  const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Array<{ businessId: string; name: string; active: boolean; role: string }> }>("/api/businesses") });
+  const business = selectActiveBusiness(businesses.data?.businesses);
+  if (businesses.isError) return <LoadError onRetry={() => void businesses.refetch()} retrying={businesses.isFetching} title={t("loadFailed")} />;
   return <AgentBasicSettingsPage businessId={business?.businessId ?? ""} canManageTenant={Boolean(business && ["business_owner", "business_admin"].includes(business.role))} />;
 }

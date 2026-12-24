@@ -4,10 +4,12 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { getAuthDatabase, getSession } from "@/lib/auth";
-import { getAppDatabase } from "@/lib/api-helpers";
+import { activeBusinessIdForUser, getAppDatabase } from "@/lib/api-helpers";
 import { localizePublicPath } from "@/lib/locale-path";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
+import { BrandMark } from "@/components/brand-mark";
 import { ManagedOwnerSetup } from "@/components/managed-owner-setup";
+import { OwnerSetupIntro } from "@/components/owner-setup-intro";
 
 export const dynamic = "force-dynamic";
 
@@ -21,24 +23,15 @@ export default async function SetupRequiredPage() {
 
   if (!await isLmcPilotSetupRequired({ database: getAppDatabase().db, authDatabase: getAuthDatabase().db }, session.user.id)) notFound();
 
+  const linked = Boolean(await activeBusinessIdForUser(session.user.id));
+
   return (
-    <main className="flex min-h-svh items-center justify-center bg-background px-6 py-16">
-      <div className="w-full max-w-xl rounded-2xl border border-border bg-card p-8 shadow-sm">
-        <p className="mb-3 text-sm font-medium text-muted-foreground">Lead My Company</p>
-        <h1 className="text-2xl font-semibold tracking-tight">Workspace setup required</h1>
-        <p className="mt-4 text-muted-foreground">
-          Your account is verified, but your business workspace has not been activated yet.
-          This pilot requires an administrator to configure your business and connect its calendar.
-        </p>
-        <p className="mt-4 text-muted-foreground">
-          Your leads and email settings will become available after the workspace setup is completed.
-          You do not need to create another account.
-        </p>
-        <div className="mt-6 rounded-lg bg-muted p-4">
-          <p className="text-sm font-medium">Account ID for the pilot administrator</p>
-          <code className="mt-2 block break-all text-sm">{session.user.id}</code>
+    <main className="flex min-h-svh items-center justify-center bg-background px-4 py-12 sm:px-6">
+      <div className="w-full max-w-xl">
+        <p className="flex items-center gap-2.5 font-heading text-lg font-semibold"><BrandMark />Lead My Company</p>
+        <div className="mt-6 rounded-xl border border-border bg-card p-6 sm:p-8">
+          <OwnerSetupIntro accountId={session.user.id} linked={linked}>{linked ? <ManagedOwnerSetup /> : null}</OwnerSetupIntro>
         </div>
-        <ManagedOwnerSetup />
       </div>
     </main>
   );

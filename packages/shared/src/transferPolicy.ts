@@ -23,7 +23,8 @@ export function transferPolicyRejection(
   if (!snapshot.transferPolicy.transferNumber) return "missing_destination";
   switch (snapshot.transferPolicy.mode) {
     case "always": return undefined;
-    case "on_request": return evidence.callerRequested === true ? undefined : "caller_request_required";
+    // An emergency goes through as well: owners who set a number expect it.
+    case "on_request": return evidence.callerRequested === true || evidence.urgent === true ? undefined : "caller_request_required";
     case "on_urgent": return evidence.urgent === true ? undefined : "urgency_required";
     case "during_business_hours": {
       const now = evidence.now ?? new Date();

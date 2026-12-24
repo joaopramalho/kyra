@@ -43,8 +43,7 @@ function setup() {
 describe("voice follow-up telemetry", () => {
   it("records follow_up_completed with the inbox item identifier", async () => {
     const fetchMock = setup();
-    await userEvent.click(await screen.findByRole("tab", { name: "detail.tabs.details" }));
-    await userEvent.click(await screen.findByRole("button", { name: "detail.details.markDone" }));
+    await userEvent.click(await screen.findByRole("button", { name: "followUp.markDone" }));
     await waitFor(() => telemetryRef.current!.expectEvent("web.voice.follow_up_completed", { businessId: "business", callId: "call-1", inboxItemId: "inbox-1" }));
     expect(fetchMock).toHaveBeenCalledWith("/api/calls/call-1?businessId=business", expect.objectContaining({ method: "PATCH" }));
   });

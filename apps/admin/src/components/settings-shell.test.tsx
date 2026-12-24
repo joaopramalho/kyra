@@ -27,7 +27,7 @@ describe("original settings route shell", () => {
 
 it("shows only capability-reviewed settings in pilot mode",()=>{
   route.pathname="/settings/email";
-  render(<PilotDashboardContext.Provider value={{ businessId: "business", emailSettingsEnabled: true }}>
+  render(<PilotDashboardContext.Provider value={{ businessId: "business", emailSettingsEnabled: true, sections: { receptionist: [], business: [{ href: "/settings/business", label: "Company" }, { href: "/settings/email", label: "Email agent" }] } }}>
     <SettingsShell pilotMode><p>Email settings content</p></SettingsShell>
   </PilotDashboardContext.Provider>);
   expect(screen.getAllByRole("link").map(link=>link.getAttribute("href"))).toEqual(["/settings/business","/settings/email"]);

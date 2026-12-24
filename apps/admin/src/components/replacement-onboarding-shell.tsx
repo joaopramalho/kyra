@@ -7,8 +7,9 @@ import { useTranslation } from "react-i18next";
 
 import { resolveLocale } from "@/lib/locale";
 import { localizeMarketingHref } from "@/lib/marketing-site-url";
+import { BrandMark } from "@/components/brand-mark";
+import { VoiceRing } from "@/components/voice/voice-ring";
 import { cn } from "@/lib/utils";
-import { versionedAssetUrl } from "@/lib/versioned-assets";
 
 type OnboardingShellProps = {
   eyebrow?: string;
@@ -27,6 +28,8 @@ const widths = { sm: "max-w-sm", md: "max-w-md", lg: "max-w-lg", xl: "max-w-xl",
 export function ReplacementOnboardingShell({ eyebrow, title, description, progress, width = "md", children, footer, legalFooter, onSignOut }: OnboardingShellProps) {
   const { t, i18n } = useTranslation("onboarding");
   const marketingLocale = resolveLocale(i18n.resolvedLanguage, i18n.language);
+  // Only the short account screens leave room for the receptionist.
+  const staged = width === "sm";
   const progressRoutes: Record<number, string> = {
     2: "/onboarding/business",
     3: "/onboarding/website",
@@ -37,7 +40,8 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
     8: "/onboarding/attribution",
   };
   return (
-    <div className="relative flex min-h-svh w-full flex-col bg-background text-foreground">
+    <div className={cn("min-h-svh w-full bg-background text-foreground", staged && "lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]")}>
+    <div className="relative flex min-h-svh w-full flex-col">
       {onSignOut ? (
         <button className="absolute right-6 top-6 rounded-full px-4 py-3 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background" onClick={onSignOut} type="button">
           {t("shell.signOut")}
@@ -46,7 +50,7 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
       <main className="flex flex-1 flex-col items-center px-6 py-12">
         <div className={cn("my-auto flex w-full flex-col items-center", widths[width])}>
           <div aria-label={brand.name} className="flex w-full items-center justify-center gap-2.5">
-            <img alt="" aria-hidden="true" className="size-6 select-none dark:invert" draggable={false} src={versionedAssetUrl(brand.logoPath)} />
+            <BrandMark />
             <span className="font-heading text-xl font-semibold leading-none text-foreground">{brand.name}</span>
           </div>
           <div className="mt-10 flex w-full flex-col items-center gap-4 text-center">
@@ -80,10 +84,16 @@ export function ReplacementOnboardingShell({ eyebrow, title, description, progre
         ) : null}
         {legalFooter ?? <div className="flex items-center gap-4 text-xs text-muted-foreground">
           <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/terms")} rel="noreferrer" target="_blank">{t("shell.terms")}</a>
-          <span aria-hidden="true">·</span>
           <a className="hover:text-foreground" href={localizeMarketingHref(marketingLocale, "/privacy")} rel="noreferrer" target="_blank">{t("shell.privacy")}</a>
         </div>}
       </footer>
+    </div>
+    {staged ? (
+      <aside className="voice-stage sticky top-0 hidden h-svh flex-col justify-between overflow-hidden p-12 lg:flex">
+        <VoiceRing className="min-h-0 flex-1" state="idle" />
+        <p className="mt-10 max-w-[16ch] font-heading text-5xl leading-[1.02] font-semibold tracking-[-0.045em] text-balance xl:text-6xl">{t("shell.tagline")}</p>
+      </aside>
+    ) : null}
     </div>
   );
 }

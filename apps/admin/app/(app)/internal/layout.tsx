@@ -1,8 +1,11 @@
 import Link from "next/link";
+import { BrandMark } from "@/components/brand-mark";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { Banknote, Building2, LayoutDashboard, ShieldCheck } from "lucide-react";
+import { Banknote, Building2, LayoutDashboard } from "lucide-react";
+import { isPilotMode, pilotAdminRoute } from "@lobbystack/shared";
 
+import { affiliateProgramEnabled } from "@/lib/affiliate-program";
 import { translateInternal } from "@/lib/internal-translations";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
 import { PATHNAME_HEADER } from "@/lib/locale-request";
@@ -21,12 +24,10 @@ export default async function InternalLayout({ children }: { children: React.Rea
     if (error instanceof SuperAdminAccessError && error.status === 401) {
       redirect(`/en/login?returnTo=${encodeURIComponent(pathname)}`);
     }
-    try {
-      await requireSuperAdminEnrollmentSession(new Headers(requestHeaders));
-      redirect("/internal/mfa/setup");
-    } catch {
-      notFound();
-    }
+    // redirect() works by throwing, so it has to run outside the catch.
+    const canEnroll = await requireSuperAdminEnrollmentSession(new Headers(requestHeaders)).then(() => true, () => false);
+    if (canEnroll) redirect("/internal/mfa/setup");
+    notFound();
   }
 
   const { locale } = localeFromRequestHeaders(requestHeaders);
@@ -36,18 +37,17 @@ export default async function InternalLayout({ children }: { children: React.Rea
     { href: "/internal", label: t("navigation.overview"), icon: LayoutDashboard, active: pathname === "/internal" },
     { href: "/internal/clients", label: t("navigation.clients"), icon: Building2, active: pathname.startsWith("/internal/clients") },
     { href: "/internal/commercial", label: t("navigation.billing"), icon: Banknote, active: pathname.startsWith("/internal/commercial") },
-  ];
+    // Billing is closed while the affiliate programme is off; don't link to a missing page.
+  ].filter((item) => !isPilotMode(process.env) || pilotAdminRoute(item.href, { affiliateProgramEnabled: affiliateProgramEnabled() }));
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <header className="sticky top-0 z-40 border-b border-border bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6">
           <Link href="/internal" className="flex items-center gap-3 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className="flex size-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-              <ShieldCheck className="size-5" aria-hidden="true" />
-            </span>
+            <BrandMark className="size-9" />
             <span>
-              <span className="block text-sm font-semibold leading-tight">Kyra</span>
+              <span className="block font-heading text-base font-semibold leading-tight">Lead My Company</span>
               <span className="block text-xs text-muted-foreground">{t("navigation.superAdmin")}</span>
             </span>
           </Link>

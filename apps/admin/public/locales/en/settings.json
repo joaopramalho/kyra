@@ -13,7 +13,7 @@
     "business": "Team",
     "phoneNumber": "Phone Number",
     "appearance": "Preferences",
-    "integrations": "Integrations",
+    "integrations": "Calendar",
     "billing": "Plan",
     "usage": "Usage",
     "notifications": "Notifications",
@@ -22,28 +22,48 @@
     "connectedApps": "Connected apps",
     "kyra": "Lead My Company",
     "backOffice": "Back Office",
-    "email": "Email automation",
-    "businessProfile": "Business"
+    "email": "Email agent",
+    "businessProfile": "Company and hours"
   },
   "businessProfile": {
-    "title": "Business profile",
-    "description": "Keep the business identity used by Kyra and customer communications accurate.",
+    "title": "Your company",
+    "description": "Your receptionist uses this on every call.",
     "unavailable": "No active business workspace is available.",
-    "saved": "Business profile saved.",
-    "save": "Save profile",
+    "saved": "Business details saved",
+    "save": "Save details",
     "saving": "Saving…",
-    "readOnly": "Only a business owner or administrator can change this profile.",
+    "readOnly": "You can look at these settings. Ask an owner or admin to change them.",
     "fields": {
       "name": "Business name",
-      "timezone": "IANA timezone",
-      "type": "Business category",
+      "timezone": "Time zone",
+      "type": "Trade",
       "website": "Website"
+    },
+    "loadFailed": "Your business details didn't load",
+    "types": {
+      "hvac": "Heating and cooling",
+      "plumbing": "Plumbing",
+      "electrical": "Electrical",
+      "garage_door": "Garage doors",
+      "roofing": "Roofing",
+      "service_company": "Other home service"
+    },
+    "timezones": {
+      "us": "United States",
+      "other": "Everywhere else",
+      "New_York": "Eastern (New York)",
+      "Chicago": "Central (Chicago)",
+      "Denver": "Mountain (Denver)",
+      "Phoenix": "Arizona (Phoenix)",
+      "Los_Angeles": "Pacific (Los Angeles)",
+      "Anchorage": "Alaska (Anchorage)",
+      "Honolulu": "Hawaii (Honolulu)"
     }
   },
   "businessHours": {
-    "title": "Business hours",
-    "description": "These hours drive availability and the answers Kyra gives customers.",
-    "saved": "Business hours saved.",
+    "title": "Hours you take appointments",
+    "description": "Your receptionist answers calls at any hour, but only books visits inside these times.",
+    "saved": "Hours saved",
     "save": "Save hours",
     "saving": "Saving…",
     "open": "Open",
@@ -60,7 +80,12 @@
       "4": "Thursday",
       "5": "Friday",
       "6": "Saturday"
-    }
+    },
+    "allDay": "24 hours",
+    "allDayOpen": "Open all day",
+    "allDayLabel": "Open 24 hours on {{day}}",
+    "invalid": "Closing time must be later than opening time.",
+    "copyMonday": "Use Monday's hours for Tuesday to Friday"
   },
   "widget": {
     "title": "Website widget",
@@ -464,7 +489,8 @@
       "connect": "Connect",
       "connected": "Connected",
       "settings": "Open integration settings",
-      "manage": "Manage"
+      "manage": "Manage",
+      "fix": "Fix it"
     },
     "providers": {
       "google": "Sync bookings with Google Calendar."
@@ -479,7 +505,7 @@
       "calendarSectionTitle": "Calendar settings",
       "calendarSectionDescription": "Choose the calendar to sync and review the latest sync state.",
       "addressSharingLabel": "Include service addresses in Google Calendar",
-      "addressSharingDescription": "When enabled, service addresses appear in the selected calendar's event location and may be visible to everyone with access to that calendar. Existing future appointments are updated. Turn this off to remove addresses added by Kyra.",
+      "addressSharingDescription": "When enabled, service addresses appear in the selected calendar's event location and may be visible to everyone with access to that calendar. Existing future appointments are updated. Turn this off to remove addresses added by Lead My Company.",
       "addressSharingSaved": "Calendar address-sharing preference saved.",
       "staffLabel": "Team member",
       "selectStaff": "Choose a team member",
@@ -527,13 +553,13 @@
       "lastSyncState": "Last sync state",
       "lastSyncOk": "Healthy",
       "syncHealthy": "Sync healthy",
-      "syncNeedsAttention": "Needs attention",
-      "discoveryFailed": "Calendar access or synchronization could not be verified. Retry synchronization or reconnect your Google account."
+      "syncNeedsAttention": "Needs you",
+      "discoveryFailed": "We can't reach your calendar, so new visits may not show up on it. Sync again or reconnect your Google account."
     },
     "cards": {
       "google": {
         "title": "Google Calendar",
-        "description": "Sync bookings with a Google Calendar."
+        "description": "New visits go on this calendar, and times you're busy are never offered to callers."
       },
       "webhooks": {
         "title": "Webhooks",
@@ -1288,5 +1314,9 @@
       "appearance": "Choose the language and appearance used in the dashboard.",
       "notifications": "Choose which updates the team receives and where they go."
     }
+  },
+  "businessArea": {
+    "title": "Business",
+    "description": "Your company details, opening hours and connected accounts."
   }
 }

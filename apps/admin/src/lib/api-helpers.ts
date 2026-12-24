@@ -103,7 +103,7 @@ export function businessIdFromRequest(request: Request): string | null {
   return new URL(request.url).searchParams.get("businessId") ?? request.headers.get("x-business-id");
 }
 
-async function activeBusinessIdForUser(userId: string): Promise<string | null> {
+export async function activeBusinessIdForUser(userId: string): Promise<string | null> {
   return await withBusinessTransaction(getAppDatabase().db, { userId, actorType: "operator" }, async (tx) => {
     const [user] = await tx
       .select({ activeBusinessId: users.activeBusinessId })

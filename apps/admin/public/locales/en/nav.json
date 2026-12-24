@@ -1,7 +1,7 @@
 {
   "items": {
-    "health": "Agent health",
-    "impact": "Financial impact",
+    "health": "Problem calls",
+    "impact": "Results",
     "plan": "Subscription",
     "reports": "Reports",
     "agentSettings": "Agent settings",
@@ -10,25 +10,32 @@
     "appointments": "Appointments",
     "messages": "Messages",
     "agent": "Agent",
-    "contacts": "Contacts",
+    "contacts": "Customers",
     "analytics": "Analytics",
     "affiliate": "Affiliate Program",
     "settings": "Settings",
     "leads": "Email leads",
-    "emailSettings": "Email automation"
+    "emailSettings": "Email agent",
+    "receptionist": "Receptionist",
+    "business": "Business",
+    "more": "More",
+    "openTasks_one": "{{count}} caller needs you",
+    "openTasks_other": "{{count}} callers need you"
   },
   "search": {
-    "alerts": "Notifications",
-    "tasks": "Follow-ups",
-    "none": "No matching results",
-    "clear": "No recent alerts",
-
-    "placeholder": "Search workspace..."
+    "none": "Nothing found. Try a shorter name or part of the number.",
+    "placeholder": "Customer name, phone number or page",
+    "open": "Search",
+    "pagesPlaceholder": "Find a page",
+    "pages": "Pages",
+    "unnamed": "Unknown caller",
+    "failed": "Customers couldn't be searched. Check your connection and try again.",
+    "searching": "Searching…"
   },
   "sidebar": {
     "businessSlugFallback": "Workspace console",
-    "general": "Daily work",
-    "agent": "Agent",
+    "general": "Every day",
+    "agent": "Set up",
     "other": "Workspace",
     "workspace": "Workspace",
     "openSettings": "Open settings",
@@ -65,6 +72,17 @@
         "testCall": "Start a call",
         "phoneNumber": "Choose a number"
       }
-    }
+    },
+    "mobileLabel": "Main pages"
+  },
+  "presence": {
+    "name": "Receptionist",
+    "label": "Receptionist: {{status}}",
+    "on": "Answering your calls",
+    "off": "Not answering",
+    "no_number": "No number yet",
+    "limit_reached": "Turning calls away",
+    "live_one": "On a call now",
+    "live_other": "On {{count}} calls now"
   }
 }

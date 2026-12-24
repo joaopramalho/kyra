@@ -309,7 +309,7 @@ export async function setNotificationPreferences(
   });
 }
 
-export const operatorNotificationEventKeys = ["voiceMessage", "pausedSms", "smsFailed", "calendarSync", "transferFailed", "aiReplyFailed", "widgetChat", "webhookDisabled", "missedCall", "emergency", "ownerBrief"] as const;
+export const operatorNotificationEventKeys = ["voiceMessage", "pausedSms", "smsFailed", "calendarSync", "transferFailed", "aiReplyFailed", "widgetChat", "webhookDisabled", "missedCall", "emergency", "ownerBrief", "appointment"] as const;
 export type OperatorNotificationEventKey = (typeof operatorNotificationEventKeys)[number];
 export type OperatorNotificationEventPreferences = Record<OperatorNotificationEventKey, { email: boolean; sms: boolean }>;
 
@@ -333,6 +333,7 @@ const dailySummaryLabels: Record<OperatorNotificationEventKey, string> = {
   missedCall: "Missed calls",
   emergency: "Emergencies",
   ownerBrief: "Daily owner brief",
+  appointment: "Appointments",
 };
 
 function assertDailySummaryTime(value: string | null | undefined): void {

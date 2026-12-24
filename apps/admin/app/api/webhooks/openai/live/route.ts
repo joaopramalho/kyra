@@ -2,8 +2,8 @@ import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { buildPhoneSessionConfig } from "@lobbystack/agent-core/live/session";
-import { finishLiveCall, getCachedBusinessSnapshot, loadCallbackContext, resolveMissedCallCallback, startLivePhoneCall } from "@lobbystack/domain";
-import { ASSISTANT_NAME, isPilotMode } from "@lobbystack/shared";
+import { finishLiveCall, getCachedBusinessSnapshot, loadCallbackContext, recordUnansweredCall, resolveMissedCallCallback, startLivePhoneCall } from "@lobbystack/domain";
+import { ASSISTANT_NAME, isPilotMode, visibleCallerNumber } from "@lobbystack/shared";
 import type { BusinessContextSnapshot } from "@lobbystack/shared";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { createWorkerDomainContext } from "@/lib/domain-context";
@@ -52,7 +52,7 @@ export async function POST(request: Request) {
         await client.live.sessions.reject(sessionId, { status_code: 503 });
         return new NextResponse(null, { status: 200 });
       }
-      const greetingOverride = `Hi, this is ${ASSISTANT_NAME}, the virtual receptionist for ${snapshot.displayName}, returning your call. This call may be recorded. How can I help?`;
+      const greetingOverride = `Hi, this is ${ASSISTANT_NAME}, the virtual receptionist for ${snapshot.displayName}, returning your call. How can I help?`;
       return await answerCall(client, { sessionId, businessId: callback.businessId, snapshot, from: context.callerPhone, to: phoneFromSipHeader(header("from")) ?? "callback", greetingOverride });
     } catch {
       console.error(JSON.stringify({ event: "live.setup.failed", operation: "callback_setup", reason: "call_setup_failed", sessionId, businessId: callback.businessId }));
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
   // Twilio trunks rewrite "To" to our OpenAI SIP URI and keep the dialled
   // number in "Diversion".
   const to = phoneFromSipHeader(header("diversion")) ?? phoneFromSipHeader(header("to"));
-  const from = phoneFromSipHeader(header("from"));
+  const from = visibleCallerNumber(phoneFromSipHeader(header("from")));
   // Only the dialled-number headers: "From" is the caller's own number.
   const routingHeaderNames = event.data.sip_headers.filter((item) => ["to", "diversion", "p-called-party-id"].includes(item.name.toLowerCase())).map((item) => item.name.toLowerCase());
   if (!to) {
@@ -98,12 +98,14 @@ export async function POST(request: Request) {
     if (!snapshot) {
       console.warn(JSON.stringify({ event: "live.inbound.rejected", reason: "snapshot_unavailable", sessionId, businessId }));
       await client.live.sessions.reject(sessionId, { status_code: 503 });
+      await reportUnansweredCall({ sessionId, businessId, from, reason: "technical_problem" });
       return new NextResponse(null, { status: 200 });
     }
     return await answerCall(client, { sessionId, businessId, snapshot, from, to });
   } catch {
     console.error(JSON.stringify({ event: "live.setup.failed", operation: "inbound_setup", reason: "call_setup_failed", sessionId, businessId }));
     await client.live.sessions.reject(sessionId, { status_code: 503 }).catch(() => undefined);
+    await reportUnansweredCall({ sessionId, businessId, from, reason: "technical_problem" });
     return new NextResponse(null, { status: 200 });
   }
 }
@@ -126,6 +128,13 @@ function logSetupFailure(reason: string, input: { sessionId: string; businessId:
   console.error(JSON.stringify({ event: "live.setup.failed", operation, reason, ...input, ...safeProviderError(error) }));
 }
 
+// Every call LMC turns away reaches the owner. A failure here can't change what
+// already happened to the caller, so it's only logged.
+async function reportUnansweredCall(input: { sessionId: string; businessId: string; from: string | undefined; reason: "usage_limit" | "technical_problem" }): Promise<void> {
+  await recordUnansweredCall(createWorkerDomainContext(), { businessId: input.businessId, reason: input.reason, ...(input.from ? { from: input.from } : {}) })
+    .catch((error) => logSetupFailure("unanswered_call_not_recorded", { sessionId: input.sessionId, businessId: input.businessId }, error, "unanswered_call"));
+}
+
 async function hangupAfterSetupFailure(client: LiveClient, input: { sessionId: string; businessId: string }, reason: string): Promise<void> {
   console.info(JSON.stringify({ event: "live.provider_hangup.requested", ...input, reason, transport: "sip" }));
   try {
@@ -144,10 +153,11 @@ async function answerCall(client: LiveClient, input: { sessionId: string; busine
   try {
     call = await startLivePhoneCall(domain, { businessId: input.businessId, sessionId: input.sessionId, from: input.from ?? "unknown", to: input.to });
   } catch (error) {
-    if (error !== null && typeof error === "object" && "code" in error && error.code === "voice_limit_reached") {
+    if (error !== null && typeof error === "object" && "code" in error && (error.code === "voice_limit_reached" || error.code === "operational_call_limit_reached")) {
       // 486 Busy Here: the caller hears a busy signal rather than an answer
       // the business can't pay for.
       await client.live.sessions.reject(input.sessionId, { status_code: 486 });
+      await reportUnansweredCall({ ...input, reason: "usage_limit" });
       return new NextResponse(null, { status: 200 });
     }
     throw error;

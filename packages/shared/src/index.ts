@@ -18,6 +18,7 @@ export {
   type PilotDashboardCapability,
 } from "./pilot-dashboard";
 export * from "./assistant";
+export { visibleCallerNumber } from "./callerId";
 export { isCertificationMode, assertCertificationRecipient, assertCertificationOperationAllowed, assertCertificationCalendar, assertCertificationBillingSandbox } from "./certification";
 
 export type DeploymentMode = "cloud" | "self_hosted_standard" | "development";

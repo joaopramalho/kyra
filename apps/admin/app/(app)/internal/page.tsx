@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { headers } from "next/headers";
-import { Activity, AlertTriangle, ArrowRight, Building2, CheckCircle2, FlaskConical, Users } from "lucide-react";
+import { Activity, AlertTriangle, Building2, CheckCircle2, FlaskConical } from "lucide-react";
 
+import { buttonVariants } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { translateInternal } from "@/lib/internal-translations";
@@ -28,30 +29,19 @@ export default async function SuperAdminOverviewPage() {
 
   return (
     <div className="space-y-7 lg:space-y-9">
-      <section className="relative overflow-hidden rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-24 -top-28 size-80 rounded-full bg-primary/[0.07] blur-3xl" />
-        <div className="relative flex flex-col gap-6 sm:flex-row sm:items-end sm:justify-between">
-          <div className="max-w-2xl">
-            <p className="text-sm font-semibold tracking-wide text-primary">{t("overview.eyebrow")}</p>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight sm:text-4xl">{t("overview.title")}</h1>
-            <p className="mt-3 text-sm leading-6 text-muted-foreground sm:text-base">{t("overview.description")}</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Link className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-border bg-background px-4 text-sm font-medium transition-colors hover:bg-muted" href="/internal/clients">
-              {t("overview.viewClients")} <ArrowRight className="size-4" aria-hidden="true" />
-            </Link>
-            <Link className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90" href="/internal/clients/new">
-              <Building2 className="size-4" aria-hidden="true" /> {t("overview.createClient")}
-            </Link>
-          </div>
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+        <div><h1 className="type-page-title">{t("overview.title")}</h1><p className="mt-1 text-muted-foreground">{t("overview.description")}</p></div>
+        <div className="flex flex-wrap gap-2">
+          <Link className={buttonVariants({ variant: "outline" })} href="/internal/clients">{t("overview.viewClients")}</Link>
+          <Link className={buttonVariants()} href="/internal/clients/new">{t("overview.createClient")}</Link>
         </div>
-      </section>
+      </div>
 
-      <section aria-label={t("overview.metrics.total")} className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard icon={Users} label={t("overview.metrics.total")} value={overview.total} locale={locale} tone="text-sky-600 dark:text-sky-400" />
-        <MetricCard icon={CheckCircle2} label={t("overview.metrics.active")} value={overview.counts.active} locale={locale} tone="text-emerald-600 dark:text-emerald-400" />
-        <MetricCard icon={FlaskConical} label={t("overview.metrics.ready")} value={overview.counts.ready_for_test} locale={locale} tone="text-violet-600 dark:text-violet-400" />
-        <MetricCard icon={AlertTriangle} label={t("overview.metrics.attention")} value={overview.needsAttention} locale={locale} tone="text-amber-600 dark:text-amber-400" />
+      <section aria-label={t("overview.metrics.total")} className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        <MetricCard label={t("overview.metrics.total")} value={overview.total} locale={locale} />
+        <MetricCard label={t("overview.metrics.active")} value={overview.counts.active} locale={locale} />
+        <MetricCard label={t("overview.metrics.ready")} value={overview.counts.ready_for_test} locale={locale} />
+        <MetricCard label={t("overview.metrics.attention")} value={overview.needsAttention} locale={locale} />
       </section>
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
@@ -66,7 +56,7 @@ export default async function SuperAdminOverviewPage() {
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-5">
               {(["healthy", "degraded", "offline", "starting", "unknown"] as const).map((status) => {
                 const count = status === "unknown" ? (overview.operations.summary.unknown ? 1 : 0) : overview.operations.summary[status];
-                const color = status === "healthy" ? "text-emerald-600 dark:text-emerald-400" : status === "degraded" ? "text-amber-600 dark:text-amber-400" : status === "offline" ? "text-destructive" : "text-muted-foreground";
+                const color = status === "healthy" ? "text-success" : status === "degraded" ? "text-amber-600 dark:text-amber-400" : status === "offline" ? "text-destructive" : "text-muted-foreground";
                 return <div className="rounded-xl border border-border bg-muted/20 p-3" key={status}><p className="text-xs text-muted-foreground">{t(`overview.health.${status}`)}</p><p className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>{count}</p></div>;
               })}
             </div>
@@ -115,7 +105,7 @@ export default async function SuperAdminOverviewPage() {
         </Card>
 
         <Card>
-          <CardHeader className="border-b border-border pb-5"><div className="flex items-center justify-between gap-3"><CardTitle>{t("overview.recent.title")}</CardTitle><Link className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline" href="/internal/clients">{t("overview.viewClients")} <ArrowRight className="size-4" aria-hidden="true" /></Link></div></CardHeader>
+          <CardHeader className="border-b border-border pb-5"><div className="flex items-center justify-between gap-3"><CardTitle>{t("overview.recent.title")}</CardTitle><Link className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline" href="/internal/clients">{t("overview.viewClients")}</Link></div></CardHeader>
           <CardContent className="divide-y divide-border pt-1">
             {overview.recent.length === 0 ? <div className="flex flex-col items-center py-10 text-center"><span className="flex size-11 items-center justify-center rounded-full bg-muted"><Activity className="size-5 text-muted-foreground" /></span><p className="mt-3 text-sm font-medium">{t("overview.recent.emptyTitle")}</p><p className="mt-1 text-sm text-muted-foreground">{t("overview.recent.emptyDescription")}</p></div> : overview.recent.map((client) => (
               <div className="flex items-center justify-between gap-4 py-3.5" key={client.id}>
@@ -137,6 +127,6 @@ export default async function SuperAdminOverviewPage() {
   );
 }
 
-function MetricCard({ icon: Icon, label, value, locale, tone }: { icon: typeof Users; label: string; value: number; locale: string; tone: string }) {
-  return <Card className="gap-4 py-5"><CardHeader className="flex-row items-center justify-between"><CardTitle className="text-sm text-muted-foreground">{label}</CardTitle><span className={`flex size-9 items-center justify-center rounded-xl bg-muted ${tone}`}><Icon className="size-4" aria-hidden="true" /></span></CardHeader><CardContent className="text-3xl font-semibold tracking-tight tabular-nums">{value.toLocaleString(locale)}</CardContent></Card>;
+function MetricCard({ label, value, locale }: { label: string; value: number; locale: string }) {
+  return <Card className="gap-1 px-5 py-4"><p className="text-sm text-muted-foreground">{label}</p><p className="font-heading text-3xl font-semibold tabular-nums">{value.toLocaleString(locale)}</p></Card>;
 }

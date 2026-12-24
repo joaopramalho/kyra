@@ -5,17 +5,20 @@ import { APIConnectionTimeoutError } from "openai";
 const domain = vi.hoisted(() => ({
   prepareLiveCallTransfer: vi.fn(),
   recordLiveCallTransferResult: vi.fn(),
+  settleLiveTransfer: vi.fn(),
 }));
-vi.mock("@lobbystack/domain", () => domain);
+vi.mock("@lobbystack/domain", async (original) => ({ judgeTransferLeg: (await original<{ judgeTransferLeg: unknown }>()).judgeTransferLeg, ...domain }));
 
 import { createLiveTransfer } from "./liveTransfer";
 
 const call = { businessId: "biz_1", callId: "call_1", sessionId: "live_1" };
 
-function setup(overrides: Partial<BusinessContextSnapshot> = {}) {
+function setup(overrides: Partial<BusinessContextSnapshot> = {}, findLeg?: () => Promise<{ status: string; durationSeconds: number | null } | undefined>) {
   vi.clearAllMocks();
   domain.prepareLiveCallTransfer.mockResolvedValue("preparing");
   domain.recordLiveCallTransferResult.mockResolvedValue(undefined);
+  domain.settleLiveTransfer.mockResolvedValue(true);
+  const onUnanswered = vi.fn();
   const refer = vi.fn<(...params: unknown[]) => Promise<void>>().mockResolvedValue(undefined);
   const lifetime = new AbortController();
   const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -30,10 +33,12 @@ function setup(overrides: Partial<BusinessContextSnapshot> = {}) {
     snapshot,
     call,
     signal: lifetime.signal,
+    onUnanswered,
+    ...(findLeg ? { findLeg } : {}),
   });
-  return { handoff, refer, lifetime, log };
+  return { onUnanswered, handoff, refer, lifetime, log };
 }
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe("worker SIP handoff", () => {
   it.each(["+14155550123", "+5511987654321"])("submits an authorized configured E.164 destination exactly once", async (number) => {
@@ -131,5 +136,58 @@ describe("worker SIP handoff", () => {
     accept();
     await expect(attempt).resolves.toBe("submitted");
     await expect(finalizing).resolves.toBe("outcome_unknown");
+  });
+
+  it.each([["no-answer", "no_answer"], ["busy", "busy"], ["failed", "failed"]])("gives the caller back to the receptionist after %s", async (status, reason) => {
+    vi.useFakeTimers();
+    const { handoff, onUnanswered } = setup({}, async () => ({ status, durationSeconds: 0 }));
+    await handoff.request({ callerRequested: true });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(domain.settleLiveTransfer).toHaveBeenCalledExactlyOnceWith(expect.anything(), { businessId: "biz_1", callId: "call_1", settlement: { kind: "unanswered", reason } });
+    expect(onUnanswered).toHaveBeenCalledExactlyOnceWith(true);
+    expect(handoff.providerMayHaveTransfer()).toBe(false);
+    await expect(handoff.request({ callerRequested: true })).resolves.toBe("unavailable");
+    await expect(handoff.finalize()).resolves.toBe("unanswered");
+  });
+
+  it("stays quiet while the team is ringing and once someone answers", async () => {
+    vi.useFakeTimers();
+    let status = "ringing";
+    const { handoff, onUnanswered } = setup({}, async () => ({ status, durationSeconds: null }));
+    await handoff.request({ callerRequested: true });
+    await vi.advanceTimersByTimeAsync(50_000);
+    status = "in-progress";
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(onUnanswered).not.toHaveBeenCalled();
+    expect(handoff.providerMayHaveTransfer()).toBe(true);
+  });
+
+  it("gives up before the silence limit when the transfer never left", async () => {
+    vi.useFakeTimers();
+    const { handoff, onUnanswered } = setup({}, async () => { throw new Error("lookup failed"); });
+    await handoff.request({ callerRequested: true });
+    await vi.advanceTimersByTimeAsync(44_000);
+    expect(onUnanswered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(onUnanswered).toHaveBeenCalledOnce();
+  });
+
+  it("leaves the outcome to the queued check once the caller is gone", async () => {
+    vi.useFakeTimers();
+    const { handoff, onUnanswered, lifetime } = setup({}, async () => ({ status: "no-answer", durationSeconds: 0 }));
+    await handoff.request({ callerRequested: true });
+    lifetime.abort();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(domain.settleLiveTransfer).not.toHaveBeenCalled();
+    expect(onUnanswered).not.toHaveBeenCalled();
+  });
+
+  it("doesn't promise a callback that wasn't saved", async () => {
+    vi.useFakeTimers();
+    const { handoff, onUnanswered } = setup({}, async () => ({ status: "busy", durationSeconds: 0 }));
+    domain.settleLiveTransfer.mockRejectedValueOnce(new Error("database down"));
+    await handoff.request({ callerRequested: true });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(onUnanswered).toHaveBeenCalledExactlyOnceWith(false);
   });
 });

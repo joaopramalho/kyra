@@ -1,7 +1,8 @@
 import { and, asc, eq, inArray, isNull, lt, sql } from "drizzle-orm";
 
-import { calls, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { calls, transcripts, withBusinessTransaction, type Database } from "@lobbystack/db";
 
+import { finishLiveCall } from "./liveCalls";
 import { completeCall } from "./voice";
 
 /**
@@ -338,4 +339,29 @@ export function summarizeReconciliation(candidates: StalledWebVoiceCall[]): {
     unallocatedUnknown: candidates.filter((row) => row.providerKind === "unallocated_unknown").length,
     allocated: candidates.filter((row) => row.providerKind === "allocated").length,
   };
+}
+
+/** Longer than any live call may run, so an open record this old has lost its worker. */
+export const ABANDONED_LIVE_CALL_MS = 35 * 60_000;
+
+/**
+ * Closes GPT-Live calls whose worker died before it could finish them. Without
+ * this they stay open and keep their reserved minutes. OpenAI never reported a
+ * duration, so the last saved words are the only evidence of how long it ran.
+ */
+export async function closeAbandonedLiveCalls(context: { db: Database }, input: { businessId: string; limit?: number; nowMs?: number }): Promise<string[]> {
+  const nowMs = input.nowMs ?? Date.now();
+  const stalled = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => await tx.select({
+    id: calls.id, transport: calls.transport, startedAt: calls.startedAt,
+    lastSpokenAt: sql<string | null>`(select max(${transcripts.createdAt}) from ${transcripts} where ${transcripts.callId} = ${calls.id} and ${transcripts.businessId} = ${input.businessId})`,
+  }).from(calls).where(and(eq(calls.businessId, input.businessId), eq(calls.provider, "openai_live"), isNull(calls.endedAt), lt(calls.startedAt, new Date(nowMs - ABANDONED_LIVE_CALL_MS))))
+    .orderBy(asc(calls.startedAt)).limit(Math.min(50, Math.max(1, input.limit ?? 10))));
+  const closed: string[] = [];
+  for (const call of stalled) {
+    const lastSpokenMs = call.lastSpokenAt ? new Date(call.lastSpokenAt).getTime() : call.startedAt.getTime();
+    const endedAt = new Date(Math.min(nowMs, Math.max(call.startedAt.getTime(), lastSpokenMs)));
+    const finished = await finishLiveCall(context, { businessId: input.businessId, callId: call.id, seconds: (endedAt.getTime() - call.startedAt.getTime()) / 1000, end: "connection_lost", endedAt, channel: call.transport === "web_voice" ? "web_voice" : "voice" });
+    if (finished) closed.push(call.id);
+  }
+  return closed;
 }

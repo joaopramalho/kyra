@@ -4,10 +4,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import enCommon from "../../public/locales/en/common.json";
+import frCommon from "../../public/locales/fr/common.json";
 import en from "../../public/locales/en/dashboard.json";
 import fr from "../../public/locales/fr/dashboard.json";
 import { LiveOverviewSurface } from "./live-overview-surface";
 import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
+vi.mock("@/components/product-analytics", () => ({ useTelemetry: () => ({ track: vi.fn() }) }));
 vi.mock("next/dynamic", () => ({ default: () => () => null }));
 // The activation card has its own suite; this one covers follow-up parity.
 vi.mock("./dashboard-activation-card", () => ({ DashboardActivationCard: () => null }));
@@ -17,7 +20,7 @@ async function setup(locale: "en" | "fr", callId: string | null) {
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: vi.fn(), removeItem: vi.fn() });
   vi.stubGlobal("EventSource", class { addEventListener() {} removeEventListener() {} close() {} });
   const i18n = createInstance();
-  await i18n.init({ lng: locale, defaultNS: "dashboard", resources: { en: { dashboard: en }, fr: { dashboard: fr } } });
+  await i18n.init({ lng: locale, defaultNS: "dashboard", resources: { en: { dashboard: en, common: enCommon }, fr: { dashboard: fr, common: frCommon } } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }); clients.push(client);
   client.setQueryData(["dashboard"], {
     businessId: "business", kpis: { calls: { total: 1, deltaPercent: 0 }, appointments: { total: 1, deltaPercent: 0 }, averageDuration: { totalSeconds: 20, deltaSeconds: 0 } }, monthlyCalls: [], recentCalls: [],
@@ -30,25 +33,26 @@ async function setup(locale: "en" | "fr", callId: string | null) {
 describe("dashboard voice follow-up parity", () => {
   it.each(["en", "fr"] as const)("links the follow-up to its call and shows localized metadata in %s", async locale => {
     const i18n = await setup(locale, "call-123");
-    const title = i18n.t("home.actionRequired.titleWithContact", { message: "Please call back", name: "Alex" });
-    expect(screen.getByRole("link", { name: title }).getAttribute("href")).toBe("/calls/call-123");
-    expect(screen.getByText("+14165550199")).toBeTruthy();
-    expect(screen.getAllByText(i18n.t("home.actionRequired.urgent"))).toHaveLength(2);
-    expect(screen.getByText(i18n.t("home.upcoming.status.confirmed"))).toBeTruthy();
-    expect(screen.getByText(i18n.t("home.upcoming.source.voice"))).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Alex" }).getAttribute("href")).toBe("/calls/call-123");
+    expect(screen.getByRole("link", { name: i18n.t("common:followUp.callBack") }).getAttribute("href")).toBe("tel:+14165550199");
+    expect(screen.getByText("Please call back.")).toBeTruthy();
+    expect(screen.getByText(i18n.t("common:followUp.urgent"))).toBeTruthy();
+    expect(screen.getByText(/Consultation/)).toBeTruthy();
     expect(screen.queryByText(/Urgency: high/)).toBeNull();
   });
   it("keeps a retained follow-up readable when its related call is absent", async () => {
     await setup("en", null);
-    expect(screen.queryByRole("link")).toBeNull();
-    expect(screen.getByText(/Please call back.*Alex/)).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Alex" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Alex" })).toBeNull();
+    expect(screen.queryByRole("button", { name: enCommon.followUp.markDone })).toBeNull();
+    expect(screen.getByText("Please call back.")).toBeTruthy();
   });
 });
 
 describe("pilot Home initialization", () => {
   async function pilot() {
     const i18n = createInstance();
-    await i18n.init({ lng: "en", defaultNS: "dashboard", resources: { en: { dashboard: en } } });
+    await i18n.init({ lng: "en", defaultNS: "dashboard", resources: { en: { dashboard: en, common: enCommon } } });
     const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
     clients.push(client);
     return (businessId?: string) => (
@@ -61,6 +65,7 @@ describe("pilot Home initialization", () => {
   function summary(businessId: string, voice: boolean, email: boolean, calls: number) {
     return Response.json({
       businessId, capabilities: { voice, email, sms: false },
+      phone: voice ? { number: "+14155550100", state: "on" } : null,
       kpis: { calls: { total: calls, deltaPercent: 0 }, appointments: { total: calls + 1, deltaPercent: 0 }, averageDuration: { totalSeconds: 20, deltaSeconds: 0 } },
       periodStart: "2026-12-01T00:00:00Z", failures: [], liveCalls: 0,
       voiceDays: voice ? [{ day: 30, calls, booked: 2, seconds: 3600, failed: 1 }] : [],
@@ -73,15 +78,16 @@ describe("pilot Home initialization", () => {
     vi.stubGlobal("fetch", fetch);
     const view = await pilot();
     const rendered = render(view("tenant-a"));
-    expect(await screen.findByText("17")).toBeTruthy();
-    expect(screen.getByText("11.8%")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Failed calls or transfers · 1" }).getAttribute("href")).toBe("/?view=health");
+    expect(await screen.findByRole("link", { name: "17 calls" })).toBeTruthy();
+    expect(screen.getByText(en.home.status.on.title)).toBeTruthy();
+    expect(document.querySelector('[href="/?view=health"]')?.textContent).toContain("1");
     expect(screen.queryByText("Subscription")).toBeNull();
-    expect(screen.getByRole("button", { name: "items.calls" }).getAttribute("href")).toBe("/calls");
     rendered.rerender(view("tenant-b"));
-    expect(screen.queryByText("17")).toBeNull();
-    expect(await screen.findByText("24")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "items.calls" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "17 calls" })).toBeNull();
+    expect(await screen.findByText("24 appointments in the last 30 days")).toBeTruthy();
+    expect(screen.queryByText(en.home.status.on.title)).toBeNull();
+    // Calls and appointments are closed to workspaces without the phone receptionist.
+    expect(document.querySelector('[href="/appointments"], [href="/calls"]')).toBeNull();
     expect(fetch.mock.calls.map(([url]) => url)).toEqual(["/api/dashboard?businessId=tenant-a", "/api/dashboard?businessId=tenant-b"]);
   });
 
@@ -97,9 +103,9 @@ describe("pilot Home initialization", () => {
     const fetch = vi.fn().mockResolvedValueOnce(Response.json({}, { status: 503 })).mockResolvedValueOnce(summary("tenant-a", true, false, 17));
     vi.stubGlobal("fetch", fetch);
     render((await pilot())("tenant-a"));
-    expect(await screen.findByText("17")).toBeTruthy();
-    expect(screen.getByText("11.8%")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Failed calls or transfers · 1" }).getAttribute("href")).toBe("/?view=health");
+    expect(await screen.findByRole("link", { name: "17 calls" })).toBeTruthy();
+    expect(screen.getByText(en.home.status.on.title)).toBeTruthy();
+    expect(document.querySelector('[href="/?view=health"]')?.textContent).toContain("1");
     expect(screen.queryByText("Subscription")).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(2);
   });

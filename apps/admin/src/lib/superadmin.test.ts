@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertSuperAdminIdentity, SuperAdminAccessError } from "./superadmin";
+import { assertSuperAdminIdentity, sessionPredatesSecondFactor, SuperAdminAccessError } from "./superadmin";
 
 describe("Super Admin identity policy", () => {
   it.each([
@@ -14,5 +14,13 @@ describe("Super Admin identity policy", () => {
 
   it("allows only a verified platform admin with MFA", () => {
     expect(() => assertSuperAdminIdentity({ platformRole: "platform_admin", emailVerified: true, twoFactorEnabled: true })).not.toThrow();
+  });
+});
+
+describe("Super Admin second factor", () => {
+  it("refuses a session opened before the second factor was set up", () => {
+    const enrolled = new Date("2026-01-02T00:00:00Z");
+    expect(sessionPredatesSecondFactor(new Date("2026-01-01T00:00:00Z"), enrolled)).toBe(true);
+    expect(sessionPredatesSecondFactor(new Date("2026-01-02T00:00:05Z"), enrolled)).toBe(false);
   });
 });

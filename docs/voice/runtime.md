@@ -43,7 +43,7 @@ Once attached, the worker owns the call until OpenAI closes the session. It:
 
 - speaks the business greeting as soon as the session starts
 - saves each caller and receptionist turn to the transcript
-- transfers phone calls with a SIP REFER to the destination number
+- transfers phone calls with a SIP REFER to the destination number, then [checks whether anyone answered](#know-whether-a-transfer-was-answered)
 - ends the call after 75 seconds of silence, or at the duration limit: 30 minutes for phone calls, and the plan's remaining minutes for browser calls
 - records the final call state, billed seconds, and estimated cost
 - copies OpenAI's stored recording into LobbyStack storage, where it follows the plan's retention
@@ -118,9 +118,19 @@ The production worker and admin were both running `ed869cd7873581fc37f7000e783f7
 - The one-attempt claim is durable across concurrent workers. A clear API rejection permits a message offer while the original session is active. HTTP success records `submitted`; closing without destination evidence records `outcome_unknown`. An SDK/request timeout records `timed_out`, and ambiguous network/server errors remain unconfirmed. The controller never retries an ambiguous submission. A worker crash between the durable claim and submission can strand a request, so operators should correlate provider evidence before taking further action. Normal inbound duration settlement, recording, summary and SIP price reconciliation continue.
 - Twilio handles the referred destination and reports SIP NOTIFY to its peer. OpenAI does not document delivery of correlated REFER progress to this Live sideband. The SDK's `transport.ringing`, `transport.answered` and `transport.failed` describe an OpenAI-originated outbound session and carry no REFER child-leg identifier. A close reason or matching by phone number and approximate time cannot establish connection, busy, unanswered, or a verified fallback path. Twilio's console exposes the child call on the original call record. Use that linkage to check outcome manually. [OpenAI SIP](https://developers.openai.com/api/docs/guides/voice-sip?api=live) · [Twilio SIP REFER](https://www.twilio.com/docs/sip-trunking/call-transfer)
 
+### Know whether a transfer was answered
+
+OpenAI doesn't report what happened to a transfer, so the worker asks Twilio. Twilio records the transfer as a child of the caller's trunk call. `findTransferLeg` reads the child whose destination matches the business's transfer number.
+
+- While the caller is still connected, `liveTransfer.ts` looks every 3 seconds. If the line is busy, unanswered or unreachable, it saves an urgent callback request, alerts the team, and the receptionist resumes the conversation. It also gives up when no transfer appears within 45 seconds, or when the number is still ringing after 65 seconds.
+- After the call ends, the `call.checkTransfer` job settles the outcome. It is queued before the REFER is sent, so a worker restart can't lose it. An answered call that ends in under 15 seconds counts as unanswered, because it probably reached voicemail. A longer voicemail message still counts as answered.
+- When Twilio has no answer after 10 minutes, or `TWILIO_SIP_TRUNK_SID` is missing, the transfer is `unconfirmed` and the team is asked to check.
+
+`calls.transfer_state` ends as `completed`, `unanswered` or `unconfirmed`. Automated tests use simulated provider responses. Confirm with an authorized real call that Twilio lists the child call, and that the original call stays connected when nobody answers.
+
 ### When to revisit the media path
 
-The existing direct SIP path preserves native full-duplex audio, low latency and operational simplicity. If authorized tests still reproduce unsolicited speech, evaluate a media bridge with application-owned playback gating. A bridge can discard stale or unauthorized audio and preserve interruptions if it manages playback queues and barge-in. It adds buffering latency, SIP or Media Streams infrastructure, transcoding risk, transport cost and new monitoring requirements. A voice provider mode with explicit response grants may also improve predictability, but requires a separate comparison of voice quality, latency and pricing. If missed or busy transfers must reliably return callers to the receptionist, use a supervised bridge that holds the original leg and observes the destination answer/failure. That adds a second managed leg and its associated charges. Targeted call tests and measured business impact should justify either change.
+The existing direct SIP path preserves native full-duplex audio, low latency and operational simplicity. If authorized tests still reproduce unsolicited speech, evaluate a media bridge with application-owned playback gating. A bridge can discard stale or unauthorized audio and preserve interruptions if it manages playback queues and barge-in. It adds buffering latency, SIP or Media Streams infrastructure, transcoding risk, transport cost and new monitoring requirements. A voice provider mode with explicit response grants may also improve predictability, but requires a separate comparison of voice quality, latency and pricing. If test calls show that missed or busy transfers don't return callers to the receptionist, use a supervised bridge that holds the original leg and observes the destination answer/failure. That adds a second managed leg and its associated charges. Targeted call tests and measured business impact should justify either change.
 
 ### Release and post-deployment checks
 

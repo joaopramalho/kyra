@@ -1,32 +1,31 @@
 "use client";
 
-import { subscribeRealtimeQuery } from "@/lib/realtime-query";
-
-import { useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import Link from "next/link";
 import {
-  flexRender,
   getCoreRowModel,
   useReactTable,
-  type ColumnDef,
   type PaginationState,
 } from "@tanstack/react-table";
-import { Ellipsis, Search, ShieldBan, ShieldCheck, Trash2 } from "lucide-react";
+import { Ellipsis, ShieldBan, ShieldCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { useTranslation } from "react-i18next";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { DataTablePagination } from "@/components/data-table/pagination";
 import { PageHeader } from "@/components/page-header";
-import { TableCardSkeleton } from "@/components/loading-skeletons";
+import { EmptyState, LoadError } from "@/components/load-error";
+import { SearchField } from "@/components/search-field";
+import { PhoneLink } from "@/components/phone-link";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Surface } from "@/components/ui/surface";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
-import { Table, TableBody, TableCard, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { formatDateTime } from "@/lib/locale";
+import { formatRelativeTime } from "@/lib/locale";
+import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { selectActiveBusiness } from "@/lib/active-business";
 import { useTelemetry } from "@/components/product-analytics";
@@ -35,7 +34,7 @@ type Business = { businessId: string; active: boolean; role: string };
 type Contact = {
   id: string;
   name: string | null;
-  phone: string;
+  phone: string | null;
   email: string | null;
   operatorBlockedAt: string | null;
   createdAt: string;
@@ -62,7 +61,6 @@ async function getJson<T>(url: string, init?: RequestInit): Promise<T> {
 
 export function LiveContactsSurface() {
   const { i18n, t } = useTranslation("contacts");
-  const router = useRouter();
   const telemetry = useTelemetry();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState("");
@@ -74,12 +72,16 @@ export function LiveContactsSurface() {
     queryFn: () => getJson<{ businesses: Business[] }>("/api/businesses"),
   });
   const business = selectActiveBusiness(businesses.data?.businesses);
+  const refetchInterval = useLiveRefresh(business?.businessId, "contacts", "call.completed message.upserted conversation.updated");
   const contacts = useQuery({
+    refetchInterval,
+    placeholderData: keepPreviousData,
     queryKey: ["contacts", business?.businessId, search.trim(), pagination.pageIndex, pagination.pageSize],
     queryFn: () => getJson<{ contacts: Contact[]; pagination: { total: number } }>(`/api/contacts?businessId=${encodeURIComponent(business!.businessId)}&limit=${pagination.pageSize}&offset=${pagination.pageIndex * pagination.pageSize}&search=${encodeURIComponent(search.trim())}`),
     enabled: Boolean(business),
   });
   const updateBlock = useMutation({
+    onError: () => toast.error(t("table.actions.blockFailed")),
     mutationFn: ({ contact, nextBlocked }: PendingBlock) => getJson(`/api/contacts/${encodeURIComponent(contact.id)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "PATCH", body: JSON.stringify({ smsBlocked: nextBlocked }) }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["contacts", business?.businessId] }),
   });
@@ -88,11 +90,6 @@ export function LiveContactsSurface() {
     mutationFn: (contact: Contact) => getJson(`/api/contacts/${encodeURIComponent(contact.id)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "DELETE" }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["contacts", business?.businessId] }),
   });
-
-  useEffect(() => {
-    if (!business?.businessId) return;
-    return subscribeRealtimeQuery(queryClient, business?.businessId, ["contacts", business?.businessId], ["call.completed", "message.upserted", "conversation.updated"]);
-  }, [business?.businessId, queryClient]);
 
   const rows = contacts.data?.contacts ?? [];
   const total = contacts.data?.pagination.total ?? 0;
@@ -106,73 +103,56 @@ export function LiveContactsSurface() {
     });
   }, [total, contacts.data]);
 
-  const columns = useMemo<Array<ColumnDef<Contact>>>(() => [
-    {
-      id: "contact",
-      accessorFn: (contact) => contact.name ?? t("table.unknownContact"),
-      header: () => t("table.contact"),
-      cell: ({ row }) => <div className="flex min-w-0 items-center gap-2"><span className="ph-mask truncate font-semibold">{row.original.name ?? t("table.unknownContact")}</span>{row.original.operatorBlockedAt ? <Badge variant="destructive">{t("table.status.blocked")}</Badge> : null}</div>,
-    },
-    {
-      id: "channels",
-      accessorFn: (contact) => [contact.phone, contact.email].filter(Boolean).join(" "),
-      header: () => t("table.channels"),
-      cell: ({ row }) => <div className="ph-no-capture flex min-w-0 flex-col gap-2"><span className="truncate" title={row.original.phone}>{formatPhoneNumberDisplay(row.original.phone, i18n.language)}</span>{row.original.email ? <Badge className="block max-w-full overflow-hidden text-ellipsis whitespace-nowrap" title={row.original.email} variant="outline">{row.original.email}</Badge> : null}</div>,
-    },
-    {
-      id: "activity",
-      accessorFn: (contact) => `${contact.messageCount} ${contact.callCount}`,
-      header: () => t("table.activity"),
-      cell: ({ row }) => <div className="flex min-w-0 flex-wrap gap-2 text-sm"><Badge variant="secondary">{t("table.messages", { count: row.original.messageCount })}</Badge><Badge variant="secondary">{t("table.calls", { count: row.original.callCount })}</Badge></div>,
-    },
-    {
-      id: "appointments",
-      accessorKey: "appointmentCount",
-      header: () => <span className="block text-center">{t("table.appointments")}</span>,
-      cell: ({ row }) => <span className="block text-center">{row.original.appointmentCount}</span>,
-    },
-    {
-      id: "lastInteraction",
-      accessorKey: "lastInteractionAt",
-      header: () => <span className="relative block translate-x-12 text-right">{t("table.lastInteraction")}</span>,
-      cell: ({ row }) => <span className="relative block translate-x-12 truncate text-right text-sm text-muted-foreground">{formatDateTime(row.original.lastInteractionAt ?? row.original.updatedAt, i18n.language, { dateStyle: "medium", timeStyle: "short" })}</span>,
-    },
-    {
-      id: "actions",
-      header: () => null,
-      cell: ({ row }) => (
-        <div className="flex w-16 justify-end pr-0" data-slot="data-table-row-actions"><DropdownMenu>
-          <DropdownMenuTrigger render={<Button aria-label={t("table.actions.moreOptions")} size="icon-sm" variant="ghost" />}><Ellipsis /></DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={!canMutate} onClick={() => setPendingBlock({ contact: row.original, nextBlocked: !row.original.operatorBlockedAt })}>{row.original.operatorBlockedAt ? <ShieldCheck /> : <ShieldBan />}{row.original.operatorBlockedAt ? t("table.actions.unblockContact") : t("table.actions.blockContact")}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!canMutate} onClick={() => setPendingDelete(row.original)} variant="destructive"><Trash2 />{t("table.actions.deleteContact")}</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu></div>
-      ),
-    },
-  ], [canMutate, i18n.language, t]);
-
-  const table = useReactTable({ columns, data: rows, getCoreRowModel: getCoreRowModel(), manualPagination: true, rowCount: total, onPaginationChange: setPagination, state: { pagination } });
+  const table = useReactTable({ columns: [], data: rows, getCoreRowModel: getCoreRowModel(), manualPagination: true, rowCount: total, onPaginationChange: setPagination, state: { pagination } });
+  const searching = Boolean(search.trim());
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <PageHeader title={t("page.title")} />
-      <div className="relative max-w-sm">
-        <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input className="pl-10" onChange={(event) => { setSearch(event.target.value); setPagination((current) => ({ ...current, pageIndex: 0 })); }} placeholder={t("page.searchPlaceholder")} value={search} />
-      </div>
-      {businesses.isLoading || contacts.isLoading ? <TableCardSkeleton columns={6} /> : (
+      <PageHeader description={t("page.description")} title={t("page.title")} />
+      <SearchField label={t("page.searchPlaceholder")} onChange={(value) => { setSearch(value); setPagination((current) => ({ ...current, pageIndex: 0 })); }} value={search} />
+      {businesses.isError || (contacts.isError && !contacts.data)
+        ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : contacts.refetch())} retrying={businesses.isFetching || contacts.isFetching} title={t("page.loadFailed")} />
+        : !contacts.data ? <Skeleton className="h-96 rounded-xl" />
+        : !rows.length ? <EmptyState title={t(searching ? "table.empty" : "table.emptyTitle")}>{t(searching ? "table.emptySearchHint" : "table.emptyHint")}</EmptyState>
+        : (
         <>
-          <TableCard>
-            <Table className="min-w-[52rem] w-full table-fixed">
-              <colgroup><col className="w-[24%]" /><col className="w-[20%]" /><col className="w-[20%]" /><col className="w-[12%]" /><col className="w-[16%]" /><col className="w-[8%]" /></colgroup>
-              <TableHeader>{table.getHeaderGroups().map((group) => <TableRow key={group.id}>{group.headers.map((header) => <TableHead className={header.column.id === "lastInteraction" || header.column.id === "actions" ? "text-right" : header.column.id === "contact" ? "min-w-[12rem]" : header.column.id === "channels" ? "min-w-[11rem]" : header.column.id === "activity" ? "min-w-[10rem]" : header.column.id === "appointments" ? "min-w-[7rem] text-center" : undefined} key={header.id}>{header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}</TableHead>)}</TableRow>)}</TableHeader>
-              <TableBody>
-                {table.getRowModel().rows.map((row) => <TableRow className="h-12 cursor-pointer transition-colors hover:bg-muted/40" key={row.id} onClick={() => { if (business) telemetry.track("web.contacts.contact_opened", { businessId: business.businessId, contactId: row.original.id }); router.push(`/contacts/${row.original.id}`); }}>{row.getVisibleCells().map((cell) => <TableCell className={cell.column.id === "lastInteraction" ? "min-w-[11rem] max-w-0 whitespace-nowrap text-right" : cell.column.id === "actions" ? "w-16 text-right" : cell.column.id === "contact" ? "min-w-[12rem]" : cell.column.id === "channels" ? "min-w-[11rem]" : cell.column.id === "activity" ? "min-w-[10rem]" : cell.column.id === "appointments" ? "min-w-[7rem] text-center" : undefined} key={cell.id} onClick={cell.column.id === "actions" ? (event) => event.stopPropagation() : undefined}>{flexRender(cell.column.columnDef.cell, cell.getContext())}</TableCell>)}</TableRow>)}
-                {table.getRowModel().rows.length === 0 ? <TableRow><TableCell className="h-24 text-center text-muted-foreground" colSpan={6}>{t("table.empty")}</TableCell></TableRow> : null}
-              </TableBody>
-            </Table>
-          </TableCard>
+          <Surface className="divide-y overflow-hidden">
+            {rows.map((contact) => {
+              const phone = contact.phone ? formatPhoneNumberDisplay(contact.phone, i18n.language) : null;
+              return (
+                <div className="relative flex items-center gap-3 px-4 py-3.5 hover:bg-muted/60 sm:gap-6 sm:px-5" key={contact.id}>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <Link
+                        className="ph-mask min-w-0 truncate text-[15px] font-medium outline-none before:absolute before:inset-0 focus-visible:before:ring-2 focus-visible:before:ring-ring focus-visible:before:ring-inset"
+                        href={`/contacts/${contact.id}`}
+                        onClick={() => { if (business) telemetry.track("web.contacts.contact_opened", { businessId: business.businessId, contactId: contact.id }); }}
+                      >{contact.name ?? phone ?? t("table.unknownContact")}</Link>
+                      {contact.operatorBlockedAt ? <Badge variant="destructive">{t("table.status.blocked")}</Badge> : null}
+                    </div>
+                    <div className="ph-no-capture flex flex-wrap gap-x-4 text-sm text-muted-foreground">
+                      {phone && (!contact.name || contact.name === phone) ? null : <span className="tabular-nums">{phone ?? t("table.hiddenNumber")}</span>}
+                      {contact.email ? <span className="min-w-0 truncate">{contact.email}</span> : null}
+                    </div>
+                  </div>
+                  <div className="hidden shrink-0 text-end text-sm text-muted-foreground md:block">
+                    <p className="text-foreground">{t("table.activityLine", { calls: t("table.calls", { count: Number(contact.callCount) }), visits: t("table.visits", { count: Number(contact.appointmentCount) }) })}</p>
+                    <p>{t("table.lastSeen", { time: formatRelativeTime(contact.lastInteractionAt ?? contact.updatedAt, i18n.language) })}</p>
+                  </div>
+                  <div className="relative flex shrink-0 items-center gap-1" data-slot="data-table-row-actions">
+                    {contact.phone ? <PhoneLink aria-label={t("table.actions.call", { name: contact.name ?? phone })} phone={contact.phone} size="icon-lg" variant="ghost" /> : <span aria-hidden="true" className="size-10" />}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger render={<Button aria-label={t("table.actions.moreOptions")} size="icon-lg" variant="ghost" />}><Ellipsis /></DropdownMenuTrigger>
+                      <DropdownMenuContent align="end" className="min-w-48">
+                        <DropdownMenuItem disabled={!canMutate} onClick={() => setPendingBlock({ contact, nextBlocked: !contact.operatorBlockedAt })}>{contact.operatorBlockedAt ? <ShieldCheck /> : <ShieldBan />}{contact.operatorBlockedAt ? t("table.actions.unblockContact") : t("table.actions.blockContact")}</DropdownMenuItem>
+                        <DropdownMenuItem disabled={!canMutate} onClick={() => setPendingDelete(contact)} variant="destructive"><Trash2 />{t("table.actions.deleteContact")}</DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </div>
+              );
+            })}
+          </Surface>
           <DataTablePagination labels={{ rowsPerPage: t("pagination.rowsPerPage"), pageOf: (page, total) => t("pagination.pageOf", { page, total }), firstPage: t("pagination.firstPage"), previousPage: t("pagination.previousPage"), nextPage: t("pagination.nextPage"), lastPage: t("pagination.lastPage"), goToPage: (page) => t("pagination.goToPage", { page }) }} table={table} />
         </>
       )}

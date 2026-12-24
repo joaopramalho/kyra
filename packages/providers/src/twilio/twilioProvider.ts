@@ -110,12 +110,27 @@ export class TwilioProvider {
     const calls = await this.client.calls.list({ ...(input.from ? { from: input.from } : {}), startTimeAfter: after, startTimeBefore: before, limit: 50 });
     let best: { sid: string; distance: number } | undefined;
     for (const call of calls) {
-      if (!call.startTime || call.direction !== "trunking-originating" || call.trunkSid !== input.trunkSid) continue;
+      if (!call.startTime || call.direction !== "trunking-originating" || call.parentCallSid || call.trunkSid !== input.trunkSid) continue;
       const distance = Math.abs(call.startTime.getTime() - input.near.getTime());
       if (distance > windowMs) continue;
       if (!best || distance < best.distance) best = { sid: call.sid, distance };
     }
     return best?.sid;
+  }
+
+  /**
+   * The call Twilio placed to `destination` when a trunk call was transferred.
+   * It is a child of the caller's own call; the destination must match too, so
+   * one caller's transfer is never judged by another's.
+   */
+  async findTransferLeg(input: { trunkSid: string; from?: string; near: Date; destination: string }): Promise<{ status: string; durationSeconds: number | null } | undefined> {
+    const parentCallSid = await this.findTrunkCall({ trunkSid: input.trunkSid, near: input.near, ...(input.from ? { from: input.from } : {}) });
+    if (!parentCallSid) return undefined;
+    const legs = (await this.client.calls.list({ parentCallSid, limit: 20 })).filter((call) => call.to?.includes(input.destination));
+    const leg = legs.sort((left, right) => (right.dateCreated?.getTime() ?? 0) - (left.dateCreated?.getTime() ?? 0))[0];
+    if (!leg) return undefined;
+    const duration = finiteNumber(leg.duration);
+    return { status: String(leg.status ?? "unknown").toLowerCase(), durationSeconds: duration !== undefined ? Math.max(0, Math.trunc(duration)) : null };
   }
 
   async getCallState(input: { providerCallId: string }): Promise<TwilioCallState> {

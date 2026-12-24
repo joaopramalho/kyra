@@ -26,7 +26,7 @@ for (const route of ["appointments", "demos"] as const) for (const state of ["em
       await expect(page.getByRole("heading", { name: route === "demos" ? demos.operator.title : common.appointments.title })).toBeVisible();
       const expected = route === "demos"
         ? state === "error" ? demos.operator.errors.load : state === "loading" ? demos.operator.loading : state === "empty" ? demos.operator.empty : "Acme Dental"
-        : state === "error" ? common.appointments.unavailable : state === "loading" ? common.appointments.loading : state === "empty" ? common.appointments.empty : "Alex Martin";
+        : state === "error" ? common.appointments.unavailable : state === "loading" ? common.appointments.title : state === "empty" ? common.appointments.empty : "Alex Martin";
       await expect(page.getByText(expected, { exact: true })).toBeVisible({ timeout: 15_000 });
       await expect.poll(() => page.evaluate(() => localStorage.getItem("lobbystack.locale"))).toBe(locale);
       await expect.poll(() => page.locator("html").evaluate(element => element.classList.contains("dark"))).toBe(theme === "dark");

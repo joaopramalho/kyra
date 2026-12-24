@@ -1,7 +1,7 @@
 {
   "items": {
-    "health": "État de l’agent",
-    "impact": "Impact financier",
+    "health": "Appels à problème",
+    "impact": "Résultats",
     "plan": "Abonnement",
     "reports": "Rapports",
     "agentSettings": "Paramètres de l’agent",
@@ -10,25 +10,32 @@
     "appointments": "Rendez-vous",
     "messages": "Messages",
     "agent": "Agent",
-    "contacts": "Contacts",
+    "contacts": "Clients",
     "analytics": "Analytique",
     "affiliate": "Programme d'affiliation",
     "settings": "Réglages",
-    "leads": "Prospects par e-mail",
-    "emailSettings": "Automatisation e-mail"
+    "leads": "Prospects par courriel",
+    "emailSettings": "Agent e-mail",
+    "receptionist": "Réceptionniste",
+    "business": "Entreprise",
+    "more": "Plus",
+    "openTasks_one": "{{count}} appelant a besoin de vous",
+    "openTasks_other": "{{count}} appelants ont besoin de vous"
   },
   "search": {
-    "alerts": "Notifications",
-    "tasks": "Suivis",
-    "none": "Aucun résultat",
-    "clear": "Aucune alerte récente",
-
-    "placeholder": "Rechercher dans l'espace..."
+    "none": "Aucun résultat. Essayez un nom plus court ou une partie du numéro.",
+    "placeholder": "Nom, numéro de téléphone ou page",
+    "open": "Rechercher",
+    "pagesPlaceholder": "Trouver une page",
+    "pages": "Pages",
+    "unnamed": "Appelant inconnu",
+    "failed": "Impossible de rechercher les clients. Vérifiez votre connexion et réessayez.",
+    "searching": "Recherche…"
   },
   "sidebar": {
     "businessSlugFallback": "Tableau de bord",
-    "general": "Activité",
-    "agent": "Agent",
+    "general": "Au quotidien",
+    "agent": "Configuration",
     "other": "Espace",
     "workspace": "Espace",
     "openSettings": "Ouvrir les réglages",
@@ -65,6 +72,17 @@
         "testCall": "Lancer un appel",
         "phoneNumber": "Choisir un numéro"
       }
-    }
+    },
+    "mobileLabel": "Pages principales"
+  },
+  "presence": {
+    "name": "Réceptionniste",
+    "label": "Réceptionniste : {{status}}",
+    "on": "Répond à vos appels",
+    "off": "Ne répond pas",
+    "no_number": "Pas encore de numéro",
+    "limit_reached": "Appels refusés",
+    "live_one": "En appel",
+    "live_other": "{{count}} appels en cours"
   }
 }

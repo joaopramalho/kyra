@@ -1,9 +1,9 @@
 import { eq, sql } from "drizzle-orm";
 
-import { users, withBusinessTransaction } from "@lobbystack/db";
+import { sessions, twoFactors, users, withBusinessTransaction } from "@lobbystack/db";
 import { listManagedOperationalAlertDeliveries, listManagedOperationalIncidents, listManagedWorkerHealth, requirePlatformAdmin } from "@lobbystack/domain";
 
-import { getSession, type Session } from "./auth";
+import { getAuth, getAuthDatabase, getSession, type Session } from "./auth";
 import { getAppDatabase } from "./api-helpers";
 
 export const SUPERADMIN_LIFECYCLES = ["draft", "needs_connection", "ready_for_test", "active", "paused", "error"] as const;
@@ -24,6 +24,24 @@ export function assertSuperAdminIdentity(identity: { platformRole: string; email
   if (!identity.twoFactorEnabled) throw new SuperAdminAccessError(403, "Multi-factor authentication is required.");
 }
 
+/**
+ * Turning on two-factor protects the account, but a session opened before that
+ * never passed a second factor. Better Auth issues a new session when the
+ * factor is verified, so a genuine one is always newer than the enrollment.
+ */
+export function sessionPredatesSecondFactor(sessionCreatedAt: Date, enrolledAt: Date | undefined): boolean {
+  return enrolledAt !== undefined && sessionCreatedAt < enrolledAt;
+}
+
+async function rejectSessionWithoutSecondFactor(session: SuperAdminSession, requestHeaders: Headers): Promise<void> {
+  const [row] = await getAuthDatabase().db.select({ createdAt: sessions.createdAt, enrolledAt: twoFactors.createdAt }).from(sessions)
+    .leftJoin(twoFactors, eq(twoFactors.userId, sessions.userId)).where(eq(sessions.id, session.session.id)).limit(1);
+  if (row && !sessionPredatesSecondFactor(row.createdAt, row.enrolledAt ?? undefined)) return;
+  // End it, so signing in again asks for the second factor.
+  await getAuth().api.signOut({ headers: requestHeaders }).catch(() => undefined);
+  throw new SuperAdminAccessError(401, "Sign in again with your second factor.");
+}
+
 export async function requireSuperAdminSession(requestHeaders: Headers): Promise<SuperAdminSession> {
   const session = await getSession(requestHeaders);
   if (!session) throw new SuperAdminAccessError(401, "Authentication required.");
@@ -42,6 +60,7 @@ export async function requireSuperAdminSession(requestHeaders: Headers): Promise
       assertSuperAdminIdentity(identity);
     },
   );
+  await rejectSessionWithoutSecondFactor(session, requestHeaders);
   return session;
 }
 

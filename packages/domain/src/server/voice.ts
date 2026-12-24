@@ -1,7 +1,7 @@
 import { and, count, asc, desc, eq, ilike, isNull, or, sql } from "drizzle-orm";
 
 import { appointments, calls, contacts, conversations, conversationSessions, enqueueOutbox, inboxItems, services, staff, storageObjects, transcripts, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { billableVoiceSeconds, isNonBillableCallDisposition } from "@lobbystack/shared";
+import { billableVoiceSeconds, isNonBillableCallDisposition, visibleCallerNumber } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem, type TelemetryEventName, type TelemetryProperties } from "@lobbystack/telemetry";
 
 import { requireBusinessMembership } from "../authz";
@@ -12,7 +12,7 @@ import { applyNonAiUsageInTransaction, finalizeWebVoiceUsageInTransaction, norma
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { visibleFollowUpBody, visibleFollowUpTitle } from "./followUpRetention";
-import { recordCallOutcomeInTransaction, resolveCallOutcome } from "./callOutcome";
+import { recordCallOutcomeInTransaction, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 import { buildCallEvents } from "./callEvents";
 import { recordingListState, recordingState, type RecordingState } from "./recordingState";
 import { recordProductEvent } from "./productEvents";
@@ -99,13 +99,14 @@ export async function startCall(
       const contact = (await tx.select({ operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.id, existing[0].contactId), eq(contacts.businessId, input.businessId))).limit(1))[0];
       return { callId: existing[0].id, conversationId: existing[0].conversationId, contactId: existing[0].contactId, duplicate: true, blocked: Boolean(contact?.operatorBlockedAt), ended: existing[0].endedAt !== null, ...(existing[0].webCallMaxDurationMs !== null ? { webCallMaxDurationMs: existing[0].webCallMaxDurationMs } : {}) };
     }
-    const anonymousWebCaller = input.from === "web";
-    const existingContacts = anonymousWebCaller ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, input.from))).limit(1);
-    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? (await tx.insert(contacts).values({ businessId: input.businessId, ...(anonymousWebCaller ? {} : { phone: input.from }) }).returning({ id: contacts.id }))[0]?.id;
+    // Browser callers have no number, and phone callers may hide theirs.
+    const callerNumber = visibleCallerNumber(input.from);
+    const existingContacts = !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);
+    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? (await tx.insert(contacts).values({ businessId: input.businessId, ...(callerNumber ? { phone: callerNumber } : {}) }).returning({ id: contacts.id }))[0]?.id;
     if (!contactId) {
       throw new Error("Call contact could not be created.");
     }
-    if (!existing[0]?.contactId && !existingContacts[0] && !anonymousWebCaller) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
+    if (!existing[0]?.contactId && !existingContacts[0] && callerNumber) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
     const blocked = Boolean(existingContacts[0]?.operatorBlockedAt);
     const conversationId = existing[0]?.conversationId ?? (await tx.insert(conversations).values({ businessId: input.businessId, contactId, channel: "voice", status: "open", automationState: "ai_active" }).returning({ id: conversations.id }))[0]?.id;
     if (!conversationId) {
@@ -504,6 +505,7 @@ export async function getCallDetail(
   call: Record<string, unknown>;
   contact: Record<string, unknown> | null;
   outcome: string | null;
+  result: CallOutcome;
   timeline: Array<{ type: string; at: Date | null; status: string }>;
   transcript: Array<Record<string, unknown>>;
   recording: { state: RecordingState; objectId?: string; contentType?: string; retentionUntil?: Date };
@@ -521,6 +523,8 @@ export async function getCallDetail(
       status: calls.status,
       disposition: calls.disposition,
       reason: conversations.summary,
+      currentIntent: conversations.currentIntent,
+      persistedOutcome: conversationSessions.summary,
       transferState: calls.transferState,
       startedAt: calls.startedAt,
       endedAt: calls.endedAt,
@@ -538,13 +542,14 @@ export async function getCallDetail(
     }).from(calls)
       .leftJoin(contacts, eq(calls.contactId, contacts.id))
       .leftJoin(conversations, eq(calls.conversationId, conversations.id))
+      .leftJoin(conversationSessions, and(eq(conversationSessions.callId, calls.id), eq(conversationSessions.businessId, calls.businessId)))
       .leftJoin(storageObjects, eq(calls.recordingObjectId, storageObjects.id))
       .where(and(eq(calls.id, input.callId), eq(calls.businessId, input.businessId)))
       .limit(1))[0];
     if (!row) return null;
 
     const transcript = await tx.select({ id: transcripts.id, sequence: transcripts.sequence, speaker: transcripts.speaker, text: transcripts.text, confidence: transcripts.confidence, final: transcripts.final, createdAt: transcripts.createdAt }).from(transcripts).where(and(eq(transcripts.callId, input.callId), eq(transcripts.businessId, input.businessId))).orderBy(asc(transcripts.sequence));
-    const appointmentRows = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, timezone: appointments.timezone, status: appointments.status, serviceName: services.name, staffName: staff.name }).from(appointments).innerJoin(services, eq(appointments.serviceId, services.id)).innerJoin(staff, eq(appointments.staffId, staff.id)).where(and(
+    const appointmentRows = await tx.select({ id: appointments.id, startsAt: appointments.startsAt, endsAt: appointments.endsAt, timezone: appointments.timezone, status: appointments.status, originCallId: appointments.originCallId, serviceName: services.name, staffName: staff.name }).from(appointments).innerJoin(services, eq(appointments.serviceId, services.id)).innerJoin(staff, eq(appointments.staffId, staff.id)).where(and(
         eq(appointments.businessId, input.businessId),
         row.contactId ? or(eq(appointments.contactId, row.contactId), eq(appointments.originCallId, input.callId)) : eq(appointments.originCallId, input.callId),
       )).orderBy(asc(appointments.startsAt));
@@ -571,6 +576,7 @@ export async function getCallDetail(
       },
       contact: row.contactId ? { id: row.contactId, name: row.contactName, phone: row.contactPhone, email: row.contactEmail, blockedAt: row.contactBlockedAt } : null,
       outcome: row.reason === row.disposition ? null : row.reason,
+      result: resolveCallOutcome({ persisted: row.persistedOutcome, currentIntent: row.currentIntent, summary: row.reason, disposition: row.disposition }),
       timeline,
       transcript,
       recording: {
@@ -608,9 +614,13 @@ export async function createVoiceFollowUpTask(
     const retentionPlan = isContentRetentionEnabled() ? await resolveBusinessBillingPlan(tx, input.businessId) : null;
     const metadata = Object.fromEntries(Object.entries({ callerName: input.callerName?.trim(), callbackPhone: input.callbackPhone?.trim(), urgency: input.urgency?.trim(), callbackWindow: input.callbackWindow?.trim(), channel: input.channel, requestKind: input.requestKind }).filter(([, value]) => value));
     const values = { businessId: input.businessId, kind: "voice_message", title, body, metadata, contentExpiresAt: retentionPlan ? contentExpiryForPlan(retentionPlan, "follow_ups") : null, ...(input.callId ? { relatedCallId: input.callId } : {}) };
-    const existing = input.callId ? (await tx.select({ id: inboxItems.id }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
+    const existing = input.callId ? (await tx.select({ id: inboxItems.id, body: inboxItems.body, metadata: inboxItems.metadata }).from(inboxItems).where(and(eq(inboxItems.businessId, input.businessId), eq(inboxItems.relatedCallId, input.callId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))).orderBy(desc(inboxItems.createdAt)).limit(1))[0] : null;
+    // A later message on the same call must not erase an earlier one, such as an
+    // emergency. A retry of the same message changes nothing.
+    const mergedBody = existing?.body && !existing.body.includes(input.message.trim()) ? `${body}\n\nEarlier in this call:\n${existing.body}`.slice(0, 8_000) : existing?.body && existing.body.includes("Earlier in this call:") ? existing.body : body;
+    const wasUrgent = (existing?.metadata as Record<string, unknown> | null | undefined)?.urgency === "urgent";
     const [item] = existing
-      ? await tx.update(inboxItems).set({ title, body, metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
+      ? await tx.update(inboxItems).set({ title, body: mergedBody, metadata: wasUrgent ? { ...metadata, urgency: "urgent" } : metadata, contentRetentionStatus: "active", contentExpiresAt: values.contentExpiresAt, updatedAt: new Date() }).where(eq(inboxItems.id, existing.id)).returning({ id: inboxItems.id })
       : await tx.insert(inboxItems).values(values).returning({ id: inboxItems.id });
     if (!item) throw new Error("Voice follow-up task could not be saved.");
     if (!existing) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "message.taken", resourceId: item.id });

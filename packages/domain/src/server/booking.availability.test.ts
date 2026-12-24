@@ -127,8 +127,9 @@ describe("booking availability reference locking", () => {
     expect(recording.executeCalls).toHaveLength(1);
     expect(recording.fromCounts.get(services)).toBe(2);
     expect(recording.fromCounts.get(staff)).toBe(2);
-    // One availability read plus the post-lock conflict recheck for the winner.
-    expect(recording.fromCounts.get(appointments)).toBe(2);
+    // One availability read, the post-lock conflict recheck for the winner, and
+    // the read that fills in the owner's alert.
+    expect(recording.fromCounts.get(appointments)).toBe(3);
     expect(recording.fromCounts.get(contacts)).toBe(1);
     expect(recording.insertCounts.get(notifications)).toBe(2);
   });

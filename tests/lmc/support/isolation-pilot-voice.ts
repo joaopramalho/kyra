@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { eq } from "drizzle-orm";
-import { appointments, businesses, calls, contacts, services, staff } from "@lobbystack/db";
+import { and, eq, inArray } from "drizzle-orm";
+import { appointments, businesses, calls, contacts, inboxItems, operationalIncidents, services, staff, tenantOperationalLimits } from "@lobbystack/db";
 import { renewVoicePresenceGateway } from "@lobbystack/jobs";
 import { PILOT_ADMIN_ROUTES } from "@lobbystack/shared";
 import type { HttpAuditContext } from "./isolation-http";
@@ -110,6 +110,26 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
   await head(activePath);
   await options(activePath);
 
+  // Asking for a higher limit changes nothing but the operator's list, and only for the caller's own business.
+  const limitPath = "/api/calls/limit-request";
+  const limitRequests = async (businessId: string) => (await db.admin.db.select({ id: operationalIncidents.id }).from(operationalIncidents)
+    .where(and(eq(operationalIncidents.businessId, businessId), eq(operationalIncidents.category, "call_limit_increase_requested")))).length;
+  const early = await request(limitPath, cookieA, a.tenantId, "POST");
+  check(early.status === 409 && await limitRequests(a.tenantId) === 0, `PILOT_VOICE_LIMIT_REQUEST_EARLY:${early.status}`);
+  await early.arrayBuffer();
+  const limits = { limitBehavior: "block_new_calls", unlimitedVoiceMinutes: true, voiceCallCountLimit: 1, updatedByUserId: a.ownerId };
+  await db.admin.db.insert(tenantOperationalLimits).values([{ businessId: a.tenantId, ...limits }, { businessId: b.tenantId, ...limits }]);
+  const asked = await request(limitPath, cookieA, a.tenantId, "POST");
+  check(asked.status === 200 && await limitRequests(a.tenantId) === 1, `PILOT_VOICE_LIMIT_REQUEST:${asked.status}`);
+  await asked.arrayBuffer();
+  const crossAsked = await request(limitPath, cookieA, b.tenantId, "POST");
+  check(crossAsked.status >= 400 && crossAsked.status < 500 && await limitRequests(b.tenantId) === 0, `PILOT_VOICE_LIMIT_REQUEST_CROSS_TENANT:${crossAsked.status}`);
+  await crossAsked.arrayBuffer();
+  await db.admin.db.delete(operationalIncidents).where(eq(operationalIncidents.businessId, a.tenantId));
+  await db.admin.db.delete(tenantOperationalLimits).where(inArray(tenantOperationalLimits.businessId, [a.tenantId, b.tenantId]));
+  probed.push(`POST ${limitPath}`);
+  await options(limitPath);
+
   const detailPattern = "/api/calls/[callId]";
   const detailPath = `${callsPath}/${callAId}`;
   const detail = await request(detailPath, cookieA, a.tenantId);
@@ -121,6 +141,20 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
   probed.push(`GET ${detailPattern}`);
   await head(detailPattern, detailPath);
   await options(detailPattern, detailPath);
+
+  const [itemA, itemB] = await db.admin.db.insert(inboxItems).values([
+    { businessId: a.tenantId, relatedCallId: callAId, kind: "voice_message", status: "open", title: "Audit A", body: "Audit" },
+    { businessId: b.tenantId, relatedCallId: callBId, kind: "voice_message", status: "open", title: "Audit B", body: "Audit" },
+  ]).returning({ id: inboxItems.id });
+  const itemStatus = async (id: string) => (await db.admin.db.select({ status: inboxItems.status }).from(inboxItems).where(eq(inboxItems.id, id)))[0]?.status;
+  const done = await request(`/api/calls/${callAId}`, cookieA, a.tenantId, "PATCH", {}, { action: "complete_follow_up" });
+  check(done.status === 200 && await itemStatus(itemA!.id) === "done", `PILOT_VOICE_FOLLOW_UP_DONE:${done.status}`);
+  await done.arrayBuffer();
+  const crossDone = await request(`/api/calls/${callBId}`, cookieA, a.tenantId, "PATCH", {}, { action: "complete_follow_up", businessId: b.tenantId });
+  check(await itemStatus(itemB!.id) === "open", `PILOT_VOICE_FOLLOW_UP_CROSS_TENANT:${crossDone.status}`);
+  await crossDone.arrayBuffer();
+  await db.admin.db.delete(inboxItems).where(inArray(inboxItems.id, [itemA!.id, itemB!.id]));
+  probed.push("PATCH /api/calls/[callId]");
 
   const recordingPattern = "/api/calls/[callId]/recording";
   const recordingPath = `${detailPath}/recording`;

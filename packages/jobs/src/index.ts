@@ -14,6 +14,7 @@ export const queueForJobType: Record<JobType, JobQueue> = {
   "appointment.sendChangeOtp": "critical",
   "sms.syncPrice": "critical",
   "call.syncPrice": "critical",
+  "call.checkTransfer": "critical",
   "billing.syncUsage": "critical",
   "billing.reconcile": "default",
   "billing.refreshUnitEconomics": "maintenance",

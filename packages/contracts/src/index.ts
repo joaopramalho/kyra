@@ -228,6 +228,7 @@ export const jobTypes = [
   "appointment.sendChangeOtp",
   "sms.syncPrice",
   "call.syncPrice",
+  "call.checkTransfer",
   "billing.syncUsage",
   "billing.reconcile",
   "billing.refreshUnitEconomics",

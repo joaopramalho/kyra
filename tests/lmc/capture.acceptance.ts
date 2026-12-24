@@ -73,6 +73,12 @@ describe("public capture uses the durable production boundary", () => {
       expect(await tx.select().from(lmcJobs).where(eq(lmcJobs.leadId,result.id))).toEqual([]);
     });
   });
+  it("limits one visitor without blocking everyone else", async () => {
+    const send = (ip: string) => handleLmcCapture(request(captureToken.value,payload(`${randomUUID()}@example.invalid`)),captureToken.value,capture,ip).then(r=>r.status);
+    const flood = await Promise.all(Array.from({length:12},() => send("198.51.100.7")));
+    expect(flood.filter(s=>s===202)).toHaveLength(10);
+    expect(await send("198.51.100.8")).toBe(202);
+  });
   it("applies an atomic sender cap and gives no model or transport access to the form", async () => {
     const email = `${randomUUID()}@example.invalid`;
     const statuses = await Promise.all(Array.from({length:7},() => handleLmcCapture(request(captureToken.value,payload(email)),captureToken.value,capture).then(r=>r.status)));

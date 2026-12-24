@@ -1,4 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { signActionToken } from "../../packages/domain/src/server/lmc/capabilities";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -47,13 +49,28 @@ it("allows concrete pilot actions while refusing other methods on allowed routes
 
 it("allows the voice surfaces and only the reviewed call API methods in the pilot", () => {
   const tenant = "11111111-1111-4111-8111-111111111111";
-  for (const [path, method] of [["/agent", "GET"], ["/agent/basic-settings", "GET"], ["/agent/rules", "GET"], ["/api/lmc/voice/number", "GET"], ["/calls", "GET"], [`/calls/${tenant}`, "GET"], ["/api/agent", "PATCH"], ["/api/rules", "GET"], ["/api/rules", "POST"], ["/api/rules", "PATCH"], ["/api/rules", "DELETE"], ["/api/calls", "GET"], ["/api/calls/active", "GET"], [`/api/calls/${tenant}`, "GET"], [`/api/calls/${tenant}/recording`, "GET"], ["/api/webhooks/openai/live", "POST"], [`/api/internal/superadmin/clients/${tenant}/voice`, "PATCH"]] as const) {
+  for (const [path, method] of [["/agent", "GET"], ["/agent/basic-settings", "GET"], ["/agent/rules", "GET"], ["/api/lmc/voice/number", "GET"], ["/calls", "GET"], [`/calls/${tenant}`, "GET"], ["/api/agent", "PATCH"], ["/api/rules", "GET"], ["/api/rules", "POST"], ["/api/rules", "PATCH"], ["/api/rules", "DELETE"], ["/api/calls", "GET"], ["/api/calls/active", "GET"], [`/api/calls/${tenant}`, "GET"], [`/api/calls/${tenant}`, "PATCH"], [`/api/calls/${tenant}/recording`, "GET"], ["/api/webhooks/openai/live", "POST"], [`/api/internal/superadmin/clients/${tenant}/voice`, "PATCH"]] as const) {
     expect(proxy(request(path, method)).status, `${method} ${path}`).toBe(200);
   }
   expect(proxy(request("/api/calls", "POST")).status).toBe(405);
-  expect(proxy(request(`/api/calls/${tenant}`, "PATCH")).status).toBe(405);
+  expect(proxy(request(`/api/calls/${tenant}`, "DELETE")).status).toBe(405);
   expect(proxy(request("/api/billing", "GET")).status).toBe(404);
   expect(proxy(request("/integrations/webhooks", "GET")).status).toBe(404);
+});
+
+it("allows every API call the open client console pages make", () => {
+  const tenant = "11111111-1111-4111-8111-111111111111";
+  const directory = resolve(import.meta.dirname, "src/components");
+  const calls = readdirSync(directory)
+    .filter((name) => /^managed-.*\.tsx$/.test(name) && !name.endsWith(".test.tsx"))
+    .flatMap((name) => [...readFileSync(resolve(directory, name), "utf8").matchAll(/fetch\(\s*[`"](\/api\/[^`"]+)[`"](?:,\s*\{[^{}]*?method:\s*"([A-Z]+)")?/g)]
+      .map((match) => ({ name, method: match[2] ?? "GET", path: match[1]!.replace(/\?.*$/, "").replace(/\$\{[^}]+\}/g, tenant) })));
+  expect(calls.length).toBeGreaterThanOrEqual(14);
+  for (const { name, method, path } of calls) expect(proxy(request(path, method)).status, `${name}: ${method} ${path}`).toBe(200);
+  const clients = `/api/internal/superadmin/clients/${tenant}`;
+  expect(proxy(request(`${clients}/limits`, "DELETE")).status).toBe(405);
+  expect(proxy(request(`${clients}/unknown`, "PUT")).status).toBe(404);
+  expect(proxy(request(`${clients}/phones`, "PUT", { origin: "https://foreign.invalid" })).status).toBe(403);
 });
 
 it("blocks Server Actions and malformed dynamic segments even through allowed paths", () => {

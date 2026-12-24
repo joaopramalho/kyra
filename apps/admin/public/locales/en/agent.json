@@ -1,25 +1,24 @@
 {
   "page": {
-    "eyebrow": "Agent workspace",
-    "title": "Agent",
-    "description": "Configure how your AI receptionist behaves, what it knows, and how it handles calls and messages."
+    "title": "Receptionist",
+    "description": "What it says, what it knows, and when it hands the call to you."
   },
   "sections": {
     "basicSettings": {
-      "title": "AI settings",
+      "title": "Calls and booking",
       "description": "Greeting and transfer settings for your receptionist."
     },
     "knowledge": {
-      "title": "Knowledge",
+      "title": "Answers",
       "description": "Information and guidelines your receptionist uses to answer questions.",
       "listTitle": "Knowledge Base",
-      "addKnowledge": "Add Knowledge",
+      "addKnowledge": "Add an answer",
       "addKnowledgeOptions": {
-        "upload": "Upload",
-        "website": "Website",
-        "text": "Text"
+        "upload": "Upload a file",
+        "website": "Import from your website",
+        "text": "Write it"
       },
-      "editKnowledge": "Edit Knowledge",
+      "editKnowledge": "Edit answer",
       "uploadDocument": "Upload Document",
       "websiteImport": {
         "badge": "Website",
@@ -39,12 +38,12 @@
           "urlRequired": "Enter a website URL to import."
         }
       },
-      "addKnowledgeDescription": "Add opening hours, pricing, policies, or any other information your receptionist should know.",
+      "addKnowledgeDescription": "Your receptionist uses this when a caller asks.",
       "editKnowledgeDescription": "Update the information your receptionist should use when answering customer questions.",
       "uploadDocumentDescription": "Upload a file so your receptionist can use it.",
       "documentBadge": "Document",
       "textBadge": "Text",
-      "emptyState": "No knowledge added yet.",
+      "emptyState": "No answers yet",
       "previewPending": "This document is being processed.",
       "previewError": "This document couldn't be processed.",
       "status": {
@@ -76,36 +75,39 @@
         },
         "title": {
           "label": "Title",
-          "placeholder": "Opening Hours",
-          "hint": "A short, descriptive title for this piece of knowledge."
+          "placeholder": "Service call fee",
+          "hint": "The question or topic."
         },
         "content": {
-          "label": "Content",
-          "placeholder": "We are open Monday to Friday from 9am to 5pm.",
-          "hint": "The actual information the receptionist should use."
+          "label": "Answer",
+          "placeholder": "Our service call is $89. It's free if you go ahead with the repair.",
+          "hint": "What your receptionist should tell the caller."
         },
         "tags": {
           "label": "Tags (optional)",
           "placeholder": "Hours, location",
           "hint": "Comma-separated keywords to help categorize this knowledge."
         }
-      }
+      },
+      "search": "Search answers",
+      "loadFailed": "Your answers didn't load",
+      "emptyHint": "Add what callers ask about most, like prices, warranties and how payment works."
     },
     "services": {
       "title": "Services",
       "description": "Service details your receptionist can use to explain offerings and help book the right appointment.",
       "listTitle": "Services",
-      "addKnowledge": "Add Service",
-      "editKnowledge": "Edit Service",
+      "addKnowledge": "Add a service",
+      "editKnowledge": "Edit service",
       "uploadDocument": "Upload Document",
-      "addKnowledgeDescription": "Add your services, what they include, who they are for, and anything your receptionist should mention.",
-      "editKnowledgeDescription": "Update the service details your receptionist should mention and use while booking.",
+      "addKnowledgeDescription": "Callers can book it as soon as you save.",
+      "editKnowledgeDescription": "Change how your receptionist describes and books this service.",
       "uploadDocumentDescription": "Upload a file so your receptionist can use it.",
       "documentBadge": "Document",
       "textBadge": "Text",
-      "emptyState": "No services added yet.",
-      "unavailable": "Service catalog is unavailable.",
-      "durationValue": "{{count}} min appointment",
+      "emptyState": "No services yet",
+      "unavailable": "Your services didn't load",
+      "durationValue": "{{count}} minute visit",
       "previewPending": "This document is being processed.",
       "previewError": "This document couldn't be processed.",
       "status": {
@@ -130,44 +132,47 @@
           "chooseFile": "Choose File"
         },
         "title": {
-          "label": "Title",
-          "placeholder": "Initial Consultation",
-          "hint": "A short, descriptive title for this service."
+          "label": "Name",
+          "placeholder": "AC repair",
+          "hint": "Use the words your customers use."
         },
         "content": {
-          "label": "Content",
-          "placeholder": "A 30-minute consultation to understand the caller's needs and recommend the right next step.",
-          "hint": "Describe the service so the receptionist can explain it clearly."
+          "label": "Description",
+          "placeholder": "We find the problem, explain the repair and give a price before starting.",
+          "hint": "What your receptionist can tell callers about it."
         },
         "duration": {
-          "label": "Duration",
-          "placeholder": "30",
-          "hint": "Appointment length in minutes for availability checks."
+          "label": "Minutes per visit",
+          "placeholder": "60",
+          "hint": "How much time to block on your calendar."
         },
         "active": {
-          "label": "Bookable",
-          "hint": "Only bookable services are offered during calls."
+          "label": "Offer this service",
+          "hint": "Turn it off to stop taking bookings for it."
         },
         "tags": {
           "label": "Tags (optional)",
           "placeholder": "Consultation, new clients",
           "hint": "Comma-separated keywords to help categorize these services."
         }
-      }
+      },
+      "search": "Search services",
+      "emptyHint": "Add the jobs you do, so your receptionist can book them.",
+      "notBookable": "Not offered"
     },
     "rules": {
       "title": "Rules",
       "description": "Instructions that guide how your receptionist should handle calls and messages.",
       "listTitle": "Rules",
-      "addKnowledge": "Add Rule",
-      "editKnowledge": "Edit Rule",
+      "addKnowledge": "Add a rule",
+      "editKnowledge": "Edit rule",
       "uploadDocument": "Upload Document",
-      "addKnowledgeDescription": "What your receptionist should do, like transfer calls, ask questions and send texts.",
-      "editKnowledgeDescription": "Update the instruction your receptionist should follow during calls and follow-up flows.",
+      "addKnowledgeDescription": "Tell your receptionist what to do in a specific situation.",
+      "editKnowledgeDescription": "Change what your receptionist does in this situation.",
       "uploadDocumentDescription": "Upload a file so your receptionist can use it.",
       "documentBadge": "Document",
       "textBadge": "Text",
-      "emptyState": "No rules added yet.",
+      "emptyState": "No rules yet",
       "previewPending": "This document is being processed.",
       "previewError": "This document couldn't be processed.",
       "status": {
@@ -192,21 +197,24 @@
           "chooseFile": "Choose File"
         },
         "title": {
-          "label": "Title",
-          "placeholder": "Transfer requests to talk to someone to Jannie",
-          "hint": "A short, descriptive title for this rule."
+          "label": "Name",
+          "placeholder": "No heat",
+          "hint": "A short name so you can find it later."
         },
         "content": {
-          "label": "Content",
-          "placeholder": "When someone asks to speak to a human, transfer them to 555-123-4567.",
-          "hint": "Describe what the receptionist should do."
+          "label": "What to do",
+          "placeholder": "If someone has no heat in winter, treat it as urgent and offer to transfer them.",
+          "hint": "Write it the way you'd explain it to a new employee."
         },
         "tags": {
           "label": "Tags (optional)",
           "placeholder": "Transfers, escalation",
           "hint": "Comma-separated keywords to help categorize these rules."
         }
-      }
+      },
+      "search": "Search rules",
+      "loadFailed": "Your rules didn't load",
+      "emptyHint": "Rules tell your receptionist what to do. For example: “If someone has no heat, treat it as urgent.”"
     }
   },
   "table": {
@@ -214,9 +222,9 @@
     "title": "Title",
     "preview": "Preview",
     "status": "Status",
-    "disabled": "Disabled",
+    "disabled": "Off",
     "added": "Added",
-    "empty": "No matching entries found.",
+    "empty": "Nothing matches your search",
     "documentPreviewHint": "Click to preview this document.",
     "documentPreviewUnavailable": "Document preview is available on the Knowledge page."
   },
@@ -231,7 +239,7 @@
   },
   "fields": {
     "defaults": {
-      "title": "Defaults"
+      "title": "On the call"
     },
     "instructions": {
       "title": "Instructions"
@@ -252,70 +260,70 @@
     },
     "greeting": {
       "label": "Greeting",
-      "placeholder": "Hello, thank you for calling…",
-      "hint": "The opening line your receptionist uses when answering a call or starting a conversation."
+      "placeholder": "Thanks for calling Bluebird Heating. How can I help?",
+      "hint": "The first thing callers hear. We add a short notice that it's an AI and the call is recorded."
     },
     "defaultLocale": {
-      "label": "Default customer language",
+      "label": "Main language",
       "placeholder": "Select a default language",
-      "hint": "Choose the fallback language your receptionist should use when a caller's preference is unknown."
+      "hint": "Used until the caller's own language is clear."
     },
     "transferNumber": {
-      "label": "Default transfer number",
+      "label": "Transfer calls to",
       "placeholder": "+1 555-123-4567",
-      "hint": "The phone number your receptionist should use when handing a caller off to a human.",
+      "hint": "Who picks up when a caller needs a person. Use a phone someone answers, including after hours.",
       "errors": {
-        "invalid": "Enter a complete valid transfer number before saving."
+        "invalid": "Enter the full phone number, with area code."
       }
     }
   },
   "booking": {
     "title": "Booking",
     "mode": {
-      "label": "Appointments",
+      "label": "When a caller wants an appointment",
       "options": {
-        "instant": "Books appointments",
-        "request": "Takes requests",
-        "off": "Doesn't book"
+        "instant": "Book it",
+        "request": "Take a request",
+        "off": "Take a message"
       },
       "descriptions": {
-        "instant": "The agent checks your open times and books the appointment.",
-        "request": "The agent notes the service and preferred time. You confirm from the inbox.",
-        "off": "The agent takes a message instead of booking."
+        "instant": "Your receptionist checks your open times and books the visit.",
+        "request": "Your receptionist notes the service and preferred time. You confirm it.",
+        "off": "Your receptionist takes a message instead of booking."
       }
     }
   },
   "appointmentChanges": {
     "title": "Appointment changes",
     "allowCancel": {
-      "label": "Allow AI cancellations",
-      "hint": "Let the receptionist cancel a verified future appointment."
+      "label": "Callers can cancel a visit",
+      "hint": "Your receptionist checks who's calling first."
     },
     "allowReschedule": {
-      "label": "Allow AI rescheduling",
-      "hint": "Let the receptionist move a verified future appointment after availability is checked."
+      "label": "Callers can move a visit",
+      "hint": "Only to a time you have open."
     },
     "requireOtp": {
-      "label": "Require one-time code",
-      "hint": "Send a code before any cancellation or reschedule."
+      "label": "Ask for a code before changes",
+      "hint": "The caller must confirm a one-time code before canceling or moving a visit."
     }
   },
   "actions": {
     "save": "Save",
     "saveChanges": "Save changes",
     "saving": "Saving…",
-    "saved": "Changes saved",
+    "saved": "Saved",
     "moreOptions": "More options",
     "delete": "Delete",
     "confirmDelete": "Confirm?",
-    "deleteTitle": "Delete entry?",
-    "deleteDescription": "This will permanently remove this entry from the agent workspace.",
+    "deleteTitle": "Delete this?",
+    "deleteDescription": "Your receptionist will stop using it. You can't undo this.",
     "deleteCancel": "Cancel",
     "cancelImport": "Cancel import",
     "cancelImportTitle": "Cancel website import?",
     "cancelImportDescription": "This will stop the website import and remove the in-progress entry from the table.",
-    "enable": "Enable",
-    "disable": "Disable",
+    "enable": "Turn on",
+    "disable": "Turn off",
     "retry": "Retry",
     "moveUp": "Move up",
     "moveDown": "Move down",
@@ -323,15 +331,66 @@
     "deactivateEntry": "Deactivate entry",
     "upload": "Upload",
     "uploading": "Uploading…",
-    "saveFailed": "We couldn't save your settings. Please try again."
+    "saveFailed": "That didn't save. Try again."
   },
   "loading": {
     "workspace": "Loading workspace…",
     "rules": "Loading rules…",
     "knowledge": "Loading knowledge…"
   },
-  "readOnly": "Viewer access is read-only.",
+  "readOnly": "You can look at these settings. Ask an owner or admin to change them.",
   "empty": {
     "description": "Create a business first, then return here to configure your AI receptionist."
+  },
+  "loadFailed": "Your receptionist's settings didn't load",
+  "number": {
+    "title": "Your receptionist's number",
+    "loadFailed": "Your receptionist's number didn't load",
+    "none": "No number is connected yet. Lead My Company will set one up with you.",
+    "on": "On and answering calls",
+    "off": "Not answering calls",
+    "copy": "Copy number",
+    "copied": "Number copied",
+    "copyFailed": "Couldn't copy the number",
+    "forwardTitle": "Keep the number your customers already know",
+    "forwardBody": "Ask your phone company to forward calls you miss, or that come in when your line is busy, to {{number}}. They usually call this conditional call forwarding.",
+    "forwardTest": "Then test it: call your business number from another phone and let it ring."
+  },
+  "intake": {
+    "title": "What to ask before booking",
+    "description": "Used for every service, unless you set different questions on the service itself.",
+    "editorTitle": "Questions and service area",
+    "save": "Save questions",
+    "serviceType": "Where the work happens",
+    "serviceTypes": {
+      "onsite": "At the customer's address",
+      "in_office": "At your shop",
+      "remote": "By phone or online",
+      "unspecified": "Not set"
+    },
+    "requirements": {
+      "required": "Always ask",
+      "optional": "Note it if mentioned",
+      "disabled": "Don't ask"
+    },
+    "fields": {
+      "customerName": "Customer's name",
+      "serviceAddress": "Service address",
+      "postalCode": "ZIP code",
+      "issueDescription": "What's wrong",
+      "equipmentDetails": "Equipment details"
+    },
+    "area": {
+      "allowedCities": {
+        "label": "Cities you cover",
+        "hint": "Separate with commas. Leave empty to accept any city.",
+        "placeholder": "Miami, Fort Lauderdale"
+      },
+      "allowedPostalCodes": {
+        "label": "ZIP codes you cover",
+        "hint": "Separate with commas. Leave empty to accept any ZIP code.",
+        "placeholder": "33101, 33301"
+      }
+    }
   }
 }

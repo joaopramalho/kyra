@@ -71,6 +71,14 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, method: "HEAD" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, method: "POST" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/voice", path: `/api/internal/superadmin/clients/${a.tenantId}/voice`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "PUT" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "DELETE" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/limits", path: `/api/internal/superadmin/clients/${a.tenantId}/limits`, method: "PUT" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/capabilities", path: `/api/internal/superadmin/clients/${a.tenantId}/capabilities`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/checklist", path: `/api/internal/superadmin/clients/${a.tenantId}/checklist`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/economics", path: `/api/internal/superadmin/clients/${a.tenantId}/economics`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/economics/cost-events", path: `/api/internal/superadmin/clients/${a.tenantId}/economics/cost-events`, method: "PATCH" },
     ] as const;
     for (const target of managedDenials) {
       const response = await request(target.path, cookieB, b.tenantId, target.method, {
@@ -87,6 +95,12 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
       { pattern: "/api/internal/superadmin/clients/[tenantId]/invite", path: `/api/internal/superadmin/clients/${a.tenantId}/invite`, allow: ["OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, allow: ["GET", "HEAD", "OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/voice", path: `/api/internal/superadmin/clients/${a.tenantId}/voice`, allow: ["OPTIONS", "PATCH"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, allow: ["DELETE", "OPTIONS", "PATCH", "PUT"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/limits", path: `/api/internal/superadmin/clients/${a.tenantId}/limits`, allow: ["OPTIONS", "PUT"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/capabilities", path: `/api/internal/superadmin/clients/${a.tenantId}/capabilities`, allow: ["OPTIONS", "PATCH"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/checklist", path: `/api/internal/superadmin/clients/${a.tenantId}/checklist`, allow: ["OPTIONS", "PATCH"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/economics", path: `/api/internal/superadmin/clients/${a.tenantId}/economics`, allow: ["OPTIONS", "PATCH"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/economics/cost-events", path: `/api/internal/superadmin/clients/${a.tenantId}/economics/cost-events`, allow: ["OPTIONS", "PATCH"] },
     ] as const) {
       const response = await request(target.path, cookieA, a.tenantId, "OPTIONS");
       const allow = (response.headers.get("allow") ?? "").split(/,\s*/);

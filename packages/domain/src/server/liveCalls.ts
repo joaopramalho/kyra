@@ -7,6 +7,7 @@ import type { DomainContext } from "./context";
 import { recordProspectDemoCallOutcome } from "./demos";
 import { recordUnitEconomicsEvent } from "./unitEconomics";
 import { enqueueUsageSyncInTransaction } from "./usage";
+import { enqueueLiveTransferCheck } from "./liveTransferOutcome";
 import { completeCall, setTransferState, startCall, upsertTranscript } from "./voice";
 
 // Phone calls answered by GPT-Live over OpenAI SIP. OpenAI hosts the audio; we
@@ -133,6 +134,8 @@ export async function prepareLiveCallTransfer(context: DomainContext, input: { b
     }
     transferState = "capability_unavailable";
   }
+  // Queued before the provider is asked, so no crash can leave the outcome unchecked.
+  if (transferState === "preparing") await enqueueLiveTransferCheck(context, { businessId: input.businessId, callId: input.callId, requestedAt: new Date(), attempt: 0 });
   const prepared = await setTransferState(context, { ...input, transferState, expectedStates: ["requested"] });
   return prepared ? transferState : "already_requested";
 }

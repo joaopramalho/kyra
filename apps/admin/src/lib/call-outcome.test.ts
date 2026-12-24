@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  classifyCall,
   formatCallDispositionSummary,
 } from "./call-outcome";
 
@@ -24,3 +25,19 @@ describe("formatCallDispositionSummary", () => {
   });
 });
 
+
+describe("classifyCall", () => {
+  const call = { status: "completed", disposition: null as string | null, endedAt: "2026-12-01T12:00:00Z" };
+  it.each([
+    ["booked", { outcome: { kind: "booked" } as never }],
+    ["message", { outcome: { kind: "message_taking" } as never }],
+    ["transferred", { disposition: "transfer_completed" }],
+    ["failed", { disposition: "transfer_no_answer" }],
+    ["failed", { status: "failed" }],
+    ["blocked", { disposition: "contact_blocked" }],
+    ["live", { status: "started", endedAt: null }],
+    ["answered", {}],
+  ])("reads a call as %s", (result, change) => {
+    expect(classifyCall({ ...call, ...change })).toBe(result);
+  });
+});

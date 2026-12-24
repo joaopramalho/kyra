@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
-import { businesses, lmcEvents, lmcJobs, lmcLeads, lmcMessages, lmcSettings, withBusinessTransaction } from "@lobbystack/db";
+import { businessMemberships, businesses, lmcEvents, lmcJobs, lmcLeads, lmcMessages, lmcSettings, operatorNotificationDeliveries, users, withBusinessTransaction } from "@lobbystack/db";
 import { FakeLmcEmailModel, FakeLmcEmailProvider } from "@lobbystack/providers";
 import { EmailChannel } from "../../packages/agent-core/src/channels";
 import { createReplyToken } from "../../packages/domain/src/server/lmc/capabilities";
@@ -93,6 +93,19 @@ describe("authenticated replies preserve conversation capabilities and suppressi
     expect(h.model.calls).toHaveLength(count);
     expect(await h.lead()).toMatchObject({status:"human_handoff",aiPaused:true});
   });
+  it("tells the owner when a paused lead writes back, because nothing else will answer",async()=>{
+    const ownerId=randomUUID();
+    await h.db.admin.db.insert(users).values({id:ownerId,email:`${ownerId}@example.invalid`,normalizedEmail:`${ownerId}@example.invalid`,emailVerified:true});
+    await h.db.admin.db.insert(businessMemberships).values({businessId:h.tenantId,userId:ownerId,role:"business_owner",status:"active"});
+    try{
+      await h.scoped(tx=>tx.update(lmcLeads).set({aiPaused:true}).where(eq(lmcLeads.tenantId,h.tenantId)));
+      expect(await h.reception.receive(h.event("Can someone still come on Friday?"))).toMatchObject({accepted:true});
+      const alerts=await h.db.admin.db.select().from(operatorNotificationDeliveries).where(eq(operatorNotificationDeliveries.userId,ownerId));
+      expect(alerts).toHaveLength(1);
+      expect(alerts[0]!.subject).toContain("is waiting for you");
+      expect(alerts[0]!.body).toContain("Can someone still come on Friday?");
+    }finally{await h.db.admin.db.delete(users).where(eq(users.id,ownerId));}
+  });
   it("only a matching stored delivery can authorize a bounce suppression",async()=>{
     const delivery=h.mail.lastTo(h.email);
     expect(await h.reception.receive({kind:"suppression",id:randomUUID(),tenantId:h.tenantId,providerMessageId:"forged",email:h.email,reason:"bounce"})).toMatchObject({accepted:false});
@@ -121,7 +134,7 @@ async function fixture(){
   const reception=new LmcEmailReception({database:db.worker.db,now,receivingDomain:"inbound.example.invalid",signingSecret});
   const lead=await capture.capture(captureToken.value,{requestId:randomUUID(),email,message:"Can you help with my roof?"}); await worker.drain();
   const scoped=<T>(fn:Parameters<typeof withBusinessTransaction<T>>[2])=>withBusinessTransaction(db.worker.db,{businessId:tenantId,actorType:"worker"},fn);
-  return {tenantId,captureToken,email,mail,model,worker,reception,capture,scoped,event(text:string){
+  return {db,tenantId,captureToken,email,mail,model,worker,reception,capture,scoped,event(text:string){
     const outgoing=mail.lastTo(email);
     return {kind:"message" as const,id:randomUUID(),email:{from:email,to:outgoing.replyTo,subject:"Re: Roof",text,headers:{"Message-ID":`<${randomUUID()}@example.invalid>`,"In-Reply-To":outgoing.headers["Message-ID"]!,"Auto-Submitted":"no"},authentication:{spf:"pass",dkim:"pass",dmarc:"pass",aligned:true}}};
   },async lead(){return(await scoped(tx=>tx.select().from(lmcLeads).where(eq(lmcLeads.id,lead.id))))[0];},async close(){await db.admin.db.delete(businesses).where(eq(businesses.id,tenantId));await db.close();}};

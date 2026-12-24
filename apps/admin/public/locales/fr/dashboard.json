@@ -16,54 +16,45 @@
   },
   "home": {
     "live": {
-      "welcome": "Bonjour, {{name}}",
-      "agent": "Réceptionniste IA",
-      "test": "Tester l’agent",
-      "ongoing": "Appels en cours · {{count}}",
-      "health": "État de l’agent",
-      "impact": "Impact financier",
+      "test": "Tester votre réceptionniste",
+      "health": "Appels à problème",
       "plan": "Abonnement",
-      "reports": "Rapports",
-      "settings": "Paramètres de l’agent",
       "period": "Période",
       "days": "{{count}} derniers jours",
       "calls": "Appels",
-      "booked": "Appels avec rendez-vous",
-      "hours": "Temps de parole (h)",
-      "rate": "Taux de réservation",
-      "now": "Période actuelle",
-      "before": "Période précédente",
-      "daily": "Par jour",
-      "weekly": "Par semaine",
-      "compare": "Précédent · {{value}}",
-      "incidents": "Échecs d’appels ou de transferts · {{count}}",
-      "scope": "Les 20 derniers échecs de la période au maximum. Ouvrez un appel pour l’examiner.",
-      "transfer": "Échec du transfert",
-      "failure": "Échec de l’appel",
-      "clear": "Aucun échec enregistré pour cette période.",
-      "paid": "Travaux attribués · 30 jours · USD",
-      "context": "Appels avec rendez-vous sur 30 jours : {{count}}. Saisissez les totaux des travaux payés uniquement. Les estimations sont effacées en quittant la page.",
-      "revenue": "Revenus encaissés",
-      "direct": "Coûts directs",
-      "fee": "Abonnement mensuel",
-      "extras": "Autres frais de l’agent",
-      "estimates": "Devis en attente (exclus)",
+      "booked": "Appels avec réservation",
+      "hours": "Heures au téléphone",
+      "rate": "Part des appels avec réservation",
+      "now": "Cette période",
+      "before": "Période d'avant",
+      "compare": "Période d'avant : {{value}}",
+      "scope": "Appels échoués ou non transférés, du plus récent au plus ancien. Ouvrez-en un pour voir ce que l'appelant a dit.",
+      "transfer": "Le transfert n'a pas abouti",
+      "failure": "L'appel a échoué",
+      "clear": "Tous les appels de cette période ont abouti.",
+      "paid": "Est-ce rentable ?",
+      "revenue": "Payé par ces clients ($)",
+      "direct": "Pièces et main-d'œuvre ($)",
+      "fee": "Lead My Company sur la période ($)",
+      "extras": "Autres frais téléphoniques ($)",
       "suggested": "Le montant mensuel vient de votre abonnement actif en USD. Ajustez-le en cas de remise.",
-      "net": "Gain net estimé",
-      "roi": "Retour sur investissement",
-      "total": "Coût de l’agent",
-      "enter": "Remplissez les champs avec des montants positifs ou nuls à deux décimales maximum.",
-      "how": "Calcul du rendement",
-      "formula": "Le gain net déduit les coûts directs, l’abonnement et les frais des revenus encaissés. Le rendement divise ce gain par le coût de l’agent. Les devis et réservations impayées sont exclus. À coût nul, le rendement est indéfini.",
-      "noCalls": "Aucun appel récent",
-      "chart": "Intervalle du graphique",
-      "definition": "Appels avec au moins un rendez-vous non annulé, divisés par le nombre total d’appels."
+      "net": "Ce qu'il vous reste",
+      "roi": "Rendement de notre coût",
+      "total": "Coût de la réceptionniste",
+      "enter": "Remplissez les quatre montants pour voir le résultat.",
+      "how": "Comment c'est calculé",
+      "formula": "Ce que les clients ont payé, moins les pièces et la main-d'œuvre, moins le coût de la réceptionniste. Le rendement est ce montant divisé par ce coût. N'incluez ni devis ni visites impayées.",
+      "definition": "Appels ayant mené à au moins un rendez-vous non annulé, sur l'ensemble des appels.",
+      "incidents_one": "{{count}} appel à problème",
+      "incidents_other": "{{count}} appels à problème",
+      "context_one": "{{count}} appel a généré une réservation ces {{days}} derniers jours. Indiquez ce que ces visites ont rapporté. Rien n'est enregistré.",
+      "context_other": "{{count}} appels ont généré des réservations ces {{days}} derniers jours. Indiquez ce que ces visites ont rapporté. Rien n'est enregistré."
     },
     "title": "Accueil",
     "overviewEyebrow": "Vue de l’espace",
     "loadError": {
-      "title": "Les données du tableau de bord n'ont pas pu être chargées",
-      "description": "Votre activité est peut-être temporairement indisponible. Réessayez de la charger.",
+      "title": "Impossible de charger votre tableau de bord",
+      "description": "Vérifiez votre connexion, puis réessayez.",
       "retry": "Réessayer",
       "retrying": "Chargement du tableau de bord",
       "sessionExpired": "Votre session a expiré. Reconnectez-vous pour ouvrir votre tableau de bord.",
@@ -164,18 +155,21 @@
       "description": "Volume mensuel d'appels à partir de vos enregistrements Convex."
     },
     "recentCalls": {
-      "title": "Appels récents",
+      "title": "Derniers appels",
       "description": "{{count}} appels récents dans le flux d'activité.",
       "unknownCaller": "Appelant inconnu",
-      "durationValue": "{{value}} sec"
+      "durationValue": "{{value}} sec",
+      "all": "Tous les appels",
+      "emptyTitle": "Aucun appel",
+      "emptyDescription": "Chaque appel apparaît ici avec l'appelant et son résultat."
     },
     "actionRequired": {
-      "title": "Action requise",
+      "title": "À traiter",
       "description": "Tâches de suivi client qui nécessitent encore une intervention humaine.",
       "titleWithContact": "{{message}} pour {{name}}",
       "urgent": "Urgent",
-      "emptyTitle": "Aucune tâche de suivi ouverte",
-      "emptyDescription": "Les nouvelles demandes de rappel et les relais humains apparaîtront ici.",
+      "emptyTitle": "Personne ne vous attend",
+      "emptyDescription": "Quand un appelant a besoin de quelqu'un, son message et son numéro apparaissent ici.",
       "fields": {
         "callback": "Rappel",
         "callbackWindow": "Rappel préféré"
@@ -185,16 +179,18 @@
         "appointment_request": "Suivi de rendez-vous (non réservé)",
         "human_handoff": "Transfert",
         "other": "Ouvert"
-      }
+      },
+      "count_one": "{{count}} appelant en attente",
+      "count_other": "{{count}} appelants en attente"
     },
     "upcoming": {
-      "title": "À venir",
+      "title": "Prochaines visites",
       "description": "Les prochains rendez-vous au calendrier.",
-      "unknownContact": "Contact inconnu",
-      "unknownService": "Service inconnu",
+      "unknownContact": "Client inconnu",
+      "unknownService": "Service non précisé",
       "withStaff": "avec {{name}}",
-      "emptyTitle": "Aucun rendez-vous à venir",
-      "emptyDescription": "Les futures réservations apparaîtront ici dès leur création.",
+      "emptyTitle": "Aucune visite à venir",
+      "emptyDescription": "Les visites réservées apparaissent ici avec le jour et l'heure.",
       "status": {
         "booked": "Réservé",
         "confirmed": "Confirmé"
@@ -203,8 +199,45 @@
         "voice": "Voix",
         "sms": "SMS",
         "dashboard": "Tableau de bord"
-      }
-    }
+      },
+      "all": "Tous les rendez-vous",
+      "serviceWithStaff": "{{service}} avec {{staff}}"
+    },
+    "status": {
+      "on": {
+        "title": "En service, vos appels sont pris"
+      },
+      "off": {
+        "title": "Pas encore en service",
+        "help": "Ce numéro n'est pas activé. Contactez Lead My Company pour activer la réponse."
+      },
+      "no_number": {
+        "title": "Pas encore de numéro",
+        "help": "Votre réceptionniste a besoin d'un numéro pour répondre. Lead My Company l'attribue pendant la mise en place."
+      },
+      "limit_reached": {
+        "title": "Les appels sont refusés",
+        "help": "Vous avez atteint la limite d'appels de ce mois. Les nouveaux appels ne reçoivent pas de réponse.",
+        "ask": "Demander une limite plus élevée",
+        "asking": "Envoi de la demande",
+        "asked": "Demande envoyée. Lead My Company vous contactera pour augmenter votre limite.",
+        "askFailed": "Votre demande n'a pas été envoyée. Réessayez."
+      },
+      "live_one": "{{count}} appelant en ligne",
+      "live_other": "{{count}} appelants en ligne",
+      "lastCall": "Dernier appel {{time}}",
+      "noCalls": "Aucun appel pour le moment. Appelez ce numéro pour entendre la réponse.",
+      "calls_one": "{{count}} appel",
+      "calls_other": "{{count}} appels",
+      "booked_one": "{{count}} transformé en visite",
+      "booked_other": "{{count}} transformés en visites",
+      "failed_one": "{{count}} appel à problème",
+      "failed_other": "{{count}} appels à problème",
+      "ring_one": "appel en {{days}} jours",
+      "ring_other": "appels en {{days}} jours"
+    },
+    "visitsLast30_one": "{{count}} rendez-vous ces 30 derniers jours",
+    "visitsLast30_other": "{{count}} rendez-vous ces 30 derniers jours"
   },
   "setup": {
     "title": "Créer votre première entreprise",
@@ -287,5 +320,16 @@
       "description": "Vous l'avez entendu travailler. Un numéro dédié lui permet de répondre à vos vrais clients, jour et nuit.",
       "cta": "Choisir un forfait"
     }
+  },
+  "results": {
+    "title": "Résultats",
+    "description": "Ce que votre réceptionniste a traité et rapporté.",
+    "chartDaily": "{{metric}}, par jour",
+    "chartWeekly": "{{metric}}, par semaine",
+    "day": "Date",
+    "headline_one": "{{booked}} appel sur {{count}} a donné un rendez-vous",
+    "headline_other": "{{booked}} appels sur {{count}} ont donné un rendez-vous",
+    "none": "Aucun appel au cours des {{days}} derniers jours",
+    "mirror": "Au-dessus de la ligne, cette période. En dessous, la période précédente."
   }
 }

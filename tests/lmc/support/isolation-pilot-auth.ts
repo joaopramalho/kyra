@@ -174,6 +174,27 @@ export async function probePilotAuthContext(context: HttpAuditContext) {
     await logout.arrayBuffer();
     check(logout.status === 200 && await session(mfaCookie) === null && (await session(cookieB))?.user?.id === b.ownerId, "PILOT_AUTH_LOGOUT_OTHER_USER_AFFECTED");
     probed.push("POST /api/auth/sign-out");
+
+    // The operator console accepts a session that passed the second factor and
+    // refuses, then ends, one that is older than the enrollment.
+    await db.admin.pool.query("update users set platform_role='platform_admin' where id=$1", [signupId]);
+    const clientsPath = "/api/internal/superadmin/clients";
+    const passwordStep = await request("/api/auth/sign-in/email", "", a.tenantId, "POST", {}, { email: signupEmail, password: initialPassword });
+    const pendingCookie = passwordStep.headers.getSetCookie().map(value => value.split(";")[0]).filter(Boolean).join("; ");
+    await passwordStep.arrayBuffer();
+    const beforeSecondStep = await request(clientsPath, pendingCookie, a.tenantId);
+    check(beforeSecondStep.status === 401, `PILOT_AUTH_OPERATOR_PASSWORD_ONLY:${beforeSecondStep.status}`);
+    await beforeSecondStep.arrayBuffer();
+    const secondStep = await request("/api/auth/two-factor/verify-backup-code", pendingCookie, a.tenantId, "POST", {}, { code: enrollment.backupCodes[1], trustDevice: false });
+    const operatorCookie = secondStep.headers.getSetCookie().map(value => value.split(";")[0]).filter(Boolean).join("; ");
+    await secondStep.arrayBuffer();
+    const operator = await request(clientsPath, operatorCookie, a.tenantId);
+    check(operator.status === 200, `PILOT_AUTH_OPERATOR_SECOND_FACTOR:${operator.status}`);
+    await operator.arrayBuffer();
+    await db.admin.pool.query("update sessions set created_at=created_at - interval '1 day' where user_id=$1", [signupId]);
+    const stale = await request(clientsPath, operatorCookie, a.tenantId);
+    check(stale.status === 401 && await session(operatorCookie) === null, `PILOT_AUTH_OPERATOR_STALE_SESSION:${stale.status}`);
+    await stale.arrayBuffer();
     check(isDeepStrictEqual(foreignCredential, await credential(b.ownerId)), "PILOT_AUTH_FOREIGN_PASSWORD_CHANGED");
     check(isDeepStrictEqual(foreignBefore, await scopedSnapshot(context, "b")), "PILOT_AUTH_FOREIGN_TENANT_CHANGED");
   } finally {

@@ -29,16 +29,16 @@ it("marks a selected, freshly synchronized calendar complete and explains the ad
 
   render(<ManagedOwnerSetup />);
 
-  expect(await screen.findByText("Calendar setup complete")).toBeTruthy();
-  expect(screen.getByText(/pilot administrator is finishing email setup and activation/i)).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Calendar saved" }).hasAttribute("disabled")).toBe(true);
+  expect(await screen.findByText("ownerSetup.doneTitle")).toBeTruthy();
+  expect(screen.getByText("ownerSetup.doneBody")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "ownerSetup.saved" }).hasAttribute("disabled")).toBe(true);
 });
 
-it("leaves setup for leads when activation makes the owner setup endpoint unavailable", async () => {
+it("leaves setup for Home when activation makes the owner setup endpoint unavailable", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: "Not found." }, { status: 404 })));
 
   render(<ManagedOwnerSetup />);
 
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/leads"));
+  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/"));
   expect(router.refresh).toHaveBeenCalledOnce();
 });

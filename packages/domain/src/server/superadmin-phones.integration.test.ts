@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { billingUsageEvents, businesses, calls, createDatabaseClient, lmcSettings, outboxMessages, phoneNumbers, platformAdminAuditEvents, tenantOperationalLimits, widgetKeys, users, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { assignManagedPhoneNumber, unassignManagedPhoneNumber } from "./superadmin-phones";
-import { reserveUsageInTransaction } from "./usage";
+import { correctUsageInTransaction, reserveUsageInTransaction } from "./usage";
 import { findAvailability, rescheduleAppointmentInTransaction } from "./booking";
 import { prepareLiveCallTransfer, recordLiveCallTransferResult } from "./liveCalls";
 import { readManagedTenantCapabilities, updateManagedOperationalLimits, updateManagedTenantCapabilities } from "./superadmin-managed-clients";
@@ -118,8 +118,13 @@ describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreS
       expect(inbound.messageId).toBeDefined();
       const smsSends = await tx.select({ id: outboxMessages.id }).from(outboxMessages).where(sql`${outboxMessages.businessId} = ${firstTenant}::uuid and ${outboxMessages.topic} = 'sms.send'`);
       expect(smsSends).toHaveLength(0);
-      const voiceAllowance = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => reserveUsageInTransaction(inner, { businessId: firstTenant, usageKind: "voice_seconds", sourceKey: `voice:${randomUUID()}` }));
+      const finishedVoiceKey = `voice:${randomUUID()}`;
+      const voiceAllowance = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => reserveUsageInTransaction(inner, { businessId: firstTenant, usageKind: "voice_seconds", sourceKey: finishedVoiceKey }));
       expect(voiceAllowance).toMatchObject({ allowed: true, quantity: 120 });
+      // A call in progress must not use up the month for the next caller.
+      const overlappingVoiceAllowance = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => reserveUsageInTransaction(inner, { businessId: firstTenant, usageKind: "voice_seconds", sourceKey: `voice:${randomUUID()}` }));
+      expect(overlappingVoiceAllowance).toMatchObject({ allowed: true, quantity: 120 });
+      await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => correctUsageInTransaction(inner, { businessId: firstTenant, usageKind: "voice_seconds", sourceKey: finishedVoiceKey, quantity: 120 }));
       const exhaustedVoiceAllowance = await withBusinessTransaction(db, { businessId: firstTenant, actorType: "worker" }, (inner) => reserveUsageInTransaction(inner, { businessId: firstTenant, usageKind: "voice_seconds", sourceKey: `voice:${randomUUID()}` }));
       expect(exhaustedVoiceAllowance).toMatchObject({ allowed: false, errorCode: "voice_limit_reached" });
 

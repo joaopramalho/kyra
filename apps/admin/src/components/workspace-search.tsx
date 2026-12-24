@@ -4,70 +4,83 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { skipToken, useQuery } from "@tanstack/react-query";
-import { Bell, Search } from "lucide-react";
+import { Search } from "lucide-react";
+
+import { formatPhoneNumberDisplay } from "@/lib/phone";
+import { requestJson } from "@/lib/request-json";
+import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogTitle } from "./ui/dialog";
-import { SidebarTrigger } from "./ui/sidebar";
 import { Input } from "./ui/input";
 
 type Destination = { href: string; label: string };
-type Recent = {
-  actionRequired: Array<{ title: string; callId?: string | null }>;
-  recentCalls: Array<{ id: string; contactName: string | null; contactPhone: string | null }>;
-  failures?: Array<{ id: string }>;
-};
+type Customer = { id: string; name: string | null; phone: string | null };
 
-export function WorkspaceSearch({ links, businessId, pilotMode }: {
-  links: Destination[]; businessId: string | undefined; pilotMode: boolean;
+/** Finds pages, and customers when this person may open them. */
+export function WorkspaceSearch({ links, businessId, compact = false }: {
+  links: Destination[]; businessId: string | undefined; compact?: boolean;
 }) {
-  const { t } = useTranslation("nav");
-  const [panel, setPanel] = useState<"search" | "alerts" | null>(null);
+  const { t, i18n } = useTranslation("nav");
+  const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
-  // Observe the authenticated Home cache without an additional request.
-  const { data, isError } = useQuery<Recent>({
-    queryKey: pilotMode ? ["dashboard", businessId] : ["dashboard"], queryFn: skipToken,
-  });
-  const recent = isError ? undefined : data;
-  const voice = links.some(link => link.href === "/calls");
-  const tasks = (recent?.actionRequired ?? []).map(item => ({
-    label: item.title || t("search.tasks"),
-    href: voice && item.callId ? "/calls/" + encodeURIComponent(item.callId) : "/#follow-ups",
-  }));
-  const alerts = [...tasks];
-  if (voice && recent?.failures?.length) alerts.unshift({ label: t("items.health"), href: "/?view=health" });
-  const calls = voice ? (recent?.recentCalls ?? []).map(call => ({
-    label: call.contactName || call.contactPhone || t("items.calls"),
-    href: "/calls/" + encodeURIComponent(call.id),
-  })) : [];
-  const results = panel === "alerts" ? alerts : [...links, ...tasks, ...calls].filter(item =>
-    item.label.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
+  const [query, setQuery] = useState("");
+  const canFindCustomers = Boolean(businessId) && links.some((link) => link.href === "/contacts");
+
   useEffect(() => {
-    const shortcut = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
+    const timer = setTimeout(() => setQuery(term.trim()), 200);
+    return () => clearTimeout(timer);
+  }, [term]);
+
+  const customers = useQuery({
+    queryKey: ["search-customers", businessId, query],
+    queryFn: open && canFindCustomers && query.length >= 2
+      ? ({ signal }) => requestJson<{ contacts: Customer[] }>(`/api/contacts?businessId=${encodeURIComponent(businessId!)}&limit=8&offset=0&search=${encodeURIComponent(query)}`, { signal })
+      : skipToken,
+  });
+
+  useEffect(() => {
+    if (compact) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
         setTerm("");
-        setPanel("search");
+        setOpen(true);
       }
     };
     window.addEventListener("keydown", shortcut);
     return () => window.removeEventListener("keydown", shortcut);
-  }, []);
+  }, [compact]);
+
+  const show = () => { setTerm(""); setOpen(true); };
+  const pages = links.filter((link) => link.label.toLocaleLowerCase().includes(term.trim().toLocaleLowerCase()));
+  const found = query.length >= 2 ? customers.data?.contacts ?? [] : [];
+  const searching = customers.isFetching || query !== term.trim();
+  const row = "flex min-h-11 items-center justify-between gap-4 rounded-xl px-3 text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring";
+
   return <>
-    <div className="hidden h-16 shrink-0 items-center gap-3 border-b bg-card px-6 md:flex">
-      <SidebarTrigger />
-      <button onClick={() => { setTerm(""); setPanel("search"); }} className="flex items-center gap-2 rounded-xl border px-3 py-2 text-sm text-muted-foreground">
-        <Search className="size-4" />{t("search.placeholder")}<kbd className="hidden text-xs lg:inline">⌘ K</kbd>
-      </button>
-      <button aria-label={t("search.alerts")} className="relative rounded-xl p-2 hover:bg-muted" onClick={() => setPanel("alerts")}>
-        <Bell className="size-4" />{!!alerts.length && <span className="absolute top-1 right-1 size-2 rounded-full bg-primary" />}
-      </button>
-    </div>
-    <Dialog open={panel !== null} onOpenChange={open => { if (!open) setPanel(null); }}>
-      <DialogContent className="lmc-workspace">
-        <DialogTitle>{t(panel === "alerts" ? "search.alerts" : "search.placeholder")}</DialogTitle>
-        {panel === "search" && <Input autoFocus aria-label={t("search.placeholder")} value={term} onChange={e => setTerm(e.target.value)} />}
-        <div className="max-h-[55vh] overflow-y-auto">
-          {results.map((item, i) => <Link key={item.href + i} href={item.href} className="block rounded-xl p-3 text-sm hover:bg-accent" onClick={() => setPanel(null)}>{item.label}</Link>)}
-          {!results.length && <p className="text-sm text-muted-foreground">{t(panel === "alerts" ? "search.clear" : "search.none")}</p>}
+    {compact
+      ? <Button aria-label={t("search.open")} onClick={show} size="icon-lg" variant="ghost"><Search /></Button>
+      : <button className="flex h-9 w-full items-center gap-2 rounded-xl border bg-background px-3 text-sm text-muted-foreground outline-none group-data-[collapsible=icon]:hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={show} type="button">
+          <Search aria-hidden="true" className="size-4" /><span className="flex-1 text-start">{t("search.open")}</span><kbd className="font-sans text-xs">⌘K</kbd>
+        </button>}
+    <Dialog onOpenChange={setOpen} open={open}>
+      <DialogContent>
+        <DialogTitle>{t("search.open")}</DialogTitle>
+        <Input aria-label={t("search.placeholder")} autoFocus onChange={(event) => setTerm(event.target.value)} placeholder={t(canFindCustomers ? "search.placeholder" : "search.pagesPlaceholder")} type="search" value={term} />
+        <div className="-mx-2 max-h-[55vh] overflow-y-auto">
+          {found.length > 0 && <h3 className="px-3 pt-1 pb-1 text-sm text-muted-foreground">{t("items.contacts")}</h3>}
+          {found.map((customer) => {
+            const phone = customer.phone ? formatPhoneNumberDisplay(customer.phone, i18n.language) : null;
+            return (
+              <Link className={row} href={`/contacts/${customer.id}`} key={customer.id} onClick={() => setOpen(false)}>
+                <span className="ph-mask truncate font-medium">{customer.name ?? phone ?? t("search.unnamed")}</span>
+                {customer.name && phone ? <span className="ph-mask shrink-0 text-muted-foreground tabular-nums">{phone}</span> : null}
+              </Link>
+            );
+          })}
+          {pages.length > 0 && <h3 className="px-3 pt-3 pb-1 text-sm text-muted-foreground">{t("search.pages")}</h3>}
+          {pages.map((page) => <Link className={row} href={page.href} key={page.href} onClick={() => setOpen(false)}>{page.label}</Link>)}
+          {customers.isError && query.length >= 2 ? <p className="px-3 py-2 text-sm text-destructive" role="alert">{t("search.failed")}</p> : null}
+          {!pages.length && !found.length && !customers.isError ? <p className="px-3 py-2 text-sm text-muted-foreground" role="status">{t(searching && canFindCustomers ? "search.searching" : "search.none")}</p> : null}
         </div>
       </DialogContent>
     </Dialog>

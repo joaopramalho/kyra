@@ -101,42 +101,22 @@
   },
   "appointments": {
     "title": "Rendez-vous",
-    "summary_one": "{{name}} · {{count}} rendez-vous à venir",
-    "summary_other": "{{name}} · {{count}} rendez-vous à venir",
-    "chooseWorkspace": "Choisissez un espace pour consulter les rendez-vous.",
-    "refresh": "Actualiser",
-    "time": "Heure",
-    "customer": "Client",
-    "service": "Service",
-    "staff": "Personnel",
-    "status": "Statut",
-    "calendar": "Calendrier",
-    "tableLabel": "Tableau détaillé des rendez-vous",
-    "scrollForDetails": "Faites défiler horizontalement pour voir tous les détails.",
-    "loading": "Chargement des rendez-vous…",
-    "unavailable": "Les rendez-vous sont indisponibles.",
-    "empty": "Aucun rendez-vous à venir.",
-    "unknownContact": "Contact inconnu",
+    "summary_one": "{{count}} visite à venir",
+    "summary_other": "{{count}} visites à venir",
+    "unavailable": "Impossible de charger les rendez-vous",
+    "empty": "Aucune visite à venir",
+    "unknownContact": "Client inconnu",
     "statuses": {
       "confirmed": "Confirmé",
       "cancelled": "Annulé",
       "completed": "Terminé",
       "no_show": "Absent",
-      "pending": "En attente"
-    },
-    "calendarStates": {
-      "not_required": "Non requis",
       "pending": "En attente",
-      "synced": "Synchronisé",
-      "failed": "Échec",
-      "error": "Erreur",
-      "cancelled": "Annulé"
+      "booked": "Réservé",
+      "canceled": "Annulé"
     },
-    "pageDescription": "Consultez les rendez-vous à venir, les coordonnées des clients et la synchronisation du calendrier.",
-    "retry": "Réessayer",
-    "locationIntake": "Lieu et informations du service",
-    "noAddress": "Aucune adresse de service",
-    "correctLocations": "Corriger les lieux de service",
+    "pageDescription": "Les visites réservées par votre réceptionniste et votre équipe.",
+    "noAddress": "Aucune adresse fournie",
     "address": "Adresse",
     "unit": "Complément (facultatif)",
     "city": "Ville",
@@ -145,14 +125,22 @@
     "country": "Code du pays",
     "instructions": "Instructions d’accès (facultatif)",
     "saving": "Enregistrement…",
-    "saveLocation": "Enregistrer le lieu corrigé",
-    "locationSaved": "Lieu enregistré.",
-    "locationSaveFailed": "Impossible d’enregistrer le lieu. Vérifiez les champs obligatoires et la zone de service.",
-    "intakeStates": {
-      "complete": "Complet",
-      "pending_follow_up": "Suivi nécessaire",
-      "not_required": "Non requis"
-    }
+    "saveLocation": "Enregistrer l'adresse",
+    "locationSaved": "Adresse enregistrée",
+    "locationSaveFailed": "L'adresse n'a pas été enregistrée. Vérifiez la rue, la ville, le pays et votre zone de service.",
+    "range": "Afficher les rendez-vous",
+    "upcoming": "À venir",
+    "past": "Passés",
+    "emptyHint": "Quand votre réceptionniste réserve une visite, elle apparaît ici avec l'heure, l'adresse et le numéro.",
+    "emptyPast": "Aucune visite passée",
+    "emptyPastHint": "Les visites passent ici une fois leur heure dépassée.",
+    "serviceWithStaff": "{{service}} avec {{staff}}",
+    "instructionsLine": "Accès : {{text}}",
+    "answerLine": "{{question}} : {{answer}}",
+    "calendarProblem": "Cette visite n'a pas été ajoutée à votre calendrier. Vérifiez la connexion.",
+    "detailsMissing": "Il manque des informations. Appelez le client pour confirmer.",
+    "editAddress": "Modifier l'adresse",
+    "editAddressHint": "Où votre équipe doit-elle se rendre pour {{name}} ?"
   },
   "abandonIntent": {
     "title": "Avant de partir",
@@ -179,5 +167,19 @@
     "doneHint_other": "{{count}} pages sont prêtes à répondre.",
     "failedTitle": "Nous n'avons pas pu lire {{host}}",
     "failedHint": "Ajoutez vos informations à la main, ou relancez l'import depuis votre tableau de bord."
+  },
+  "loadError": {
+    "hint": "Vérifiez votre connexion, puis réessayez.",
+    "retry": "Réessayer"
+  },
+  "followUp": {
+    "urgent": "Urgent",
+    "callBack": "Rappeler",
+    "markDone": "Marquer comme fait",
+    "done": "{{name}} : marqué comme fait",
+    "noMessage": "Aucun message laissé.",
+    "bestTime": "Meilleur moment pour rappeler : {{time}}",
+    "unknownCaller": "Appelant inconnu",
+    "failed": "Impossible de marquer comme fait. Réessayez."
   }
 }

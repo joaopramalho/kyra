@@ -2,7 +2,8 @@
   "shell": {
     "signOut": "Déconnexion",
     "terms": "Conditions",
-    "privacy": "Confidentialité"
+    "privacy": "Confidentialité",
+    "tagline": "Chaque appel manqué pourrait être votre prochain chantier."
   },
   "errors": {
     "tooManyBusinesses": "Trop de tentatives de configuration. Attendez un peu, puis réessayez."
@@ -355,5 +356,32 @@
     "continue": "Continuer",
     "continuing": "Continuer...",
     "continueFailed": "Impossible de continuer maintenant. Réessayez."
+  },
+  "ownerSetup": {
+    "title": "Connectez votre calendrier",
+    "intro": "Votre compte est prêt. C'est la seule étape à faire. Lead My Company configure le reste et active votre réceptionniste.",
+    "waitingTitle": "Votre compte n'est pas encore lié à une entreprise",
+    "waitingIntro": "Lead My Company s'en occupe pour vous, inutile de créer un autre compte. Si vous pensiez voir votre entreprise ici, envoyez-nous le numéro de compte ci-dessous.",
+    "privacy": "Vous seul pouvez autoriser l'accès à votre compte Google. Nous ne voyons jamais votre mot de passe.",
+    "loading": "Chargement de votre calendrier…",
+    "doneTitle": "Votre calendrier est connecté",
+    "doneBody": "C'est terminé. Nous finalisons la configuration, et cette page ouvrira votre tableau de bord dès qu'il sera prêt.",
+    "syncingTitle": "Lecture de votre calendrier",
+    "syncingBody": "Rien d'autre à faire. Cette page se met à jour toute seule.",
+    "connectedAs": "Connecté en tant que {{account}}",
+    "calendarLabel": "Calendrier des nouvelles visites",
+    "calendarPlaceholder": "Choisir un calendrier",
+    "save": "Utiliser ce calendrier",
+    "saved": "Calendrier enregistré",
+    "noCalendars": "Aucun calendrier modifiable dans ce compte Google. Essayez un autre compte.",
+    "connect": "Connecter Google Agenda",
+    "reconnect": "Utiliser un autre compte Google",
+    "check": "Vérifier à nouveau",
+    "accountId": "Numéro de compte, si nous vous le demandons",
+    "errors": {
+      "load": "La configuration n'a pas été chargée. Réessayez.",
+      "connect": "Google ne s'est pas ouvert. Réessayez.",
+      "save": "Le calendrier n'a pas été enregistré. Réessayez."
+    }
   }
 }

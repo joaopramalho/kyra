@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { billingTransactions, calendarConnections, calls, operationalAlertDeliveries, operationalIncidents, platformAdminAuditEvents, providerEvents, stripeWebhookEvents, tenantOperationalLimits, unitEconomicsEvents, workerHeartbeats, withBusinessTransaction, withDispatcherTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { requirePlatformAdmin } from "../authz";
+import { isVoiceLimitReachedInTransaction, VOICE_LIMIT_REQUEST } from "./voiceLimit";
 
 type Context = { db: Database; now?: () => Date };
 type OperationalScannerContext = { worker: Context; dispatcher: Context; now?: () => Date };
@@ -80,6 +81,8 @@ function clampThreshold(value: number, fallback: number, min: number, max: numbe
   return Number.isFinite(value) ? Math.min(max, Math.max(min, Math.trunc(value))) : fallback;
 }
 
+const JOB_FAILURE_QUIET_MS = 6 * 60 * 60_000;
+
 /** Periodic bounded sampler. It only records incidents; it never changes customer state. */
 export async function scanOperationalAlertTriggers(context: OperationalScannerContext, input: {
   businessIds: readonly string[];
@@ -127,6 +130,7 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       const failedWebhooks = await tx.select({ count: sql<number>`count(*)::int` }).from(providerEvents).where(and(eq(providerEvents.provider, "polar"), eq(providerEvents.businessId, businessId), inArray(providerEvents.status, ["failed", "retrying", "received"]), lt(providerEvents.createdAt, new Date(now.getTime() - 10 * 60_000)), gte(providerEvents.updatedAt, new Date(now.getTime() - 24 * 60 * 60_000))));
       return {
         limit,
+        voiceLimitReached: await isVoiceLimitReachedInTransaction(tx, { businessId, now }),
         callCount: Number(callsMonth[0]?.count ?? 0),
         voiceMinutes: Number(callsMonth[0]?.minutes ?? 0),
         failedCallCount: Number(failedCalls[0]?.count ?? 0),
@@ -158,6 +162,8 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
       await report("usage_limit_approaching", `${metric.name}:${period}`, "warning", `${metric.name.replaceAll("_", " ")} usage is ${amount} (${pct.toFixed(0)}%).`, hasAllowance && pct >= (observed.limit?.warningThresholdPercent ?? 80) && pct < 100);
       await report("usage_limit_exceeded", `${metric.name}:${period}`, "error", `${metric.name.replaceAll("_", " ")} usage exceeded its configured allowance (${amount}).`, hasAllowance && pct >= 100);
     }
+    // A raised limit or a new month answers the client's request.
+    if (!observed.voiceLimitReached) await resolveOperationalIncident(context.dispatcher, { businessId, ...VOICE_LIMIT_REQUEST });
     for (const calendar of observed.calendars) {
       const disconnected = calendarRequiresReauthorization(calendar, now);
       await report("calendar_disconnected", calendar.id, disconnected ? "error" : "warning", "A connected calendar needs attention or reauthorization.", disconnected);
@@ -182,11 +188,16 @@ export async function scanOperationalAlertTriggers(context: OperationalScannerCo
   for (const incident of repeatedJobKeys) {
     await recordOperationalIncident(context.dispatcher, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", severity: "error", category: "repeated_background_job_failures", description: `Background processing has repeated failures (${incident.occurrenceCount} recorded within the last hour).`, correlationId: incident.id, fingerprintKey: incident.id });
   }
+  // Nothing else closes a job failure, so close it once it stops happening.
+  await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.update(operationalIncidents).set({ status: "resolved", resolvedAt: now, updatedAt: now })
+    .where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), sql`${operationalIncidents.category} like 'job_failed:%'`, lt(operationalIncidents.lastSeenAt, new Date(now.getTime() - JOB_FAILURE_QUIET_MS)))));
   const openRepeated = await withDispatcherTransaction(context.dispatcher.db, async (tx) => await tx.select({ businessId: operationalIncidents.businessId, correlationId: operationalIncidents.correlationId }).from(operationalIncidents).where(and(inArray(operationalIncidents.status, ["open", "acknowledged"]), eq(operationalIncidents.category, "repeated_background_job_failures"))));
   const currentKeys = new Set(repeatedJobKeys.map((incident) => incident.id));
   for (const incident of openRepeated) if (incident.correlationId && !currentKeys.has(incident.correlationId)) await resolveOperationalIncident(context.dispatcher, { businessId: incident.businessId, service: "background_queue", provider: "background_queue", category: "repeated_background_job_failures", fingerprintKey: incident.correlationId });
   return { examined, thresholds };
 }
+
+const REMINDER_MS = 24 * 60 * 60_000;
 
 export async function queueOperationalAlertNotifications(context: Context, input: { recipient: string; adminBaseUrl: string; cooldownMinutes?: number; limit?: number }) {
   const recipient = input.recipient.trim().toLowerCase();
@@ -197,12 +208,16 @@ export async function queueOperationalAlertNotifications(context: Context, input
   const cooldownMinutes = clampThreshold(input.cooldownMinutes ?? 30, 30, 5, 1440);
   const limit = clampThreshold(input.limit ?? 50, 50, 1, 200);
   return await withDispatcherTransaction(context.db, async (tx) => {
-    const active = await tx.select().from(operationalIncidents).where(inArray(operationalIncidents.status, ["open", "acknowledged"]))
-      .orderBy(operationalIncidents.lastSeenAt).limit(limit).for("update", { skipLocked: true });
+    // Only incidents that are due, worst first, so long-running ones can't use
+    // up the batch and hide a new problem. Only critical ones repeat at the
+    // cooldown; the rest repeat daily, and an acknowledged one stays quiet.
+    const active = await tx.select().from(operationalIncidents).where(or(
+      and(inArray(operationalIncidents.status, ["open", "acknowledged"]), isNull(operationalIncidents.lastNotificationQueuedAt)),
+      and(eq(operationalIncidents.status, "open"), lte(operationalIncidents.lastNotificationQueuedAt, sql`case when ${operationalIncidents.severity} = 'critical' then ${new Date(now.getTime() - cooldownMinutes * 60_000)}::timestamptz else ${new Date(now.getTime() - REMINDER_MS)}::timestamptz end`)),
+    ))
+      .orderBy(sql`case ${operationalIncidents.severity} when 'critical' then 0 when 'error' then 1 when 'warning' then 2 else 3 end`, operationalIncidents.firstSeenAt).limit(limit).for("update", { skipLocked: true });
     let queued = 0;
     for (const incident of active) {
-      const last = incident.lastNotificationQueuedAt?.getTime() ?? 0;
-      if (last && now.getTime() - last < cooldownMinutes * 60_000) continue;
       const scopeUrl = incident.businessId
         ? new URL(`/internal/clients/${encodeURIComponent(incident.businessId)}`, baseUrl).toString()
         : new URL(`/internal?incident=${encodeURIComponent(incident.id)}`, baseUrl).toString();

@@ -1,4 +1,4 @@
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, desc, eq, gte, lt } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { appointments, contacts, services, staff } from "@lobbystack/db";
@@ -8,9 +8,11 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
+    const past = new URL(request.url).searchParams.get("range") === "past";
     return NextResponse.json(await withOperatorTransaction(request, async ({ businessId, tx }) => {
       const rows = await tx.select({
         id: appointments.id,
+        contactId: contacts.id,
         startsAt: appointments.startsAt,
         endsAt: appointments.endsAt,
         timezone: appointments.timezone,
@@ -29,8 +31,8 @@ export async function GET(request: Request) {
         .innerJoin(contacts, eq(contacts.id, appointments.contactId))
         .innerJoin(services, eq(services.id, appointments.serviceId))
         .innerJoin(staff, eq(staff.id, appointments.staffId))
-        .where(and(eq(appointments.businessId, businessId), gte(appointments.endsAt, new Date())))
-        .orderBy(asc(appointments.startsAt))
+        .where(and(eq(appointments.businessId, businessId), past ? lt(appointments.endsAt, new Date()) : gte(appointments.endsAt, new Date())))
+        .orderBy(past ? desc(appointments.startsAt) : asc(appointments.startsAt))
         .limit(100);
       return { appointments: rows };
     }, { pilotCapability: "voice" }));

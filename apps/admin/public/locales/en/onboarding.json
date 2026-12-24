@@ -2,7 +2,8 @@
   "shell": {
     "signOut": "Sign out",
     "terms": "Terms",
-    "privacy": "Privacy"
+    "privacy": "Privacy",
+    "tagline": "Every missed call could be your next job."
   },
   "errors": {
     "tooManyBusinesses": "Too many setup attempts. Please wait a bit and try again."
@@ -355,5 +356,32 @@
     "continue": "Continue",
     "continuing": "Continuing...",
     "continueFailed": "We couldn't continue right now. Please try again."
+  },
+  "ownerSetup": {
+    "title": "Connect your calendar",
+    "intro": "Your account is ready. This is the only step you need to do. Lead My Company sets up the rest and turns on your receptionist.",
+    "waitingTitle": "Your account isn't linked to a business yet",
+    "waitingIntro": "Lead My Company links it for you, so you don't need another account. If you were expecting to see your business here, send us the account number below.",
+    "privacy": "Only you can approve access to your Google account. We never see your password.",
+    "loading": "Loading your calendar…",
+    "doneTitle": "Your calendar is connected",
+    "doneBody": "You're done. We're finishing the setup, and this page opens your dashboard as soon as it's ready.",
+    "syncingTitle": "Reading your calendar",
+    "syncingBody": "Nothing else to do. This page updates by itself.",
+    "connectedAs": "Connected as {{account}}",
+    "calendarLabel": "Calendar for new visits",
+    "calendarPlaceholder": "Choose a calendar",
+    "save": "Use this calendar",
+    "saved": "Calendar saved",
+    "noCalendars": "We found no calendar you can edit in this Google account. Try another account.",
+    "connect": "Connect Google Calendar",
+    "reconnect": "Use another Google account",
+    "check": "Check again",
+    "accountId": "Account number, in case we ask for it",
+    "errors": {
+      "load": "Setup didn't load. Try again.",
+      "connect": "Google didn't open. Try again.",
+      "save": "The calendar wasn't saved. Try again."
+    }
   }
 }

@@ -9,7 +9,7 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
-import { AlertCircle, ArrowUpRight, Bot, CalendarClock, CheckCircle2, ChevronLeft, Clock3, Mail, MessageSquareText, Pause, Play, RefreshCw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
+import { AlertCircle, Bot, CalendarClock, CheckCircle2, ChevronLeft, Clock3, Mail, Pause, Play, RefreshCw, Search, Send, ShieldAlert, UserRound } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -54,7 +54,6 @@ type Detail = {
   role: string;
   nextBefore: string | null;
 };
-const leadStatuses = ["new", "qualifying", "qualified", "human_handoff", "booked", "declined", "opted_out", "suppressed"] as const;
 const canReply = (role: string) =>
   ["scheduler", "business_admin", "business_owner", "platform_admin"].includes(
     role,
@@ -102,35 +101,18 @@ function LeadWorkspace({ business }: { business: Business }) {
     refetchInterval: (query) => isTerminalReadError(query.state.error) ? false : 10_000,
   });
   const summary = list.data?.summary ?? {};
-  const metrics = [
-    ["total", Object.values(summary).reduce((a, b) => a + b, 0), Mail],
-    ["new", summary.new ?? 0, MessageSquareText],
-    ["active", (summary.qualifying ?? 0) + (summary.qualified ?? 0), Bot],
-    ["booked", summary.booked ?? 0, CalendarClock],
-    ["attention", summary.human_handoff ?? 0, ShieldAlert],
-  ] as const;
   return (
     <div className="ph-no-capture flex flex-col gap-4">
       <header className="flex flex-col gap-3 py-1 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <div className="flex min-w-0 flex-col gap-1">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.16em] text-muted-foreground">{t("eyebrow")}</p>
           <h1 className="type-page-title">{t("title")}</h1>
+          <p className="text-muted-foreground">{t("description")}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <AgentStatus data={agent.data} error={agent.isError} t={t} />
-          <Button className="rounded-xl" nativeButton={false} render={<Link href="/settings/email" />} variant="outline">{t("manageEmail")}<ArrowUpRight data-icon="inline-end" /></Button>
+          <Button className="rounded-xl" nativeButton={false} render={<Link href="/settings/email" />} variant="outline">{t("manageEmail")}</Button>
         </div>
       </header>
-      <section aria-label={t("overviewTitle")} className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-5">
-        {metrics.map(([label, count, Icon], index) => (
-          <Card className={`rounded-none border-0 bg-card py-0 shadow-none ${index === 4 ? "col-span-2 sm:col-span-1" : ""}`} key={label}>
-            <CardContent className="flex items-center gap-3 px-3 py-3 sm:px-4">
-              <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted/70 text-muted-foreground"><Icon aria-hidden="true" className="size-4" /></span>
-              <div className="min-w-0"><p className="truncate text-xs text-muted-foreground">{t(`metrics.${label}`)}</p>{list.isPending ? <Skeleton className="mt-1 h-6 w-12" /> : list.isError ? <p className="mt-1 text-xs text-muted-foreground">{t("unavailable")}</p> : <p className="mt-0.5 text-xl font-semibold tracking-tight tabular-nums">{count.toLocaleString(i18n.language)}</p>}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </section>
       <div className="grid min-h-[min(68vh,760px)] items-start gap-3 lg:grid-cols-[minmax(18rem,0.78fr)_minmax(0,1.7fr)]">
         <Card className={`min-h-[30rem] overflow-hidden rounded-2xl border-border/70 py-0 shadow-sm ${selected ? "hidden lg:flex lg:flex-col" : "flex flex-col"}`}>
           <div className="flex flex-col gap-3 border-b p-4">
@@ -166,7 +148,6 @@ function LeadWorkspace({ business }: { business: Business }) {
           </Card>
         )}
       </div>
-      {list.data ? <details className="rounded-xl bg-muted/20 px-4 py-3"><summary className="cursor-pointer text-sm font-medium">{t("statusMixTitle")}</summary><div className="pt-3"><StatusDistribution counts={list.data.summary} locale={i18n.language} /></div></details> : null}
     </div>
   );
 }
@@ -174,31 +155,10 @@ function LeadWorkspace({ business }: { business: Business }) {
 function AgentStatus({ data, error, t }: { data: { enabled: boolean; providerMode: string } | undefined; error: boolean; t: (key: string) => string }) {
   return (
     <Badge className="h-9 gap-2 rounded-xl border-border/70 bg-background px-3 font-medium" variant="outline" role="status">
-      <span aria-hidden="true" className={`size-2 rounded-full ${error || !data ? "bg-muted-foreground" : data.enabled ? "bg-emerald-500" : "bg-amber-500"}`} />
+      <span aria-hidden="true" className={`size-2 rounded-full ${error || !data ? "bg-muted-foreground" : data.enabled ? "bg-success" : "bg-amber-500"}`} />
       {error ? t("agentUnavailable") : !data ? t("agentLoading") : t(data.enabled ? "agentActive" : "agentPaused")}
       {data?.providerMode === "fake" ? <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">{t("demoMode")}</span> : null}
     </Badge>
-  );
-}
-
-function StatusDistribution({ counts, locale }: { counts: Record<string, number>; locale: string }) {
-  const { t } = useTranslation("lmc");
-  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
-  return (
-    <Card className="rounded-2xl border-border/70 py-0 shadow-sm">
-      <CardHeader className="border-b px-4 py-4 sm:px-5"><CardTitle className="text-sm">{t("statusMixTitle")}</CardTitle><CardDescription>{t("statusMixDescription")}</CardDescription></CardHeader>
-      <CardContent className="grid gap-x-8 gap-y-4 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-4">
-        {leadStatuses.map((status) => {
-          const count = counts[status] ?? 0;
-          return (
-            <div className="min-w-0" key={status}>
-              <div className="mb-1.5 flex items-center justify-between gap-3 text-xs"><span className="truncate text-muted-foreground">{t(`statuses.${status}`)}</span><span className="shrink-0 font-medium tabular-nums">{count.toLocaleString(locale)}</span></div>
-              <div aria-label={t(`statuses.${status}`)} aria-valuemax={total} aria-valuemin={0} aria-valuenow={count} className="h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar"><div className="h-full rounded-full bg-primary transition-[width]" style={{ width: `${total ? Math.round((count / total) * 100) : 0}%` }} /></div>
-            </div>
-          );
-        })}
-      </CardContent>
-    </Card>
   );
 }
 
@@ -501,7 +461,7 @@ function MessageEntry({ item, locale }: { item: Message; locale: string }) {
             {item.kind === "followup" ? <span>· {t("followup")}</span> : null}
           </span>
           <span className="inline-flex items-center gap-1">
-            {item.status === "sent" ? <CheckCircle2 className="size-3 text-emerald-600" /> : item.status === "failed" ? <AlertCircle className="size-3 text-destructive" /> : <Clock3 className="size-3" />}
+            {item.status === "sent" ? <CheckCircle2 className="size-3 text-success" /> : item.status === "failed" ? <AlertCircle className="size-3 text-destructive" /> : <Clock3 className="size-3" />}
             {t("delivery." + item.status, { defaultValue: item.status })}
           </span>
         </div>

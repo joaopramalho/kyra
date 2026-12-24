@@ -4,6 +4,7 @@ export const billingPlanSlugs = [
   "starter",
   "pro",
   "enterprise",
+  "lmc_managed",
 ] as const;
 export type BillingPlanSlug = (typeof billingPlanSlugs)[number];
 
@@ -163,6 +164,24 @@ export const billingPlanCatalog = {
     alertSmsOverageRatePerSegmentCents: null,
     outboundCallAttemptOverageRateCents: null,
   },
+  // Clients LMC sets up and invoices itself. Nothing here refuses a call: a
+  // client's allowance is the operational limit an operator sets for them.
+  lmc_managed: {
+    hostedBilling: false,
+    monthlyChargeCents: null,
+    annualChargeCents: null,
+    annualEffectiveMonthlyChargeCents: null,
+    knowledgeStorageBytes: 500 * 1024 * 1024,
+    voiceSecondsIncluded: null,
+    alertSmsSegmentsIncluded: null,
+    outboundCallAttemptsIncluded: null,
+    chatAiTokensIncluded: null,
+    includedBusinessNumbers: null,
+    overagesBillable: false,
+    voiceOverageRatePerMinuteCents: null,
+    alertSmsOverageRatePerSegmentCents: null,
+    outboundCallAttemptOverageRateCents: null,
+  },
 } as const satisfies Record<
   BillingPlanSlug,
   {
@@ -210,6 +229,7 @@ export const contentRetentionDaysByPlan = {
   starter: { messages: 365, transcripts: 90, recordings: 90, follow_ups: 365 },
   pro: { messages: 365, transcripts: 90, recordings: 90, follow_ups: 365 },
   enterprise: { messages: 365, transcripts: 90, recordings: 90, follow_ups: 365 },
+  lmc_managed: { messages: 365, transcripts: 90, recordings: 90, follow_ups: 365 },
 } as const satisfies Record<
   BillingPlanSlug,
   Record<ContentRetentionCategory, number>

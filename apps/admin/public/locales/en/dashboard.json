@@ -16,54 +16,45 @@
   },
   "home": {
     "live": {
-      "welcome": "Welcome back, {{name}}",
-      "agent": "AI receptionist",
-      "test": "Test agent",
-      "ongoing": "Live calls · {{count}}",
-      "health": "Agent health",
-      "impact": "Financial impact",
+      "test": "Test your receptionist",
+      "health": "Problem calls",
       "plan": "Subscription",
-      "reports": "Reports",
-      "settings": "Agent settings",
       "period": "Reporting period",
       "days": "Last {{count}} days",
       "calls": "Calls",
-      "booked": "Calls with bookings",
-      "hours": "Talk time (h)",
-      "rate": "Booking rate",
-      "now": "Current period",
-      "before": "Previous period",
-      "daily": "Daily",
-      "weekly": "Weekly",
-      "compare": "Previous · {{value}}",
-      "incidents": "Failed calls or transfers · {{count}}",
-      "scope": "Up to 20 recent failures in this period. Open a call to investigate.",
-      "transfer": "Transfer failed",
+      "booked": "Calls that booked a job",
+      "hours": "Hours on the phone",
+      "rate": "Share of calls that booked",
+      "now": "This period",
+      "before": "Period before",
+      "compare": "Period before: {{value}}",
+      "scope": "Calls that failed or couldn't be transferred, newest first. Open one to see what the caller said.",
+      "transfer": "Transfer didn't go through",
       "failure": "Call failed",
-      "clear": "No failures recorded for this period.",
-      "paid": "Attributed jobs · 30 days · USD",
-      "context": "Calls with a booking in the last 30 days: {{count}}. Enter totals for paid work only. These estimates are temporary and reset when you leave.",
-      "revenue": "Revenue collected",
-      "direct": "Direct job costs",
-      "fee": "Monthly subscription",
-      "extras": "Additional agent costs",
-      "estimates": "Open quotes (excluded)",
+      "clear": "Every call in this period went through.",
+      "paid": "Is it paying for itself?",
+      "revenue": "Paid by those customers ($)",
+      "direct": "Parts and labor for those jobs ($)",
+      "fee": "Lead My Company for this period ($)",
+      "extras": "Any other phone costs ($)",
       "suggested": "The monthly fee comes from your active USD subscription. Adjust it for discounts if needed.",
-      "net": "Estimated net return",
-      "roi": "Return on investment",
-      "total": "Agent costs",
-      "enter": "Complete all fields using nonnegative amounts with up to two decimals.",
-      "how": "How ROI is calculated",
-      "formula": "Net return is collected revenue less direct costs, subscription and extras. ROI divides that return by agent costs. Quotes and unpaid bookings are excluded. ROI is undefined at zero cost.",
-      "noCalls": "No recent calls",
-      "chart": "Chart interval",
-      "definition": "Calls with at least one non-canceled appointment, divided by all calls."
+      "net": "What you kept",
+      "roi": "Return on what you paid us",
+      "total": "Receptionist cost",
+      "enter": "Fill in all four amounts to see the result.",
+      "how": "How this is worked out",
+      "formula": "What customers paid, minus parts and labor, minus the receptionist's cost. The return is that amount divided by the receptionist's cost. Leave out quotes and unpaid jobs.",
+      "definition": "Calls that led to at least one appointment that wasn't cancelled, out of all calls.",
+      "incidents_one": "{{count}} problem call",
+      "incidents_other": "{{count}} problem calls",
+      "context_one": "{{count}} call booked a job in the last {{days}} days. Enter what those jobs brought in. Nothing you type here is saved.",
+      "context_other": "{{count}} calls booked jobs in the last {{days}} days. Enter what those jobs brought in. Nothing you type here is saved."
     },
     "title": "Home",
     "overviewEyebrow": "Workspace overview",
     "loadError": {
-      "title": "Dashboard data couldn't load",
-      "description": "Your activity may be temporarily unavailable. Try loading it again.",
+      "title": "Your dashboard couldn't load",
+      "description": "Calls are still being handled. Check your connection, then try again.",
       "retry": "Try again",
       "retrying": "Loading dashboard",
       "sessionExpired": "Your session expired. Sign in again to open your dashboard.",
@@ -164,18 +155,21 @@
       "description": "Monthly call volume using your Convex call records."
     },
     "recentCalls": {
-      "title": "Recent Calls",
+      "title": "Latest calls",
       "description": "{{count}} recent calls in the latest activity feed.",
       "unknownCaller": "Unknown caller",
-      "durationValue": "{{value}} sec"
+      "durationValue": "{{value}} sec",
+      "all": "All calls",
+      "emptyTitle": "No calls yet",
+      "emptyDescription": "Each call shows here with who rang and how it ended."
     },
     "actionRequired": {
-      "title": "Action required",
+      "title": "Needs you",
       "description": "Customer follow-up tasks that still need a human.",
       "titleWithContact": "{{message}} for {{name}}",
       "urgent": "Urgent",
-      "emptyTitle": "No action required",
-      "emptyDescription": "Things that require manuel action will appear here.",
+      "emptyTitle": "Nobody is waiting on you",
+      "emptyDescription": "When a caller needs a person, their message and number show here.",
       "fields": {
         "callback": "Callback",
         "callbackWindow": "Preferred callback"
@@ -185,15 +179,17 @@
         "appointment_request": "Appointment follow-up (not booked)",
         "human_handoff": "Handoff",
         "other": "Open"
-      }
+      },
+      "count_one": "{{count}} caller waiting",
+      "count_other": "{{count}} callers waiting"
     },
     "upcoming": {
-      "title": "Upcoming",
+      "title": "Next visits",
       "description": "The next appointments on the calendar.",
-      "unknownContact": "Unknown contact",
-      "unknownService": "Unknown service",
-      "emptyTitle": "No upcoming appointments",
-      "emptyDescription": "Future bookings will appear here as soon as they are created.",
+      "unknownContact": "Unknown customer",
+      "unknownService": "Service not set",
+      "emptyTitle": "No visits coming up",
+      "emptyDescription": "Booked jobs show here with the day and time.",
       "status": {
         "booked": "Booked",
         "confirmed": "Confirmed"
@@ -203,8 +199,45 @@
         "sms": "SMS",
         "dashboard": "Dashboard"
       },
-      "withStaff": "with {{staff}}"
-    }
+      "withStaff": "with {{staff}}",
+      "all": "All appointments",
+      "serviceWithStaff": "{{service}} with {{staff}}"
+    },
+    "status": {
+      "on": {
+        "title": "On and answering your calls"
+      },
+      "off": {
+        "title": "Not answering yet",
+        "help": "This number isn't switched on. Contact Lead My Company to turn on answering."
+      },
+      "no_number": {
+        "title": "No phone number yet",
+        "help": "Your receptionist needs a number before it can answer. Lead My Company assigns it during setup."
+      },
+      "limit_reached": {
+        "title": "Calls are being turned away",
+        "help": "You've reached this month's call limit, so new callers aren't answered.",
+        "ask": "Ask for a higher limit",
+        "asking": "Sending request",
+        "asked": "Request sent. Lead My Company will contact you about raising your limit.",
+        "askFailed": "Your request wasn't sent. Try again."
+      },
+      "live_one": "{{count}} caller on the line now",
+      "live_other": "{{count}} callers on the line now",
+      "lastCall": "Last call {{time}}",
+      "noCalls": "No calls yet. Ring this number to hear how it answers.",
+      "calls_one": "{{count}} call",
+      "calls_other": "{{count}} calls",
+      "booked_one": "{{count}} turned into a job",
+      "booked_other": "{{count}} turned into jobs",
+      "failed_one": "{{count}} problem call",
+      "failed_other": "{{count}} problem calls",
+      "ring_one": "call in {{days}} days",
+      "ring_other": "calls in {{days}} days"
+    },
+    "visitsLast30_one": "{{count}} appointment in the last 30 days",
+    "visitsLast30_other": "{{count}} appointments in the last 30 days"
   },
   "setup": {
     "title": "Create your first business",
@@ -287,5 +320,16 @@
       "description": "You have heard it work. A dedicated number lets it answer your real customers, day and night.",
       "cta": "Choose a plan"
     }
+  },
+  "results": {
+    "title": "Results",
+    "description": "What your receptionist handled and what it brought in.",
+    "chartDaily": "{{metric}}, by day",
+    "chartWeekly": "{{metric}}, by week",
+    "day": "Date",
+    "headline_one": "{{booked}} of {{count}} call booked a job",
+    "headline_other": "{{booked}} of {{count}} calls booked a job",
+    "none": "No calls in the last {{days}} days",
+    "mirror": "Above the line is this period. Below it is the period before."
   }
 }

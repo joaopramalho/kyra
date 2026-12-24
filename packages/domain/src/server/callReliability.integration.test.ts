@@ -1,0 +1,103 @@
+import { randomUUID } from "node:crypto";
+import { eq, inArray } from "drizzle-orm";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, users, withBusinessTransaction } from "@lobbystack/db";
+import { cancelAppointmentInTransaction } from "./booking";
+import { startLivePhoneCall } from "./liveCalls";
+import { recordUnansweredCall, takeMessageForStaff } from "./receptionistActions";
+import { closeAbandonedLiveCalls } from "./voiceRecovery";
+
+const databaseUrl = process.env.LMC_TEST_DATABASE_URL;
+const workerUrl = process.env.LOBBYSTACK_WORKER_DATABASE_URL;
+const suite = databaseUrl && workerUrl ? describe : describe.skip;
+
+suite("nothing about a call gets lost", () => {
+  let admin: ReturnType<typeof createDatabaseClient>;
+  let worker: ReturnType<typeof createDatabaseClient>;
+  const businessId = randomUUID();
+  const ownerId = randomUUID();
+  const context = () => ({ db: worker.db });
+  const alerts = () => admin.db.select().from(operatorNotificationDeliveries).where(eq(operatorNotificationDeliveries.businessId, businessId));
+
+  beforeAll(async () => {
+    if (!new URL(databaseUrl!).pathname.toLowerCase().includes("test")) throw new Error("Use a dedicated test database.");
+    admin = createDatabaseClient("lobbystack_migrator", { DATABASE_URL: databaseUrl! });
+    worker = createDatabaseClient("lobbystack_worker", { LOBBYSTACK_WORKER_DATABASE_URL: workerUrl! });
+    await admin.db.insert(users).values({ id: ownerId, email: `${ownerId}@example.invalid`, normalizedEmail: `${ownerId}@example.invalid`, emailVerified: true });
+    await admin.db.insert(businesses).values({ id: businessId, slug: businessId, name: "Reliability fixture", timezone: "America/New_York", businessType: "test", status: "active", deploymentMode: "cloud", onboardingStage: "managed_active", lmcVoiceEnabled: true });
+    await admin.db.insert(businessMemberships).values({ businessId, userId: ownerId, role: "business_owner", status: "active" });
+  });
+  afterAll(async () => {
+    await admin.db.delete(businesses).where(eq(businesses.id, businessId));
+    await admin.db.delete(users).where(eq(users.id, ownerId));
+    await Promise.all([admin.pool.end(), worker.pool.end()]);
+  });
+
+  it("puts everything needed to call back in the alert, and keeps an earlier emergency", async () => {
+    const call = await startLivePhoneCall(context(), { businessId, sessionId: `rtc_${randomUUID()}`, from: "+14155550100", to: "+14155550199" });
+    const base = { businessId, callId: call.callId, conversationId: call.conversationId, channel: "voice" as const, callbackPhone: "+14155550100" };
+    await takeMessageForStaff(context(), { ...base, message: "Possible emergency (gas).", urgency: "urgent" });
+    await takeMessageForStaff(context(), { ...base, message: "Furnace is out, please call.", callerName: "Dana Reed" });
+    const sent = await alerts();
+    expect(sent.find((row) => row.eventKind === "emergency")).toMatchObject({ subject: "URGENT: message from +14155550100" });
+    const message = sent.find((row) => row.eventKind === "voiceMessage")!;
+    expect(message.subject).toBe("New message from Dana Reed");
+    for (const part of ["Dana Reed", "+14155550100", "Furnace is out"]) expect(message.body).toContain(part);
+    const items = await admin.db.select().from(inboxItems).where(eq(inboxItems.relatedCallId, call.callId));
+    expect(items).toHaveLength(1);
+    expect(items[0]!.body).toContain("Furnace is out");
+    expect(items[0]!.body).toContain("Possible emergency (gas).");
+    expect(items[0]!.metadata).toMatchObject({ urgency: "urgent" });
+  });
+
+  it("records a call LMC turned away", async () => {
+    await recordUnansweredCall(context(), { businessId, reason: "usage_limit", from: "+14155550177" });
+    const items = await admin.db.select().from(inboxItems).where(eq(inboxItems.businessId, businessId));
+    expect(items.some((item) => item.title.includes("+14155550177") && item.body?.includes("Missed call."))).toBe(true);
+    expect((await alerts()).some((row) => row.body?.includes("+14155550177"))).toBe(true);
+  });
+
+  it("never treats two hidden callers as the same person", async () => {
+    const [first, second] = [await startLivePhoneCall(context(), { businessId, sessionId: `rtc_${randomUUID()}`, from: "unknown", to: "+14155550199" }), await startLivePhoneCall(context(), { businessId, sessionId: `rtc_${randomUUID()}`, from: "+266696687", to: "+14155550199" })];
+    const rows = await admin.db.select({ contactId: calls.contactId, phone: contacts.phone }).from(calls).innerJoin(contacts, eq(contacts.id, calls.contactId)).where(inArray(calls.id, [first.callId, second.callId]));
+    expect(new Set(rows.map((row) => row.contactId)).size).toBe(2);
+    expect(rows.every((row) => row.phone === null)).toBe(true);
+  });
+
+  it("clears codes from emails sent over a day ago, and nothing else", async () => {
+    const dispatcher = createDatabaseClient("lobbystack_dispatcher", { LOBBYSTACK_DISPATCHER_DATABASE_URL: process.env.LOBBYSTACK_DISPATCHER_DATABASE_URL! });
+    const row = async (topic: string, publishedAt: Date | null) => (await admin.db.insert(outboxMessages).values({ topic, businessId, aggregateType: "test", dedupeKey: randomUUID(), payload: { code: "123456" }, publishedAt }).returning({ id: outboxMessages.id }))[0]!.id;
+    const old = new Date(Date.now() - 25 * 60 * 60_000);
+    const ids = [await row("email.send", old), await row("email.send", new Date()), await row("email.send", null), await row("webhook.deliver", old)];
+    try { await scrubPublishedOutboxContent(dispatcher.db); } finally { await dispatcher.pool.end(); }
+    const payloads = await Promise.all(ids.map(async (id) => (await admin.db.select().from(outboxMessages).where(eq(outboxMessages.id, id)))[0]!.payload));
+    expect(payloads).toEqual([{ scrubbed: true }, { code: "123456" }, { code: "123456" }, { code: "123456" }]);
+    await admin.db.delete(outboxMessages).where(inArray(outboxMessages.id, ids));
+  });
+
+  it("closes a call whose worker died, but not a recent one", async () => {
+    const [old, recent] = await Promise.all(["+14155550111", "+14155550112"].map((from) => startLivePhoneCall(context(), { businessId, sessionId: `rtc_${randomUUID()}`, from, to: "+14155550199" })));
+    await admin.db.update(calls).set({ startedAt: new Date(Date.now() - 40 * 60_000) }).where(eq(calls.id, old!.callId));
+    expect(await closeAbandonedLiveCalls(context(), { businessId })).toEqual([old!.callId]);
+    expect(await closeAbandonedLiveCalls(context(), { businessId })).toEqual([]);
+    const [closed] = await admin.db.select().from(calls).where(eq(calls.id, old!.callId));
+    expect(closed).toMatchObject({ disposition: "connection_lost" });
+    expect(closed!.endedAt).not.toBeNull();
+    expect((await admin.db.select().from(calls).where(eq(calls.id, recent!.callId)))[0]!.endedAt).toBeNull();
+  });
+
+  it("tells the owner when a customer cancels, but not when the team does", async () => {
+    const [contact] = await admin.db.insert(contacts).values({ businessId, name: "Sam Cole", phone: "+14155550122" }).returning();
+    const [service] = await admin.db.insert(services).values({ businessId, name: "AC repair", slug: "ac-repair", durationMinutes: 60 }).returning();
+    const [person] = await admin.db.insert(staff).values({ businessId, name: "Tech", timezone: "America/New_York" }).returning();
+    const make = async (startsAt: Date) => (await admin.db.insert(appointments).values({ businessId, contactId: contact!.id, serviceId: service!.id, staffId: person!.id, startsAt, endsAt: new Date(startsAt.getTime() + 3_600_000), timezone: "America/New_York", status: "confirmed", sourceChannel: "voice" }).returning())[0]!.id;
+    const [byCaller, byTeam] = [await make(new Date("2030-01-07T15:00:00Z")), await make(new Date("2030-01-08T15:00:00Z"))];
+    await withBusinessTransaction(worker.db, { businessId, actorType: "worker" }, (tx) => cancelAppointmentInTransaction(tx, { businessId, appointmentId: byCaller, change: { source: "caller" } }));
+    await withBusinessTransaction(worker.db, { businessId, actorType: "worker" }, (tx) => cancelAppointmentInTransaction(tx, { businessId, appointmentId: byTeam, change: { source: "operator", userId: ownerId } }));
+    const sent = (await alerts()).filter((row) => row.eventKind === "appointment");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ subject: "Appointment canceled: AC repair, Mon, Jan 7 at 10:00 AM" });
+    expect(sent[0]!.body).toContain("Sam Cole, +14155550122");
+  });
+});

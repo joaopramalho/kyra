@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   finishLiveCall: vi.fn(async (..._args: unknown[]) => false),
   controllerStart: vi.fn(async () => undefined),
   controllerCancel: vi.fn(),
+  takeMessage: vi.fn(async (..._args: unknown[]) => ({ ok: true })),
   StartupError: class LiveCallStartupError extends Error {
     constructor(readonly reason: string, readonly errorCode?: string) { super(reason); }
   },
@@ -43,11 +44,12 @@ vi.mock("@lobbystack/domain", () => ({
   recordLiveCallTransferResult: mocks.recordTransfer,
   LIVE_CALL_PROVIDER: "openai_live",
   recordProductEvent: mocks.recordProductEvent,
+  takeMessageForStaff: mocks.takeMessage,
 }));
 vi.mock("@lobbystack/jobs", () => ({ renewVoicePresenceGateway: vi.fn(async () => undefined), updateVoicePresence: vi.fn(async () => undefined) }));
 vi.mock("openai", () => ({ default: class { live = { sessions: { hangup: mocks.providerHangup, refer: mocks.refer } }; } }));
 
-import { actualLiveCallEnd, createLiveCallHandler, parseAttachRequest, providerSeconds } from "./liveCalls";
+import { actualLiveCallEnd, createLiveCallHandler, liveCallDrainMs, parseAttachRequest, providerSeconds } from "./liveCalls";
 
 function attachRequest(body: Record<string, unknown>): IncomingMessage {
   return Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { url: "/internal/live/attach", method: "POST", headers: { "x-internal-service-token": "token" } }) as unknown as IncomingMessage;
@@ -312,5 +314,54 @@ describe("parseAttachRequest", () => {
   it("keeps only the fields the worker trusts", () => {
     expect(parseAttachRequest(JSON.stringify({ sessionId: "live_1", businessId: "biz_1", callId: "call_1", channel: "web_voice", intakeOnly: "yes", maxDurationMs: -1 })))
       .toEqual({ sessionId: "live_1", businessId: "biz_1", callId: "call_1", channel: "web_voice" });
+  });
+});
+
+describe("calls the AI can't finish alone", () => {
+  async function attached(body: Record<string, unknown> = {}) {
+    vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+    vi.stubEnv("OPENAI_API_KEY", "key");
+    vi.stubEnv("INTERNAL_SERVICE_TOKEN", "token");
+    mocks.takeMessage.mockClear();
+    mocks.snapshot.mockResolvedValue({ greeting: "Thanks for calling Northside. How can I help?", transferPolicy: { mode: "never" }, hours: [], closures: [], timezone: "UTC" });
+    const handler = createLiveCallHandler({ domain: {} as never });
+    await handler.handle(attachRequest({ sessionId: "live_help", businessId: "business_1", callId: "call_1", channel: "voice", callerPhone: "+14155550100", ...body }), response());
+    return { handler, options: mocks.controllerOptions.at(-1)! as unknown as { greeting: string; onEmergency: (event: unknown) => void; onAgentUnavailable: () => Promise<boolean> } };
+  }
+
+  it("adds the AI and recording notice to every greeting", async () => {
+    expect((await attached()).options.greeting).toBe("Thanks for calling Northside. I'm an AI assistant, and this call is recorded. How can I help?");
+    expect((await attached({ sessionId: "live_callback", greetingOverride: "Returning your call." })).options.greeting).toContain("this call is recorded");
+  });
+
+  it("sends the team an urgent message for an emergency", async () => {
+    const { options } = await attached();
+    options.onEmergency({ kind: "gas", callerText: "I smell gas" });
+    await vi.waitFor(() => expect(mocks.takeMessage).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ callId: "call_1", urgency: "urgent", callbackPhone: "+14155550100", message: expect.stringContaining("I smell gas") })));
+  });
+
+  it("saves a callback without the AI, and admits it when it can't", async () => {
+    const { options } = await attached();
+    await expect(options.onAgentUnavailable()).resolves.toBe(true);
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.takeMessage.mockRejectedValueOnce(new Error("database down"));
+    await expect(options.onAgentUnavailable()).resolves.toBe(false);
+  });
+
+  it("only waits for calls when Railway allows time for it", () => {
+    expect(liveCallDrainMs({})).toBe(0);
+    expect(liveCallDrainMs({ RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "5" })).toBe(0);
+    expect(liveCallDrainMs({ RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "600" })).toBe(585_000);
+  });
+
+  it("refuses new calls while shutting down", async () => {
+    const { handler } = await attached({ sessionId: "live_before" });
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.controllerOptions.length = 0;
+    void handler.closeAll(50).catch(() => undefined);
+    const refused = response();
+    await handler.handle(attachRequest({ sessionId: "live_after", businessId: "business_1", callId: "call_2", channel: "voice" }), refused);
+    expect(refused.writeHead).toHaveBeenCalledWith(503, expect.anything());
+    expect(mocks.controllerOptions).toHaveLength(0);
   });
 });

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   reserveOutboundCallAttempt: vi.fn(),
   recordUnitEconomicsEvent: vi.fn(),
   enqueueOutbox: vi.fn(),
+  enqueueCheck: vi.fn(),
   requireTenantCapability: vi.fn(),
 }));
 
@@ -23,6 +24,8 @@ vi.mock("./billing", () => ({ reserveOutboundCallAttempt: mocks.reserveOutboundC
 vi.mock("./tenant-capabilities", () => ({ requireTenantCapability: mocks.requireTenantCapability }));
 vi.mock("./unitEconomics", () => ({ recordUnitEconomicsEvent: mocks.recordUnitEconomicsEvent }));
 vi.mock("./demos", () => ({ recordProspectDemoCallOutcome: vi.fn() }));
+
+vi.mock("./liveTransferOutcome", () => ({ enqueueLiveTransferCheck: mocks.enqueueCheck }));
 
 import { finishLiveCall, LIVE_CALL_PROVIDER, prepareLiveCallTransfer, saveLiveCallTurn, startLivePhoneCall } from "./liveCalls";
 
@@ -97,12 +100,14 @@ describe("prepareLiveCallTransfer", () => {
     }));
     expect(mocks.reserveOutboundCallAttempt).toHaveBeenCalledWith(context, { businessId: "biz_1", sourceKey: "outbound_call:call_1" });
     expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "preparing" }));
+    expect(mocks.enqueueCheck).toHaveBeenCalledWith(context, expect.objectContaining({ ...call, attempt: 0 }));
   });
 
   it("refuses when the plan has no transfer attempts left", async () => {
     mocks.reserveOutboundCallAttempt.mockResolvedValue({ allowed: false });
     await expect(prepareLiveCallTransfer(context, sipCall)).resolves.toBe("usage_limit_reached");
     expect(mocks.setTransferState).toHaveBeenLastCalledWith(context, expect.objectContaining({ transferState: "usage_limit_reached" }));
+    expect(mocks.enqueueCheck).not.toHaveBeenCalled();
   });
 
   it("does not reserve usage if the session claim fails", async () => {

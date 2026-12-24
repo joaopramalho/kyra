@@ -4,6 +4,7 @@ import { lmcProviderEventSchema, type LmcProviderEvent, type LmcInboundProvider 
 import { lmcEvents, lmcJobs, lmcLeads, lmcMessages, lmcRateWindows, lmcSettings, lmcSuppressions, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { routeReplyToken, verifyActionToken, verifyReplyToken } from "./capabilities";
 import { normalizeInboundEmail, normalizeInboundRecipient } from "./inbound";
+import { queueOperatorAlertInTransaction } from "../notifications";
 import { LmcInitialEmailIntake } from "./initialEmail";
 import { enqueueLmcJob } from "./queue";
 import { suppressLmcEmail } from "./suppression";
@@ -81,7 +82,11 @@ export class LmcEmailReception {
       if(email.injectionDetected)await tx.insert(lmcEvents).values({tenantId,leadId:lead.id,type:"prompt_injection_detected",metadata:{messageId},createdAt:now});
       const [suppressed]=await tx.select({email:lmcSuppressions.email}).from(lmcSuppressions).where(and(eq(lmcSuppressions.tenantId,tenantId),eq(lmcSuppressions.email,lead.email))).limit(1);
       if(!lead.aiPaused&&!suppressed&&!["opted_out","suppressed","declined"].includes(lead.status))await enqueueLmcJob(tx,{tenantId,leadId:lead.id,kind:"process",dedupeKey:`process:${messageId}`,payload:{messageId,replyToken:token,generation},availableAt:now});
-      else await tx.insert(lmcEvents).values({tenantId,leadId:lead.id,type:"email_processing_skipped",externalId:`skipped:${messageId}`,metadata:{messageId,reason:lead.aiPaused?"automation_paused":suppressed?"address_suppressed":lead.status},createdAt:now}).onConflictDoNothing({target:[lmcEvents.tenantId,lmcEvents.externalId]});
+      else{
+        await tx.insert(lmcEvents).values({tenantId,leadId:lead.id,type:"email_processing_skipped",externalId:`skipped:${messageId}`,metadata:{messageId,reason:lead.aiPaused?"automation_paused":suppressed?"address_suppressed":lead.status},createdAt:now}).onConflictDoNothing({target:[lmcEvents.tenantId,lmcEvents.externalId]});
+        // A person has taken over this lead, so nobody answers unless they know.
+        if(lead.aiPaused&&!suppressed)await queueOperatorAlertInTransaction(tx,{businessId:tenantId,eventKind:"pausedSms",eventKey:`paused-reply:${messageId}`,subject:`${lead.name||lead.email} replied and is waiting for you`.replace(/\s+/g," ").slice(0,200),body:`${lead.name?`${lead.name}, `:""}${lead.email}\nAutomatic replies are paused for this lead, so please answer.\n\n${email.text.slice(0,500)}`});
+      }
       return{accepted:true};
     });
   }

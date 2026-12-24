@@ -40,15 +40,15 @@ export function dashboardAggregatesQuery(input: { businessId: string; currentSta
               AND a.origin_call_id = c.id AND a.status <> 'canceled'
           ))::int AS booked,
           sum(${durationExpression}) AS seconds,
-          count(*) FILTER (WHERE c.status = 'failed' OR c.transfer_state = 'failed')::int AS failed
+          count(*) FILTER (WHERE c.status = 'failed' OR c.transfer_state IN ('failed', 'unanswered'))::int AS failed
         FROM calls c
         WHERE c.business_id = ${input.businessId}::uuid AND c.started_at >= ${input.previousStart}
         GROUP BY 1
       ) d) AS "voiceDays",
       (SELECT COALESCE(json_agg(f ORDER BY f."startedAt" DESC), '[]'::json) FROM (
-        SELECT id, started_at AS "startedAt", coalesce(transfer_state = 'failed', false) AS transfer
+        SELECT id, started_at AS "startedAt", coalesce(transfer_state IN ('failed', 'unanswered'), false) AS transfer
         FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}
-          AND (status = 'failed' OR transfer_state = 'failed')
+          AND (status = 'failed' OR transfer_state IN ('failed', 'unanswered'))
         ORDER BY started_at DESC, id DESC LIMIT 20
       ) f) AS failures,
       (SELECT count(*)::int FROM calls WHERE business_id = ${input.businessId}::uuid AND started_at >= ${input.currentStart}) AS "callsCurrent",
