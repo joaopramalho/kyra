@@ -18,6 +18,7 @@ import { highlightSearch, matchesSearch, phoneSearchTerm, revealSetting, searchS
 import type { LeadRow } from "../../../../packages/domain/src/server/leads";
 import { CallResultBadge, type CallSummary } from "./call-row";
 import { LeadStatusBadge } from "./lead-status";
+import { VisitStatusBadge } from "./visit-status";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -144,6 +145,9 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
   const sources = [leads, calls, visits, emails];
   const pending = query !== typed || sources.some((source) => source.isFetching);
   const failed = sources.filter((source) => source.isError);
+  // What is listed may still answer the previous text, so Enter waits for this one.
+  const stale = Boolean(typed) && (query !== typed || sources.some((source) => source.isPlaceholderData || source.isLoading));
+  const [opening, setOpening] = useState(false);
 
   const groups = useMemo<Group[]>(() => {
     const locale = i18n.language;
@@ -173,7 +177,7 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
     const time = (value: string, timeZone?: string) => new Intl.DateTimeFormat(locale, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", ...(timeZone ? { timeZone } : {}) }).format(new Date(value));
     const visitGroup: Group = { id: "visits", title: t("nav:items.appointments"), results: (show ? visits.data?.appointments ?? [] : []).map((visit) => ({
       id: `visit-${visit.id}`, href: visit.contactId ? `/contacts/${visit.contactId}` : "/appointments", title: visit.contactName ?? phone(visit.contactPhone) ?? t("nav:search.unnamed"),
-      detail: visit.serviceName, icon: CalendarDays, aside: <time className="tabular-nums" dateTime={visit.startsAt}>{time(visit.startsAt, visit.timezone)}</time>, personal: true,
+      detail: visit.serviceName, icon: CalendarDays, aside: <>{["booked", "confirmed"].includes(visit.status) ? null : <VisitStatusBadge status={visit.status} />}<time className="tabular-nums" dateTime={visit.startsAt}>{time(visit.startsAt, visit.timezone)}</time></>, personal: true,
     })) };
     const callGroup: Group = { id: "calls", title: t("nav:items.calls"), results: (show ? calls.data?.calls ?? [] : []).map((call) => ({
       id: `call-${call.id}`, href: `/calls/${call.id}`, title: call.contactName ?? phone(call.contactPhone) ?? t("nav:search.unnamed"),
@@ -199,6 +203,14 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
     else list.current?.scrollTo?.({ top: 0 });
   }, [chosen, listId, typed]);
 
+  const goToIds = new Set(groups.find((group) => group.id === "pages")?.results.map((result) => result.id));
+  useEffect(() => {
+    if (!opening || stale) return;
+    setOpening(false);
+    if (active) open(active);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only the answer arriving should open it
+  }, [opening, stale]);
+
   function open(result: Result, newTab = false) {
     if (newTab) { window.open(result.href, "_blank", "noopener"); return; }
     onClose();
@@ -211,7 +223,9 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
     if (anchor) setTimeout(() => revealSetting(anchor), target === pathname ? 150 : 0);
   }
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
-    if (event.nativeEvent.isComposing || !results.length) return;
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && typed && stale && !results.length) { event.preventDefault(); setOpening(true); return; }
+    if (!results.length) return;
     const index = active ? results.indexOf(active) : -1;
     const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     if (step) {
@@ -219,7 +233,8 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
       setChosen(results[(index + step + results.length) % results.length]!.id);
     } else if (event.key === "Enter" && active) {
       event.preventDefault();
-      open(active, event.metaKey || event.ctrlKey);
+      if (stale && !chosen && !goToIds.has(active.id)) setOpening(true);
+      else open(active, event.metaKey || event.ctrlKey);
     }
   }
 
@@ -233,7 +248,7 @@ function SearchPanel({ links, businessId, onClose }: { links: Destination[]; bus
         autoCapitalize="none" autoComplete="off" autoCorrect="off" autoFocus
         className="ph-no-capture h-full min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-muted-foreground"
         enterKeyHint="go" maxLength={200}
-        onChange={(event) => { setTerm(event.target.value); setChosen(null); }} onKeyDown={onKeyDown}
+        onChange={(event) => { setTerm(event.target.value); setChosen(null); setOpening(false); }} onKeyDown={onKeyDown}
         placeholder={t(can("/contacts") ? "nav:search.placeholder" : "nav:search.pagesPlaceholder")} role="combobox" spellCheck={false} type="text" value={term}
       />
       <DialogClose render={<Button aria-label={t("common:accessibility.close")} size="icon-lg" variant="ghost"><X /></Button>} />

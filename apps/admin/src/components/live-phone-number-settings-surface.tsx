@@ -112,7 +112,7 @@ export function LivePhoneNumberSettingsSurface() {
     void result;
   }
 
-  const failed = [businesses, numbers, billing].find((query) => query.isError && !query.data);
+  const failed = [businesses, numbers].find((query) => query.isError && !query.data);
   if (failed) return <LoadError onRetry={() => void failed.refetch()} retrying={failed.isFetching} title={t("phoneNumber.loadFailed")} />;
 
   return (

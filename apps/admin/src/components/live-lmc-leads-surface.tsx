@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -15,6 +14,7 @@ import { AlertCircle, Bot, CheckCircle2, ChevronLeft, ChevronRight, Clock3, Mail
 import { FilterTabs } from "@/components/filter-tabs";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
+import { useUrlState } from "@/lib/use-url-state";
 import { SearchField } from "@/components/search-field";
 import { StatusPill, type StatusTone } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
@@ -99,9 +99,7 @@ function LeadWorkspace({ business }: { business: Business }) {
   const [status, setStatus] = useState("all");
   const [view, setView] = useState<(typeof views)[number]>("all");
   const [page, setPage] = useState(0);
-  const linkedLead = useSearchParams()?.get("lead") ?? null;
-  const [selected, setSelected] = useState<string | null>(linkedLead);
-  useEffect(() => { if (linkedLead) setSelected(linkedLead); }, [linkedLead]);
+  const [selected, setSelected] = useUrlState("lead");
   useEffect(() => {
     const timer = setTimeout(() => setSearch(term.trim()), term ? 250 : 0);
     return () => clearTimeout(timer);
@@ -130,6 +128,7 @@ function LeadWorkspace({ business }: { business: Business }) {
   const items = list.data?.items ?? [];
   const counts = { all: undefined, needs_attention: summary.human_handoff, ai_active: list.data?.aiActiveCount, booked: summary.booked };
   const clear = () => { setTerm(""); setSearch(""); setStatus("all"); setView("all"); setPage(0); };
+  const nothing = <EmptyState action={filtered ? <Button onClick={clear} variant="outline">{t("clearFilters")}</Button> : undefined} title={t(filtered ? "noMatchesTitle" : "emptyTitle")}>{t(filtered ? "noMatches" : "empty")}</EmptyState>;
   return (
     <div className="ph-no-capture flex flex-1 flex-col gap-6">
       <PageHeader
@@ -141,9 +140,7 @@ function LeadWorkspace({ business }: { business: Business }) {
         description={t("description")}
         title={t("title")}
       />
-      {list.isError && (disabled || !list.data)
-        ? disabled ? <EmptyState title={t("emailDisabled")} /> : <LoadError onRetry={() => void list.refetch()} retrying={list.isFetching} title={t("loadFailed")} />
-        : <>
+      {disabled ? <EmptyState title={t("emailDisabled")} /> : <>
           <div className={cn("flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between", selected && "max-lg:hidden")}>
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
               <SearchField label={t("search")} onChange={(value) => { setTerm(value); setPage(0); }} value={term} />
@@ -159,11 +156,12 @@ function LeadWorkspace({ business }: { business: Business }) {
               value={view}
             />
           </div>
-          {list.data && !items.length && !selected
-            ? <EmptyState action={filtered ? <Button onClick={clear} variant="outline">{t("clearFilters")}</Button> : undefined} title={t(filtered ? "noMatchesTitle" : "emptyTitle")}>{t(filtered ? "noMatches" : "empty")}</EmptyState>
+          {list.isError ? <LoadError onRetry={() => void list.refetch()} retrying={list.isFetching} title={t("loadFailed")} /> : null}
+          {list.data && !items.length && !selected ? nothing
             : <div className="grid items-start gap-4 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.7fr)]">
-              <div className={cn("flex min-w-0 flex-col gap-3", selected && "max-lg:hidden")}>
-                {!list.data ? <Surface className="divide-y" role="status">{Array.from({ length: 5 }, (_, index) => <LeadRowSkeleton key={index} />)}</Surface>
+              <div aria-busy={list.isPlaceholderData} className={cn("flex min-w-0 flex-col gap-3 transition-opacity aria-busy:opacity-60", selected && "max-lg:hidden")}>
+                {!list.data ? list.isError ? null : <Surface className="divide-y" role="status">{Array.from({ length: 5 }, (_, index) => <LeadRowSkeleton key={index} />)}</Surface>
+                  : !items.length ? nothing
                   : <Surface><ul className="divide-y">{items.map((lead) => <li key={lead.id}><LeadListRow lead={lead} locale={i18n.language} onClick={() => setSelected(lead.id)} selected={selected === lead.id} /></li>)}</ul></Surface>}
                 {page > 0 || list.data?.hasNext ? (
                   <div className="flex items-center justify-between gap-2">
@@ -175,7 +173,7 @@ function LeadWorkspace({ business }: { business: Business }) {
                   </div>
                 ) : null}
               </div>
-              {selected ? <LeadConversation key={selected} business={business} id={selected} onBack={() => setSelected(null)} /> : (
+              {selected ? <LeadConversation key={selected} business={business} id={selected} onBack={() => setSelected("")} /> : (
                 <div className="flex min-h-96 flex-col items-center justify-center rounded-xl border border-dashed border-input p-8 text-center max-lg:hidden">
                   <Mail aria-hidden="true" className="size-6 text-muted-foreground" />
                   <p className="type-item-title mt-3">{t("selectLeadTitle")}</p>
@@ -333,6 +331,7 @@ function LeadConversation({
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      {detail.isError ? <LoadError onRetry={() => void detail.refetch()} retrying={detail.isFetching} title={t("conversationUnavailable")} /> : null}
       <Surface className="flex min-h-[32rem] flex-col">
         <header className="flex flex-wrap items-center gap-3 border-b px-3 py-3 sm:px-5">
           {back}

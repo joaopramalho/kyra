@@ -5,7 +5,6 @@ import { useState, type ReactNode } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { LmcBusinessSettings } from "@lobbystack/contracts";
-import { toast } from "sonner";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { SettingGroup, SettingRow } from "@/components/setting-row";
 import { StatusPill } from "@/components/status-pill";
@@ -138,7 +137,6 @@ function SettingsForm({
         }),
       }),
     onSuccess: (result) => {
-      toast.success(t("emailSettings.saved"));
       setSaved(true);
       setConfigured(true);
       if (result.captureToken) setCaptureToken(result.captureToken);

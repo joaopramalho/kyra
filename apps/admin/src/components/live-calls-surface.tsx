@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "next/navigation";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
@@ -9,6 +8,7 @@ import { CallRow, type CallSummary } from "@/components/call-row";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
 import { FilterTabs } from "@/components/filter-tabs";
+import { useUrlState } from "@/lib/use-url-state";
 import { SearchField } from "@/components/search-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -37,12 +37,10 @@ const filters: Array<{ key: "all" | "booked" | "message" | "transferred" | "fail
 
 export function LiveCallsSurface() {
   const { i18n, t } = useTranslation("calls");
-  const linkedSearch = useSearchParams()?.get("search") ?? "";
-  const [term, setTerm] = useState(linkedSearch);
-  const [search, setSearch] = useState(linkedSearch);
   const [limit, setLimit] = useState(PAGE);
   const [filter, setFilter] = useState<(typeof filters)[number]["key"]>("all");
-  useEffect(() => { if (linkedSearch) { setTerm(linkedSearch); setSearch(linkedSearch); setFilter("all"); setLimit(PAGE); } }, [linkedSearch]);
+  const [term, setTerm] = useUrlState("search", (value) => { setSearch(value); setFilter("all"); setLimit(PAGE); });
+  const [search, setSearch] = useState(term.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSearch(term.trim()), 250);
     return () => clearTimeout(timer);

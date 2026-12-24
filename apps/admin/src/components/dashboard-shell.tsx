@@ -155,7 +155,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         >
           <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} />
           {!pilotMode && <DashboardUtilityBar />}
-          <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col" fixed={pathname === "/messages"}>
+          <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col">
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
               {children}
             </PilotDashboardContext.Provider>

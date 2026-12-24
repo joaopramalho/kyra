@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
 import {
   getCoreRowModel,
   useReactTable,
@@ -19,6 +18,7 @@ import { DataTablePagination } from "@/components/data-table/pagination";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { FilterTabs } from "@/components/filter-tabs";
+import { useUrlState } from "@/lib/use-url-state";
 import { SearchField } from "@/components/search-field";
 import { LeadSources, LeadStatusBadge, type LeadStatus } from "@/components/lead-status";
 import { PhoneLink } from "@/components/phone-link";
@@ -59,11 +59,9 @@ export function LiveContactsSurface() {
   const { t: tCalls } = useTranslation("calls");
   const telemetry = useTelemetry();
   const queryClient = useQueryClient();
-  const linkedSearch = useSearchParams()?.get("search") ?? "";
-  const [search, setSearch] = useState(linkedSearch);
   const [filter, setFilter] = useState<LeadFilter>("all");
   const [pagination, setPagination] = useState<PaginationState>({ pageIndex: 0, pageSize: 10 });
-  useEffect(() => { if (linkedSearch) { setSearch(linkedSearch); setFilter("all"); setPagination((current) => ({ ...current, pageIndex: 0 })); } }, [linkedSearch]);
+  const [search, setSearch] = useUrlState("search", () => { setFilter("all"); setPagination((current) => ({ ...current, pageIndex: 0 })); });
   const [pendingBlock, setPendingBlock] = useState<PendingBlock | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Contact | null>(null);
   const businesses = useQuery({

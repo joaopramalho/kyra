@@ -169,7 +169,7 @@ export function proxy(request: NextRequest) {
   if (isPilotMode(process.env)) {
     const route = pilotAdminRoute(pathname, { affiliateProgramEnabled: affiliateEnabled });
     if (!route && wantsPage(request, pathname)) {
-      return new NextResponse(notFoundPage(localeFromPathname(pathname) ?? localeFromCookieHeader(request.headers.get("cookie")) ?? "en"), {
+      return new NextResponse(notFoundPage(localeFromPathname(pathname) ?? negotiateLocale({ cookie: localeFromCookieHeader(request.headers.get("cookie")), acceptLanguage: request.headers.get("accept-language") }).locale), {
         status: 404,
         headers: { ...headers, "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
       });

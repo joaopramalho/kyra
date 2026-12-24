@@ -121,7 +121,7 @@ export function LiveMessagesSurface() {
           <div className="grid items-start gap-4 lg:grid-cols-[minmax(18rem,0.8fr)_minmax(0,1.7fr)]">
             <Surface className={cn("min-w-0 divide-y", selected && "max-lg:hidden")}>
               {loading ? <div aria-label={t("page.loading")} role="status">{Array.from({ length: 5 }, (_, index) => <div className="flex flex-col gap-2 px-4 py-4" key={index}><Skeleton className="h-4 w-1/2" /><Skeleton className="h-3.5 w-4/5" /></div>)}</div>
-                : <ul className="divide-y">{conversations.map((conversation) => (
+                : <ul className="divide-y lg:max-h-[70vh] lg:overflow-y-auto">{conversations.map((conversation) => (
                   <li key={conversation.id}>
                     <button
                       aria-pressed={selectedId === conversation.id}

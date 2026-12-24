@@ -71,6 +71,19 @@ it("finds people, visits and calls, and moves through them with the arrow keys",
   await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
 });
 
+it("waits for the answer when Enter comes before it, instead of opening an older result", async () => {
+  const user = setup();
+  await user.click(screen.getByRole("button", { name: /open/ }));
+  await waitFor(() => expect(options()[0]).toBe("/contacts/lead-1"));
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const url = new URL(String(input), "http://localhost");
+    return Response.json(url.pathname === "/api/contacts" ? { contacts: [{ ...lead, id: "lead-2", name: "Tom Whitaker" }], pagination: { total: 1 } } : { calls: [], appointments: [], pagination: { total: 0 } });
+  });
+  await user.type(screen.getByRole("combobox"), "tom{Enter}");
+  expect(router.push).not.toHaveBeenCalled();
+  await waitFor(() => expect(router.push).toHaveBeenCalledExactlyOnceWith("/contacts/lead-2"));
+});
+
 it("searches calls and visits by the digits of a formatted number", async () => {
   const user = setup();
   await user.click(screen.getByRole("button", { name: /open/ }));

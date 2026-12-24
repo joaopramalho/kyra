@@ -96,7 +96,6 @@ for (const viewport of viewports) {
 
     await page.keyboard.press("Control+k");
     await box.fill("opening hours");
-    await expect(options.first()).toBeVisible();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/settings\/business/);
     await expect(page.locator("#business-hours")).toBeInViewport();
@@ -140,6 +139,8 @@ test("dark theme and French", async ({ page, baseURL }) => {
   for (const [name, path] of pages) {
     await page.goto(path);
     await settle(page);
+    problems.push(...(await pageProblems(page, false)).map((problem) => `fr ${name}: ${problem}`));
+    expect(await page.locator("main").innerText(), `${name} shows a translation key`).not.toMatch(/\b[a-z]+(?:[A-Z][a-z]+)?\.[a-z]+[A-Za-z]*\.[a-zA-Z.]+\b/);
     await capture(page, `fr-${name}`, size);
   }
   expect(problems, problems.join("\n")).toEqual([]);
