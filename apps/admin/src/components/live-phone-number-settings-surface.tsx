@@ -13,6 +13,7 @@ import { PhoneNumberChooser, type AvailableNumberSummary, type ClaimResult, type
 import { useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { formatPhoneNumberDisplay, normalizeOnboardingPhoneCountry } from "@/lib/phone";
 import { requestJson } from "@/lib/request-json";
+import { LoadError } from "@/components/load-error";
 import { selectActiveBusiness } from "@/lib/active-business";
 import type { BillingUsageViewModel, PhoneNumberViewModel, WorkspaceViewModel } from "@/lib/page-view-models";
 
@@ -110,6 +111,9 @@ export function LivePhoneNumberSettingsSurface() {
     void queryClient.invalidateQueries({ queryKey: ["onboarding-primary-number", businessId] });
     void result;
   }
+
+  const failed = [businesses, numbers, billing].find((query) => query.isError && !query.data);
+  if (failed) return <LoadError onRetry={() => void failed.refetch()} retrying={failed.isFetching} title={t("phoneNumber.loadFailed")} />;
 
   return (
     <div className="flex flex-1 flex-col">

@@ -50,10 +50,7 @@
     "placeholder": "Une idée pour améliorer Lead My Company ? Dites-le à l’équipe.",
     "characterCount": "{{count}} / {{max}} caractères",
     "helpText": "Besoin d’aide ?",
-    "helpCenter": "Centre d’aide",
     "contactLink": "Contactez-nous",
-    "helpTextSeparator": "ou",
-    "docsLink": "consultez la doc.",
     "submit": "Envoyer",
     "toast": {
       "sent": "Feedback envoyé.",

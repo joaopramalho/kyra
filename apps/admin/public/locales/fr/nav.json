@@ -106,7 +106,9 @@
         "sources": "Téléverser un document",
         "testCall": "Lancer un appel",
         "phoneNumber": "Choisir un numéro"
-      }
+      },
+      "loadFailed": "Impossible de charger les étapes de configuration",
+      "saveFailed": "La modification n’a pas été enregistrée. Réessayez."
     },
     "mobileLabel": "Pages principales"
   },

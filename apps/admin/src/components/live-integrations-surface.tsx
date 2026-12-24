@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -71,6 +72,8 @@ export function LiveIntegrationsSurface({ showTitle = true, showWebhooks = true 
 
   async function connect() { if (!business) return; telemetry.track("web.integration.calendar_connect_started", { businessId: business.businessId, provider: "google" }); try { const result = await requestJson<{ url: string }>(`/api/calendar/google/start?businessId=${encodeURIComponent(business.businessId)}`); window.location.assign(result.url); } catch (error) { telemetry.track("web.integration.calendar_connect_failed", { businessId: business.businessId, provider: "google" }); toast.error(saveErrorMessage(error, t("integrations.google.connectFailed"), i18n.language)); } }
 
+  if (businesses.isError && !business) return <LoadError onRetry={() => void businesses.refetch()} retrying={businesses.isFetching} title={t("integrations.loadFailed")} />;
+
   return <>
     <div className="flex flex-col gap-6">
       {showTitle ? <PageHeader title={t("sections.integrations")} /> : null}
@@ -82,7 +85,7 @@ export function LiveIntegrationsSurface({ showTitle = true, showWebhooks = true 
               {google ? <Badge variant={needsAttention ? "destructive" : "secondary"}>{t(needsAttention ? "integrations.google.syncNeedsAttention" : syncing ? "integrations.status.syncing" : "integrations.status.connected")}</Badge> : null}</div>
             <p className={needsAttention ? "mt-0.5 max-w-prose text-sm leading-6 text-destructive" : "mt-0.5 max-w-prose text-sm leading-6 text-muted-foreground"} role={needsAttention ? "alert" : undefined}>{t(needsAttention ? "integrations.google.discoveryFailed" : "integrations.cards.google.description")}</p>
           </div>
-          {integrations.isLoading ? <Skeleton className="h-9 w-24 rounded-xl" /> : <Button className="self-start sm:self-center" disabled={!canManage} onClick={() => google ? setDialogOpen(true) : void connect()} type="button" variant={google && !needsAttention ? "outline" : "default"}>{t(!google ? "integrations.actions.connect" : needsAttention ? "integrations.actions.fix" : "integrations.actions.manage")}</Button>}
+          {integrations.isLoading || businesses.isLoading ? <Skeleton className="h-9 w-24 rounded-xl" /> : <Button className="self-start sm:self-center" disabled={!canManage} onClick={() => google ? setDialogOpen(true) : void connect()} type="button" variant={google && !needsAttention ? "outline" : "default"}>{t(!google ? "integrations.actions.connect" : needsAttention ? "integrations.actions.fix" : "integrations.actions.manage")}</Button>}
         </li>
         {showWebhooks ? <li className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center">
           <div className="flex size-10 shrink-0 items-center justify-center"><Webhook aria-hidden="true" className="size-7" /></div>

@@ -449,7 +449,8 @@
     "toast": {
       "changed": "Numéro de téléphone modifié. Votre ancien numéro restera actif pendant 30 jours.",
       "added": "Numéro de téléphone ajouté."
-    }
+    },
+    "loadFailed": "Impossible de charger votre numéro"
   },
   "appearance": {
     "title": "Préférences",
@@ -578,7 +579,8 @@
       "connectedCalendars": "Calendriers connectés",
       "openIssues": "Problèmes ouverts",
       "syncedAppointments": "Rendez-vous synchronisés"
-    }
+    },
+    "loadFailed": "Impossible de charger les réglages du calendrier"
   },
   "profile": {
     "title": "Profil de la réceptionniste",
@@ -712,7 +714,8 @@
       "resendFailed": "Impossible de renvoyer cette invitation.",
       "revokeSuccess": "Invitation révoquée.",
       "revokeFailed": "Impossible de révoquer cette invitation."
-    }
+    },
+    "loadFailed": "Impossible de charger votre équipe"
   },
   "hours": {
     "title": "Heures d'ouverture",
@@ -906,7 +909,8 @@
       "description": "Confirmez que vous voulez que Lead My Company envoie des alertes de l'espace de travail à votre numéro de téléphone vérifié.",
       "cancel": "Annuler",
       "accept": "J'accepte, activer les SMS"
-    }
+    },
+    "loadFailed": "Impossible de charger vos réglages de notification"
   },
   "secretReveal": {
     "copy": "Copier",
@@ -1102,7 +1106,8 @@
       "appointments_write": "Réserver, annuler et déplacer des rendez-vous",
       "messages_read": "Lire les messages pris par la réceptionniste",
       "knowledge_write": "Ajouter des entrées de connaissances et des FAQ"
-    }
+    },
+    "loadFailed": "Impossible de charger vos applications connectées"
   },
   "kyra": {
     "saved": "Enregistré",

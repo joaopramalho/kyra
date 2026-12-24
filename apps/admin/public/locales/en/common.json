@@ -50,10 +50,7 @@
     "placeholder": "Have an idea to improve Lead My Company? Tell the team.",
     "characterCount": "{{count}} / {{max}} characters",
     "helpText": "Need help?",
-    "helpCenter": "Help Center",
     "contactLink": "Contact us",
-    "helpTextSeparator": "or",
-    "docsLink": "see docs.",
     "submit": "Send",
     "toast": {
       "sent": "Feedback sent.",

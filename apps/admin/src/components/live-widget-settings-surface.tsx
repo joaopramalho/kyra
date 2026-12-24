@@ -138,7 +138,7 @@ export function LiveWidgetSettingsSurface() {
           {businesses.isError || keys.isError ? <p className="py-12 text-center text-sm text-destructive">{t("widget.keys.unavailable")}</p> : null}
           {!keys.isLoading && !keys.isError ? <div className="space-y-3">
             {rows.length ? rows.map((row) => <WidgetKeyEditor key={row.id} row={row} onSave={(input) => patch.mutate(input)} onStatus={(status) => setStatus.mutate({ id: row.id, status })} busy={patch.isPending || setStatus.isPending} locale={i18n.resolvedLanguage ?? i18n.language} t={t} />) : <p className="py-12 text-center text-sm text-muted-foreground">{t("widget.keys.empty")}</p>}
-            {patch.isError ? <p className="text-sm text-destructive">{saveErrorMessage(patch.error, t("saveFailed"), i18n.language)}</p> : null}
+            {patch.isError || setStatus.isError ? <p className="text-sm text-destructive">{saveErrorMessage(patch.error ?? setStatus.error, t("saveFailed"), i18n.language)}</p> : null}
           </div> : null}
         </CardContent>
       </Card>

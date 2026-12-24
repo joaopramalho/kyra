@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
+import { LoadError } from "@/components/load-error";
 import { SectionBlock } from "@/components/section-block";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -56,7 +57,7 @@ export function LiveConnectedAppsSurface() {
     <>
       <SectionBlock description={t("connectedApps.description")} title={t("connectedApps.title")}>
         <Surface>
-          {grants.isLoading ? <div className="p-6"><Skeleton className="h-24 w-full rounded-xl" /></div> : rows.length === 0 ? (
+          {grants.isError && !grants.data ? <LoadError onRetry={() => void grants.refetch()} retrying={grants.isFetching} title={t("connectedApps.loadFailed")} /> : grants.isLoading ? <div className="p-6"><Skeleton className="h-24 w-full rounded-xl" /></div> : rows.length === 0 ? (
             <p className="type-body-muted p-6 text-center">{t("connectedApps.empty")}</p>
           ) : (
             <div className="overflow-x-auto">

@@ -449,7 +449,8 @@
     "toast": {
       "changed": "Phone number changed. Your previous number will stay active for 30 days.",
       "added": "Phone number added."
-    }
+    },
+    "loadFailed": "Your phone number couldn't load"
   },
   "appearance": {
     "title": "Preferences",
@@ -578,7 +579,8 @@
       "connectedCalendars": "Connected calendars",
       "openIssues": "Open sync issues",
       "syncedAppointments": "Synced appointments"
-    }
+    },
+    "loadFailed": "Your calendar settings couldn't load"
   },
   "profile": {
     "title": "Receptionist Profile",
@@ -712,7 +714,8 @@
       "resendFailed": "We couldn't resend that invitation.",
       "revokeSuccess": "Invitation revoked.",
       "revokeFailed": "We couldn't revoke that invitation."
-    }
+    },
+    "loadFailed": "Your team couldn't load"
   },
   "hours": {
     "title": "Opening Hours",
@@ -906,7 +909,8 @@
       "description": "Confirm that you want Lead My Company to send workspace alerts to your verified phone number.",
       "cancel": "Cancel",
       "accept": "I agree, enable SMS"
-    }
+    },
+    "loadFailed": "Your notification settings couldn't load"
   },
   "secretReveal": {
     "copy": "Copy",
@@ -1102,7 +1106,8 @@
       "appointments_write": "Book, cancel and reschedule appointments",
       "messages_read": "Read messages the receptionist took",
       "knowledge_write": "Add knowledge entries and FAQs"
-    }
+    },
+    "loadFailed": "Your connected apps couldn't load"
   },
   "kyra": {
     "saved": "Saved",

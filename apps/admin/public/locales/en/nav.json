@@ -106,7 +106,9 @@
         "sources": "Upload document",
         "testCall": "Start a call",
         "phoneNumber": "Choose a number"
-      }
+      },
+      "loadFailed": "Your setup steps couldn't load",
+      "saveFailed": "That didn't save. Try again."
     },
     "mobileLabel": "Main pages"
   },
