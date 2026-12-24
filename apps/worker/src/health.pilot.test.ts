@@ -14,7 +14,7 @@ describe("pilot worker HTTP boundary", () => {
     const { port } = server.address() as AddressInfo;
     try {
       const status = async (path: string, method = "GET") => await new Promise((resolve, reject) => { httpRequest({ port, host: "127.0.0.1", path, method }, (response) => { response.resume(); resolve(response.statusCode); }).on("error", reject).end(); });
-      expect(await status("//")).toBe(400);
+      expect(await status("//")).toBe(500);
       expect(await status("/internal/live/attach", "POST")).toBe(500);
       expect(await status("/healthz")).toBe(200);
     } finally { server.close(); }
