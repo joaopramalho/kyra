@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { accounts, users } from "@lobbystack/db";
@@ -15,7 +16,8 @@ export const HTTP_AUDIT_REQUEST_TIMEOUT_MS = 30_000;
 
 /** Names the route and status when an answer isn't JSON, which a parse error alone would hide. */
 async function readJson(response: Response, route: string): Promise<unknown> {
-  return response.json().catch((error: unknown) => {
+  return response.json().catch((error: any) => {
+    appendFileSync("/tmp/probe.log", `${new Date().toISOString()} BODY ${route} ${response.status} ${JSON.stringify([...response.headers])} ${error?.name}: ${error?.message} | ${error?.cause?.code} ${error?.cause?.message}\n`);
     throw new Error(`HTTP_MUTATION_BODY_UNREADABLE:${route}:${response.status}:${error instanceof Error ? error.name : "unknown"}`);
   });
 }
@@ -96,7 +98,7 @@ export async function withHttpAudit(
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       signal: AbortSignal.timeout(HTTP_AUDIT_REQUEST_TIMEOUT_MS),
       redirect: "error",
-    });
+    }).catch((error: any) => { appendFileSync("/tmp/probe.log", `${new Date().toISOString()} FETCH ${method} ${path.replace(/[A-Za-z0-9_-]{30,}/g, "*")} ${error?.name}: ${error?.message} | ${error?.cause?.code} ${error?.cause?.message} ${JSON.stringify(error?.cause?.socket ?? null)}\n`); throw error; });
     let response = await send();
     // Recovery/logout positive controls also log in. Respect the same real
     // per-path quota as fixture login, without replaying an accepted write.

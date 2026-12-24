@@ -2,7 +2,7 @@ const fs = require("fs");
 const log = m => { try { fs.appendFileSync("/tmp/probe.log", `${new Date().toISOString()} ${process.pid} ${m}\n`); } catch {} };
 const tail = () => { try { const f = process.env.PROBE_SERVER_LOG; return f && fs.existsSync(f) ? fs.readFileSync(f, "utf8").split("\n").slice(-12).join("\n    ") : "no server log"; } catch (e) { return String(e); } };
 const why = e => `${e?.name}: ${e?.message} | cause ${e?.cause?.name} ${e?.cause?.code} ${e?.cause?.message}`;
-if (process.env.VITEST || process.env.VITEST_WORKER_ID || /vitest/.test(process.argv.join(" "))) {
+if (process.env.PROBE_FETCH === "1" && (process.env.VITEST || process.env.VITEST_WORKER_ID || /vitest/.test(process.argv.join(" ")))) {
   const real = globalThis.fetch;
   globalThis.fetch = async (input, init) => {
     const started = Date.now(), name = `${init?.method ?? "GET"} ${String(input).replace(/[A-Za-z0-9_-]{30,}/g, "*")}`;

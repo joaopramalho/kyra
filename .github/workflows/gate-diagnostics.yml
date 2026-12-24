@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     env:
       NEXT_PUBLIC_LMC_EMAIL_LEADS_ENABLED: "true"
     steps:
@@ -30,8 +30,11 @@ jobs:
     - run: pnpm build
     - continue-on-error: true
       env:
-        ONLY: pilot,legacy
+        ONLY: exhaustive,auth,pilot,legacy
+        PROBE_FETCH: ${{ matrix.run > 14 && '1' || '0' }}
         NODE_OPTIONS: --require ${{ github.workspace }}/scripts/gate-probe.cjs
       run: node scripts/gate-diagnostics.mjs
+    - if: ${{ always() }}
+      run: tail -c 6000 /tmp/lmc-pilot-ci-*/admin-*.log || true
     - if: ${{ always() }}
       run: cat /tmp/probe.log | cut -c1-700 || true
