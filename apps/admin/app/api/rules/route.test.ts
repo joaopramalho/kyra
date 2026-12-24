@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ create: vi.fn(), update: vi.fn(), remove: vi.fn(), reorder: vi.fn(), refresh: vi.fn(), denied: false }));
-vi.mock("@lobbystack/domain", () => ({ createAgentRule: mocks.create, updateAgentRule: mocks.update, deleteAgentRule: mocks.remove, reorderAgentRules: mocks.reorder, listAgentRules: vi.fn() , refreshBusinessSnapshot: mocks.refresh }));
+vi.mock("@lobbystack/domain", () => ({ createAgentRule: mocks.create, updateAgentRule: mocks.update, deleteAgentRule: mocks.remove, reorderAgentRules: mocks.reorder, listAgentRules: vi.fn(), MAX_AGENT_RULE_CONTENT_CHARS: 4000, MAX_AGENT_RULE_TITLE_CHARS: 160, refreshBusinessSnapshot: mocks.refresh }));
 vi.mock("@/lib/domain-context", () => ({ createDomainContext: () => ({ role: "operator" }), createWorkerDomainContext: () => ({ role: "worker" }) }));
 vi.mock("@/lib/api-helpers", () => ({
   readJson: async (request: Request) => await request.json(),
@@ -30,6 +30,15 @@ describe("voice rule snapshot publication", () => {
     expect((await PATCH(request("PATCH", { ruleIds: [ruleId] }))).status).toBe(200);
     expect((await DELETE(request("DELETE", { ruleId }))).status).toBe(200);
     expect(mocks.refresh).toHaveBeenCalledTimes(3);
+  });
+
+  it("refuses text the receptionist would only see part of", async () => {
+    expect((await POST(request("POST", { title: "Rule", content: "a".repeat(4000) }))).status).toBe(201);
+    mocks.create.mockClear();
+    expect((await POST(request("POST", { title: "Rule", content: "a".repeat(4001) }))).status).not.toBe(201);
+    expect((await PATCH(request("PATCH", { ruleId, content: "a".repeat(4001) }))).status).not.toBe(200);
+    expect(mocks.create).not.toHaveBeenCalled();
+    expect(mocks.update).not.toHaveBeenCalled();
   });
 
   it("never refreshes for an unauthorized mutation", async () => {

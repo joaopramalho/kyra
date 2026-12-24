@@ -2,6 +2,7 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { lmcBusinessSettingsSchema, lmcEmailAddressSchema, lmcTenantSeedSchema } from "@lobbystack/contracts";
 import { businesses, businessHours, calendarBusyBlocks, calendarConnections, enqueueOutbox, lmcEvents, lmcSettings, services, staff, staffServiceAssignments, users, withBusinessTransaction, type Database } from "@lobbystack/db";
 import { requireBusinessMembership } from "../../authz";
+import { changeCalendarCoverageInTransaction, replaceCalendarsInScope } from "../calendar";
 import { createReplyToken } from "./capabilities";
 
 /** Trusted operator seed: one transaction, actual App role, canonical scheduling data. */
@@ -49,9 +50,13 @@ export async function configureLmcTenant(context: { database: Database; authData
       if (hours.length) await tx.insert(businessHours).values(hours.map(day => ({ ...day, businessId: seed.tenantId, createdAt: now, updatedAt: now })));
       changed = true;
     }
+    if (changed) await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: seed.tenantId, aggregateType: "business", aggregateId: seed.tenantId, dedupeKey: `snapshot:${seed.tenantId}:configure:${now.getTime()}`, payload: { businessId: seed.tenantId, reason: "tenant_configured" } });
     const calendarChanged = connection.staffId !== member.id || connection.selectedCalendarId !== seed.calendar.calendarId;
     if (calendarChanged) {
-      await tx.update(calendarConnections).set({ staffId: member.id, selectedCalendarId: seed.calendar.calendarId, status: "syncing", lastSyncedAt: null, syncCursor: null, lastSyncError: null, updatedAt: now }).where(and(eq(calendarConnections.id, connection.id), eq(calendarConnections.businessId, seed.tenantId)));
+      await changeCalendarCoverageInTransaction(tx, { businessId: seed.tenantId }, async () => {
+        await tx.update(calendarConnections).set({ staffId: member.id, selectedCalendarId: seed.calendar.calendarId, status: "syncing", lastSyncedAt: null, syncCursor: null, lastSyncError: null, updatedAt: now }).where(and(eq(calendarConnections.id, connection.id), eq(calendarConnections.businessId, seed.tenantId)));
+        await replaceCalendarsInScope(tx, { businessId: seed.tenantId, userId: seed.userId, connectionId: connection.id });
+      });
       await tx.delete(calendarBusyBlocks).where(and(eq(calendarBusyBlocks.businessId, seed.tenantId), eq(calendarBusyBlocks.connectionId, connection.id)));
       await enqueueOutbox(tx, { topic: "calendar.reconcileBusiness", businessId: seed.tenantId, aggregateType: "calendar_connection", aggregateId: connection.id, dedupeKey: `calendar:${connection.id}:configure:${now.getTime()}`, payload: { connectionId: connection.id } });
       changed = true;

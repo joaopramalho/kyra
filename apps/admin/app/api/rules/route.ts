@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { createAgentRule, deleteAgentRule, listAgentRules, refreshBusinessSnapshot, reorderAgentRules, updateAgentRule } from "@lobbystack/domain";
+import { createAgentRule, deleteAgentRule, listAgentRules, MAX_AGENT_RULE_CONTENT_CHARS, MAX_AGENT_RULE_TITLE_CHARS, refreshBusinessSnapshot, reorderAgentRules, updateAgentRule } from "@lobbystack/domain";
 import { asApiResponse, readJson, withOperatorTransaction } from "@/lib/api-helpers";
 import { createDomainContext, createWorkerDomainContext } from "@/lib/domain-context";
 
-const createSchema = z.object({ title: z.string().trim().min(1).max(160), content: z.string().trim().min(1).max(10_000), active: z.boolean().optional() });
-const updateSchema = z.object({ ruleId: z.string().uuid(), title: z.string().trim().min(1).max(160).optional(), content: z.string().trim().min(1).max(10_000).optional(), active: z.boolean().optional() });
+const createSchema = z.object({ title: z.string().trim().min(1).max(MAX_AGENT_RULE_TITLE_CHARS), content: z.string().trim().min(1).max(MAX_AGENT_RULE_CONTENT_CHARS), active: z.boolean().optional() });
+const updateSchema = z.object({ ruleId: z.string().uuid(), title: z.string().trim().min(1).max(MAX_AGENT_RULE_TITLE_CHARS).optional(), content: z.string().trim().min(1).max(MAX_AGENT_RULE_CONTENT_CHARS).optional(), active: z.boolean().optional() });
 const reorderSchema = z.object({ ruleIds: z.array(z.string().uuid()).max(100) });
 const deleteSchema = z.object({ ruleId: z.string().uuid() });
 

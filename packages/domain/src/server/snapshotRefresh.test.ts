@@ -44,6 +44,7 @@ function makeTx(selectRows: Record<string, unknown>) {
   };
   const tx = {
     select: vi.fn(() => fromChain(rowsFor)),
+    delete: vi.fn(() => ({ where: () => Promise.resolve([]) })),
     insert: vi.fn(() => ({ values: () => Promise.resolve([{ id: "saved" }]) })),
   };
   return tx;
@@ -55,6 +56,7 @@ function makeTx(selectRows: Record<string, unknown>) {
           const thenable = Promise.resolve(rows(table));
           const chain = Object.assign(thenable, {
             limit: () => whenable(),
+            offset: () => whenable(),
             orderBy: () => whenable(),
           });
           return chain;
