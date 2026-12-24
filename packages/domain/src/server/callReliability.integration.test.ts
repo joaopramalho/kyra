@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, tenantOperationalLimits, unitEconomicsEvents, users, withBusinessTransaction } from "@lobbystack/db";
+import { appointments, businesses, businessMemberships, calls, contacts, createDatabaseClient, inboxItems, operatorNotificationDeliveries, outboxMessages, scrubPublishedOutboxContent, services, staff, storageObjects, tenantOperationalLimits, unitEconomicsEvents, users, withBusinessTransaction } from "@lobbystack/db";
 import { cancelAppointmentInTransaction } from "./booking";
 import { finishLiveCall, startLivePhoneCall, type LiveCallEnd } from "./liveCalls";
+import { loadUnsavedLiveRecording } from "./liveRecording";
 import { recordUnansweredCall, takeMessageForStaff } from "./receptionistActions";
 import { closeAbandonedLiveCalls } from "./voiceRecovery";
 
@@ -180,8 +181,26 @@ suite("nothing about a call gets lost", () => {
       expect((await followUps(lost.callId)).items).toHaveLength(1);
       expect(await sentTo(lost.callId, "+14155550141")).toHaveLength(1);
       expect((await followUps(blocked.callId)).items).toHaveLength(0);
+      const queued = await admin.db.select().from(outboxMessages).where(and(eq(outboxMessages.businessId, businessId), eq(outboxMessages.topic, "call.saveRecording"), inArray(outboxMessages.aggregateId, [lost.callId, blocked.callId])));
+      expect(queued).toMatchObject([{ aggregateId: lost.callId, payload: { callId: lost.callId, attempt: 0 } }]);
+      const sessionId = (await admin.db.select().from(calls).where(eq(calls.id, lost.callId)))[0]!.providerCallId;
+      expect(await loadUnsavedLiveRecording(context(), { businessId, callId: lost.callId })).toEqual({ sessionId });
+      const [saved] = await admin.db.insert(storageObjects).values({ businessId, objectKey: `${businessId}/${lost.callId}.wav`, purpose: "recording", fileName: "call.wav", contentType: "audio/wav", contentLength: 1, status: "ready" }).returning();
+      await admin.db.update(calls).set({ recordingObjectId: saved!.id }).where(eq(calls.id, lost.callId));
+      expect(await loadUnsavedLiveRecording(context(), { businessId, callId: lost.callId })).toBeNull();
       expect((await admin.db.select().from(calls).where(eq(calls.id, blocked.callId)))[0]).toMatchObject({ status: "blocked", disposition: "blocked_contact" });
     });
+  });
+
+  it("answers one call once when its webhook arrives twice at the same time", async () => {
+    const start = (sessionId: string) => startLivePhoneCall(context(), { businessId, sessionId, from: "+14155550191", to: "+14155550199" });
+    const sessionId = `rtc_${randomUUID()}`;
+    // Two calls from one new number share its contact too, so none of these may fail.
+    const started = await Promise.all([start(sessionId), start(sessionId), start(sessionId), start(`rtc_${randomUUID()}`)]);
+    expect(started.slice(0, 3).map((call) => call.duplicate).sort()).toEqual([false, true, true]);
+    expect(new Set(started.map((call) => call.callId)).size).toBe(2);
+    const rows = await admin.db.select({ contactId: calls.contactId }).from(calls).where(inArray(calls.id, started.map((call) => call.callId)));
+    expect(new Set(rows.map((row) => row.contactId)).size).toBe(1);
   });
 
   it("tells the owner when a customer cancels, but not when the team does", async () => {

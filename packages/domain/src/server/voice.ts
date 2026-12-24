@@ -104,6 +104,8 @@ export async function startCall(
   },
 ): Promise<{ callId: string; conversationId: string; contactId: string; duplicate: boolean; blocked: boolean; ended: boolean; webCallMaxDurationMs?: number }> {
   const result = await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    // OpenAI can deliver one call twice at once; the second delivery waits and finds the first one's call.
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`call:${input.provider}:${input.providerCallId}`}, 0))`);
     const existing = await tx.select({ id: calls.id, conversationId: calls.conversationId, contactId: calls.contactId, endedAt: calls.endedAt, webCallMaxDurationMs: calls.webCallMaxDurationMs }).from(calls).where(and(eq(calls.provider, input.provider), eq(calls.providerCallId, input.providerCallId))).limit(1);
     if (existing[0]?.conversationId && existing[0]?.contactId) {
       const contact = (await tx.select({ operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.id, existing[0].contactId), eq(contacts.businessId, input.businessId))).limit(1))[0];
@@ -111,12 +113,19 @@ export async function startCall(
     }
     // Browser callers have no number, and phone callers may hide theirs.
     const callerNumber = visibleCallerNumber(input.from);
-    const existingContacts = !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);
-    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? (await tx.insert(contacts).values({ businessId: input.businessId, ...(callerNumber ? { phone: callerNumber } : {}) }).returning({ id: contacts.id }))[0]?.id;
+    const findContact = async () => !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);
+    let existingContacts = await findContact();
+    let createdContactId: string | undefined;
+    if (!existing[0]?.contactId && !existingContacts[0]) {
+      createdContactId = (await tx.insert(contacts).values({ businessId: input.businessId, ...(callerNumber ? { phone: callerNumber } : {}) }).onConflictDoNothing().returning({ id: contacts.id }))[0]?.id;
+      // Another call from the same new number created the contact first.
+      if (!createdContactId) existingContacts = await findContact();
+    }
+    const contactId = existing[0]?.contactId ?? existingContacts[0]?.id ?? createdContactId;
     if (!contactId) {
       throw new Error("Call contact could not be created.");
     }
-    if (!existing[0]?.contactId && !existingContacts[0] && callerNumber) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
+    if (createdContactId && callerNumber) await emitWebhookEventInTransaction(tx, { businessId: input.businessId, type: "contact.created", resourceId: contactId });
     const blocked = Boolean(existingContacts[0]?.operatorBlockedAt);
     const conversationId = existing[0]?.conversationId ?? (await tx.insert(conversations).values({ businessId: input.businessId, contactId, channel: "voice", status: "open", automationState: "ai_active" }).returning({ id: conversations.id }))[0]?.id;
     if (!conversationId) {

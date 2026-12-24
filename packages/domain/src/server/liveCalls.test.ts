@@ -73,6 +73,18 @@ describe("finishLiveCall", () => {
 
   it("doesn't queue Twilio pricing for a browser call", async () => {
     await finishLiveCall(context, { ...call, seconds: 60, end: "caller_finished", channel: "web_voice" });
+    expect(mocks.enqueueOutbox).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ topic: "call.syncPrice" }));
+  });
+
+  it("queues the recording in the transaction that ends the call", async () => {
+    const tx = { transaction: "ending" };
+    mocks.completeCall.mockImplementation(async (_context: unknown, input: { onCompleted?: (tx: unknown) => Promise<void> }) => { await input.onCompleted?.(tx); return true; });
+    await finishLiveCall(context, { ...call, seconds: 60, measuredSeconds: 58.4, end: "caller_finished", channel: "web_voice" });
+    expect(mocks.enqueueOutbox).toHaveBeenCalledWith(tx, expect.objectContaining({ topic: "call.saveRecording", dedupeKey: "call:call_1:recording:0", payload: { callId: "call_1", durationMs: 58_400, attempt: 0 } }));
+  });
+
+  it("queues no recording for a call that never connected", async () => {
+    await finishLiveCall(context, { ...call, seconds: 0, end: "setup_failed" });
     expect(mocks.enqueueOutbox).not.toHaveBeenCalled();
   });
 

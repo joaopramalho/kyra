@@ -46,7 +46,7 @@ Once attached, the worker owns the call until OpenAI closes the session. It:
 - transfers phone calls with a SIP REFER to the destination number, then [checks whether anyone answered](#know-whether-a-transfer-was-answered)
 - ends the call after 75 seconds of silence, or at the duration limit: 30 minutes for phone calls, and the plan's remaining minutes for browser calls
 - records the final call state, billed seconds, and estimated cost
-- copies OpenAI's stored recording into LobbyStack storage, where it follows the plan's retention
+- queues the `call.saveRecording` job, which copies OpenAI's stored recording into LobbyStack storage, where it follows the plan's retention. The job is queued with the call's final record, so a restart can't lose it, and it tries for about two hours
 - reports the call to the dashboard's live-call count
 
 If the worker can't attach, the admin hangs up the session and records the call as `setup_failed`, so nothing talks or bills without the worker.

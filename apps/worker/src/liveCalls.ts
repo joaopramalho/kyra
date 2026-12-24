@@ -8,10 +8,8 @@ import {
   getCachedBusinessSnapshot,
   loadLiveCallForPricing,
   markLiveCallMediaStarted,
-  persistCallRecording,
   saveLiveCallTurn,
   takeMessageForStaff,
-  type BinaryStorageProvider,
   type DomainContext,
   type LiveCallEnd,
 } from "@lobbystack/domain";
@@ -48,9 +46,6 @@ type AttachRequest = {
 const SILENCE_TIMEOUT_MS = 75_000;
 const MAX_PHONE_CALL_MS = 30 * 60_000;
 const PRESENCE_INTERVAL_MS = 10_000;
-// OpenAI finalizes the stored recording shortly after the session closes.
-// Try quickly for a minute, then keep trying for about two hours.
-const RECORDING_RETRY_DELAYS_MS = [...Array.from({ length: 12 }, () => 5_000), 60_000, 300_000, 900_000, 1_800_000, 3_600_000];
 
 // OpenAI bills 15 seconds when it creates a WebRTC session and credits it
 // against talk time once the session runs, so a browser call never costs less.
@@ -205,7 +200,6 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
   let draining = false;
   // The drain time is over: calls that haven't started yet must not start here.
   let closing = false;
-  let storage: BinaryStorageProvider | undefined;
   let presenceTimer: ReturnType<typeof setInterval> | undefined;
 
   function setPresence(request: AttachRequest, isActive: boolean): void {
@@ -224,30 +218,6 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     presenceTimer = setInterval(renewPresence, PRESENCE_INTERVAL_MS);
     presenceTimer.unref();
     renewPresence();
-  }
-
-  // Copies OpenAI's stored stereo recording into our storage so it follows the
-  // plan's retention like every other call recording.
-  async function saveRecording(request: AttachRequest, durationMs: number): Promise<void> {
-    if (!client || !storage) return;
-    let lastError: unknown;
-    for (const delay of RECORDING_RETRY_DELAYS_MS) {
-      await new Promise((resolve) => { setTimeout(resolve, delay).unref(); });
-      try {
-        const response = await client.live.sessions.downloadRecording(request.sessionId);
-        const body = new Uint8Array(await response.arrayBuffer());
-        await persistCallRecording(input.domain, { businessId: request.businessId, callId: request.callId, durationMs, contentType: "audio/wav", body }, storage);
-        return;
-      } catch (error) {
-        const status = typeof error === "object" && error !== null && "status" in error ? (error as { status?: number }).status : undefined;
-        // 404/409 mean it isn't ready yet. Rate limits, outages and storage
-        // errors pass too; any other refusal from OpenAI won't.
-        if (status !== undefined && status < 500 && ![404, 408, 409, 429].includes(status)) return logError(request.sessionId, "recording unavailable")(error);
-        lastError = error;
-      }
-    }
-    logError(request.sessionId, "recording unavailable")(lastError);
-    console.warn(JSON.stringify({ event: "live.recording.unavailable", sessionId: request.sessionId, reason: "not_ready" }));
   }
 
   async function attach(request: AttachRequest, signal?: AbortSignal): Promise<void> {
@@ -359,12 +329,10 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         delegations: summary.delegations.length,
       }));
       const completed = await withRetry(async () => await finishLiveCall(input.domain, { ...call, seconds, measuredSeconds, end: actualEnd, channel: request.channel, closing: requestedEnd !== undefined }));
-      // Only the attach that finished the call keeps its recording and reports
-      // its latency, so a late retry that re-attaches to an ended call doesn't
-      // copy the recording or record the call's latency twice.
+      // Only the attach that finished the call reports its latency, so a late
+      // retry that re-attaches to an ended call doesn't record it twice.
       if (!completed) return;
       recordLiveCallLatency(input.domain, telemetryCall, summary);
-      void saveRecording(request, measuredSeconds * 1000);
     };
 
     controller = new LiveCallController({
@@ -500,7 +468,6 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
 
   return {
     handle,
-    setStorage: (provider: BinaryStorageProvider) => { storage = provider; },
     activeCalls: () => active.size,
     /** Lets calls in progress finish for up to `drainMs`, then hangs up the rest. */
     closeAll: async (drainMs = 0) => {

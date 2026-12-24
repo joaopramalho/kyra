@@ -20,6 +20,7 @@ import { handleJob, type WorkerDependencies } from "./handlers";
 import { createAssistantResponder, createOpenAiSipCallbackDialer, createTwilioMediaClient } from "./assistantAdapters";
 import { startHealthServer } from "./health";
 import { createLiveCallHandler, liveCallDrainMs } from "./liveCalls";
+import { createLiveRecordingSource } from "./liveRecording";
 import { createTransferLookup } from "./transferCheck";
 import { createVerifiedLiveAttachHandler } from "./verifiedLiveAttach";
 import { OutboxDispatcher } from "./outboxDispatcher";
@@ -205,7 +206,7 @@ async function main(): Promise<void> {
     }
   }
   await storage.ensureReady();
-  liveCalls.setStorage(storage);
+  const liveRecordings = createLiveRecordingSource();
   const assistantDomain = { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) };
   const assistantResponder = createAssistantResponder(assistantDomain);
   const callbackDialer = createOpenAiSipCallbackDialer();
@@ -222,6 +223,7 @@ async function main(): Promise<void> {
     ...(crawler ? { crawler } : {}),
     ...(productAnalytics ? { productAnalytics } : {}),
     ...(callSummarizer ? { callSummarizer } : {}),
+    ...(liveRecordings ? { liveRecordings } : {}),
     ...(email ? { email } : {}),
     ...(onboardingFollowupSender ? { onboardingFollowupSender } : {}),
     ...(embeddings ? { embeddings } : {}),

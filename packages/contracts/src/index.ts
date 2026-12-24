@@ -229,6 +229,7 @@ export const jobTypes = [
   "sms.syncPrice",
   "call.syncPrice",
   "call.checkTransfer",
+  "call.saveRecording",
   "billing.syncUsage",
   "billing.reconcile",
   "billing.refreshUnitEconomics",

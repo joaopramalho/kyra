@@ -17,6 +17,7 @@ import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provi
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
 import { extractDocumentText } from "./documentExtraction";
 import { checkLiveTransfer, createTransferLookup } from "./transferCheck";
+import { saveLiveRecording, type LiveRecordingSource } from "./liveRecording";
 import { handleAssistantJob, isAssistantJob, type AssistantSmsResponder, type CallbackDialer, type TwilioMediaClient } from "./assistantJobs";
 import { reconcileBusinessCalendar, syncAppointmentCalendar, type CalendarOperations } from "./calendarJobs";
 import { getMeter } from "@lobbystack/telemetry/node";
@@ -57,6 +58,8 @@ export type WorkerDependencies = {
   calendar?: CalendarOperations;
   productAnalytics?: { capture(events: Array<{ event: string; distinctId: string; properties: Record<string, unknown>; timestamp: string }>): Promise<void> };
   realtime?: Redis;
+  /** Reads finished recordings from OpenAI. Without it, calls keep no recording. */
+  liveRecordings?: LiveRecordingSource;
   /** Writes the one-line call summary. Without it, calls keep the transcript heuristic. */
   callSummarizer?: CallSummarizer;
   /** Sends one signed webhook. Defaults to the SSRF-guarded HTTPS sender. */
@@ -537,6 +540,13 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       const attempt = Number(job.payload.attempt ?? 0);
       if (!callId || !Number.isFinite(requestedAt.getTime()) || !Number.isInteger(attempt)) return { status: "skipped", entityId: callId };
       const outcome = await checkLiveTransfer(dependencies.domain, createTransferLookup(dependencies.twilio), { businessId: businessIdOrThrow(job), callId, requestedAt, attempt, ...(job.payload.connected === true ? { connected: true } : {}) });
+      return { status: outcome === "skipped" ? "skipped" : "completed", entityId: callId };
+    }
+    case "call.saveRecording": {
+      const callId = String(job.payload.callId ?? "").trim();
+      const attempt = Number(job.payload.attempt ?? 0);
+      if (!dependencies.liveRecordings || !dependencies.storage || !callId || !Number.isInteger(attempt)) return { status: "skipped", entityId: callId };
+      const outcome = await saveLiveRecording(dependencies.domain, { source: dependencies.liveRecordings, storage: dependencies.storage }, { businessId: businessIdOrThrow(job), callId, durationMs: Number(job.payload.durationMs ?? 0), attempt });
       return { status: outcome === "skipped" ? "skipped" : "completed", entityId: callId };
     }
     case "billing.syncUsage": {

@@ -7,6 +7,7 @@ import type { DomainContext } from "./context";
 import { recordProspectDemoCallOutcome } from "./demos";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { enqueueUsageSyncInTransaction } from "./usage";
+import { enqueueLiveRecordingInTransaction } from "./liveRecording";
 import { enqueueLiveTransferCheck } from "./liveTransferOutcome";
 import { takeMessageForStaff } from "./receptionistActions";
 import { completeCall, setTransferState, startCall, upsertTranscript } from "./voice";
@@ -216,6 +217,8 @@ export async function finishLiveCall(context: DomainContext, input: { businessId
     mediaDurationSeconds: Math.max(0, input.measuredSeconds ?? seconds),
     providerCostUsd: costUsd,
     onCompleted: async (tx) => {
+      // A dropped call may have a recording even when nobody reported how long it ran.
+      if (seconds > 0 || input.end === "connection_lost") await enqueueLiveRecordingInTransaction(tx, { businessId: input.businessId, callId: input.callId, durationMs: Math.round((input.measuredSeconds ?? seconds) * 1_000), attempt: 0 });
       if (seconds === 0) return;
       // Twilio bills the SIP leg separately. Ask the worker to find that call and
       // record Twilio's price, the way the Media Streams path did.
