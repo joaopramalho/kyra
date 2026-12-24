@@ -110,14 +110,17 @@ for (const viewport of viewports) {
 
 test("a new client sees what each empty page is for", async ({ page, baseURL }) => {
   test.setTimeout(120_000);
+  const problems: string[] = [];
   const size = { width: 1440, height: 900 };
   await page.setViewportSize(size);
   await signIn(page, empty, baseURL!);
   for (const [name, path] of pages.filter(([, path]) => path !== "/leads" && path !== "/settings/email")) {
     await page.goto(path);
     await settle(page);
+    problems.push(...(await pageProblems(page, false)).map((problem) => `empty ${name}: ${problem}`));
     await capture(page, `empty-${name}`, size);
   }
+  expect(problems, problems.join("\n")).toEqual([]);
 });
 
 test("dark theme and French", async ({ page, baseURL }) => {
@@ -144,3 +147,34 @@ test("dark theme and French", async ({ page, baseURL }) => {
   }
   expect(problems, problems.join("\n")).toEqual([]);
 });
+
+for (const viewport of viewports) {
+  test(`sign-in pages, forms and closed links on ${viewport.name}`, async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const size = { width: viewport.width, height: viewport.height };
+    const touch = viewport.name === "mobile";
+    await page.setViewportSize(size);
+    const problems: string[] = [];
+    const check = async (name: string) => {
+      problems.push(...(await pageProblems(page, touch)).map((problem) => `${name}: ${problem}`));
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (width > viewport.width + 1) problems.push(`${name}: ${width}px wide`);
+      await capture(page, `${name}-${viewport.name}`, size, false);
+    };
+    for (const [name, path] of [["login", "/en/login"], ["forgot-password", "/en/forgot-password"], ["login-french", "/fr/login"], ["closed-link", "/settings/team"]] as const) {
+      await page.goto(path);
+      await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await check(name);
+    }
+    await expect(page.getByRole("link", { name: "Go to home" })).toBeVisible();
+
+    await signIn(page, full, baseURL!);
+    for (const [name, path] of [["add-service", "/agent/services?setup=service"], ["add-rule", "/agent/rules?setup=rule"], ["add-text", "/agent/knowledge?setup=text"], ["add-website", "/agent/knowledge?setup=website"], ["add-document", "/agent/knowledge?setup=upload"], ["calendar", "/integrations?setup=calendar"]] as const) {
+      await page.goto(path);
+      await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
+      await page.waitForTimeout(400);
+      await check(name);
+    }
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+}
