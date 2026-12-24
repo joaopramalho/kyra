@@ -1,0 +1,9 @@
+---
+// Prints a line from the example call without letting Mike's number break.
+interface Props { text: string }
+const parts = Astro.props.text.split(/(555-0142)/)
+---
+{parts.map((part) => part === "555-0142" ? <b>{part}</b> : part)}
+<style>
+  b { font-weight: inherit; white-space: nowrap; }
+</style>

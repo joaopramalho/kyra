@@ -1,4 +1,5 @@
 ---
+import KeepNumber from "./KeepNumber.astro"
 import Ring from "./Ring.astro"
 // [speaker, line]. Callers speak in the serif here and in Trades.
 const lines = [
@@ -14,8 +15,6 @@ const fields = [
   ["Contact", "Mike, 555-0142"],
   ["Preferred time", "Tomorrow morning"],
 ] as const
-// Mike's number never breaks across lines.
-const keepNumber = (text: string) => text.split(/(555-0142)/).map((part) => part === "555-0142" ? <b>{part}</b> : part)
 ---
 <section class="example" aria-labelledby="example-title">
   <div class="head">
@@ -23,12 +22,12 @@ const keepNumber = (text: string) => text.split(/(555-0142)/).map((part) => part
     <p>Example call</p>
   </div>
   <ol>
-    {lines.map(([who, text]) => <li class:list={{ ours: who !== "Caller" }}><span>{who}</span><p>{keepNumber(text)}</p></li>)}
+    {lines.map(([who, text]) => <li class:list={{ ours: who !== "Caller" }}><span>{who}</span><p><KeepNumber text={text} /></p></li>)}
   </ol>
   <div class="phone"><Ring /></div>
   <div class="card">
     <div class="title"><h3>New lead</h3><span>Example</span><div class="mark"><Ring /></div></div>
-    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd>{keepNumber(value)}</dd></div>)}</dl>
+    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd><KeepNumber text={value} /></dd></div>)}</dl>
     <p>Call Mike back when you’re off the ladder.</p>
   </div>
 </section>
@@ -40,7 +39,6 @@ const keepNumber = (text: string) => text.split(/(555-0142)/).map((part) => part
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
   li span { font-size: 15px; color: var(--text); }
   li p { margin: 4px 0 0; font-family: var(--font-serif); font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
-  b { font-weight: inherit; white-space: nowrap; }
   .ours span { color: var(--blue); font-weight: 600; }
   .ours p { font-family: inherit; font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--blue); }
   .phone { width: 88px; justify-self: center; }
