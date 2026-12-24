@@ -407,7 +407,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       return { status: reembedded > 0 ? "completed" : "skipped", entityId: `${businessId}:${reembedded}` };
     }
     case "calendar.syncAppointment":
-      return await syncAppointmentCalendar(dependencies, { businessId: businessIdOrThrow(job), appointmentId: String(job.payload.appointmentId ?? "") });
+      return await syncAppointmentCalendar(dependencies, { businessId: businessIdOrThrow(job), appointmentId: String(job.payload.appointmentId ?? ""), previousEvent: job.payload.previousEvent, isFinalAttempt: execution.isFinalAttempt !== false });
     case "calendar.reconcileBusiness":
       return await reconcileBusinessCalendar(dependencies, businessIdOrThrow(job));
     case "email.send":

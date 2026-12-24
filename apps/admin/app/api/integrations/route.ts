@@ -89,13 +89,14 @@ export async function PATCH(request: Request) {
     }
     if (!businessId || !body.connectionId || (!body.calendarId && body.staffId === undefined)) return NextResponse.json({ error: "businessId, connectionId, and calendarId or staffId are required." }, { status: 400 });
     await withOperatorTransaction(request, async () => undefined, { minimumRole: "business_admin", pilotCapability: "integrations" });
+    // Before the calendar, which replaces the one chosen for the same staff member.
+    if (body.staffId !== undefined) await assignCalendarStaff(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, staffId: body.staffId });
     if (body.calendarId) {
       const options = await calendarDiscovery(session.user.id, businessId, body.connectionId);
       const selected = options.find((option) => option.id === body.calendarId?.trim());
       if (!selected || !["owner", "writer"].includes(selected.accessRole ?? "")) return NextResponse.json({ error: "Select a calendar you can write to." }, { status: 400 });
       await selectCalendar(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, calendarId: selected.id });
     }
-    if (body.staffId !== undefined) await assignCalendarStaff(createDomainContext(), { userId: session.user.id, businessId, connectionId: body.connectionId, staffId: body.staffId });
     return NextResponse.json({ ok: true });
   } catch (error) { return asApiResponse(error); }
 }
