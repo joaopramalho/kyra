@@ -433,11 +433,13 @@ export async function searchKnowledgeEvidence(
     return (await tx.execute<KnowledgePassage>(statement)).rows;
   });
   const { any: lexicalQuery, all: allTermsQuery } = knowledgeLexicalQueries(terms);
-  const lexical = terms.length ? execute(sql`${select} WHERE ${filters}
-    AND (to_tsvector('simple', c.content) @@ to_tsquery('simple', ${lexicalQuery})
-      OR to_tsvector('simple', d.title) @@ to_tsquery('simple', ${lexicalQuery}))
-    ORDER BY ts_rank_cd(to_tsvector('simple', d.title || ' ' || c.content), to_tsquery('simple', ${allTermsQuery})) DESC,
-      ts_rank_cd(to_tsvector('simple', d.title || ' ' || c.content), to_tsquery('simple', ${lexicalQuery})) DESC, c.id LIMIT 12`) : Promise.resolve([]);
+  // The search terms are joined with OR, so one text vector per passage decides both the match and its rank.
+  const lexical = terms.length ? execute(sql`WITH searched AS MATERIALIZED (
+      SELECT ${fields}, to_tsvector('simple', d.title || ' ' || c.content) AS words ${from} WHERE ${filters})
+    SELECT "chunkId", "documentId", title, content, "sourceUrl", "sourceRevision", sequence FROM searched
+    WHERE words @@ to_tsquery('simple', ${lexicalQuery})
+    ORDER BY ts_rank_cd(words, to_tsquery('simple', ${allTermsQuery})) DESC,
+      ts_rank_cd(words, to_tsquery('simple', ${lexicalQuery})) DESC, "chunkId" LIMIT 12`) : Promise.resolve([]);
   const semantic = (async () => {
     if (!query || !context.embeddings) throw new Error("embedding_unavailable");
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -480,6 +482,7 @@ export async function searchKnowledgeEvidence(
   searchResultCount.record(matches.length, { operation: "knowledge.search", mode, outcome });
   await recordProductEvent(context, {
     name: "knowledge.search_executed",
+    actorType: "worker",
     businessId: input.businessId,
     distinctId: getPostHogDistinctIdForBusinessSystem(input.businessId),
     properties: { mode, outcome, resultCount: matches.length, durationMs, fallbackUsed: mode === "keyword", ...(input.callId ? { callId: input.callId } : {}), ...(input.turnId ? { turnId: input.turnId } : {}) },
