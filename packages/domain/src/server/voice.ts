@@ -447,7 +447,9 @@ export async function listCalls(
     const limit = Math.min(Math.max(Math.trunc(input.limit ?? 50), 1), 100);
     const offset = Math.max(Math.trunc(input.offset ?? 0), 0);
     const search = input.search?.trim();
-    const filter = and(eq(calls.businessId, input.businessId), ...(search ? [or(ilike(contacts.name, `%${search}%`), ilike(contacts.phone, `%${search}%`), ilike(conversations.summary, `%${search}%`), ilike(calls.disposition, `%${search}%`), ilike(calls.providerCallId, `%${search}%`))!] : []));
+    // People type numbers the way they read them, so compare digits too.
+    const digits = search && /^[\d\s()+.-]+$/.test(search) ? search.replace(/\D/g, "") : "";
+    const filter = and(eq(calls.businessId, input.businessId), ...(search ? [or(ilike(contacts.name, `%${search}%`), ilike(contacts.phone, `%${search}%`), ...(digits.length >= 3 ? [ilike(contacts.phone, `%${digits}%`)] : []), ilike(conversations.summary, `%${search}%`), ilike(calls.disposition, `%${search}%`), ilike(calls.providerCallId, `%${search}%`))!] : []));
     const rows = await tx.select({
        id: calls.id,
       providerCallId: calls.providerCallId,

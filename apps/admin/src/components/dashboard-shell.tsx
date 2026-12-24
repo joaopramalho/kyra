@@ -317,7 +317,7 @@ function ReplacementSidebar({ user, pilotMode, groups, openTasks, search, presen
           <SidebarTrigger className="hidden text-muted-foreground md:inline-flex" />
         </div>
         <WorkspaceSwitcher allowCreate={!pilotMode} />
-        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:hidden">{search}</div>
+        <div className="hidden px-2 pb-1 md:block group-data-[collapsible=icon]:flex group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0">{search}</div>
       </SidebarHeader>
       <SidebarContent>
         <NavigationGroup activeHref={activeHref} items={general} openTasks={openTasks} title={t("nav:sidebar.general")} />

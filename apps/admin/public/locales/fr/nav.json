@@ -23,14 +23,50 @@
     "openTasks_other": "{{count}} appelants ont besoin de vous"
   },
   "search": {
-    "none": "Aucun résultat. Essayez un nom plus court ou une partie du numéro.",
-    "placeholder": "Nom, numéro de téléphone ou page",
+    "none": "Aucun résultat pour « {{term}} ». Essayez un nom plus court ou une partie du numéro.",
+    "placeholder": "Rechercher prospects, appels ou pages",
     "open": "Rechercher",
     "pagesPlaceholder": "Trouver une page",
-    "pages": "Pages",
     "unnamed": "Appelant inconnu",
-    "failed": "Impossible de rechercher les prospects. Vérifiez votre connexion et réessayez.",
-    "searching": "Recherche…"
+    "failed": "Certains résultats n'ont pas pu être chargés.",
+    "searching": "Recherche…",
+    "noPages": "Aucune page ne correspond à « {{term}} ».",
+    "keepTyping": "Continuez à taper pour chercher des prospects et des appels.",
+    "retry": "Réessayer",
+    "clear": "Effacer",
+    "close": "Fermer",
+    "showing": "{{shown}} sur {{total}}",
+    "found_one": "{{count}} résultat",
+    "found_many": "{{count}} résultats",
+    "found_other": "{{count}} résultats",
+    "groups": {
+      "pages": "Pages",
+      "leads": "Prospects",
+      "calls": "Appels",
+      "latestCalls": "Derniers appels"
+    },
+    "keys": {
+      "move": "pour naviguer",
+      "open": "pour ouvrir",
+      "close": "pour fermer"
+    },
+    "keywords": {
+      "none": "",
+      "calls": "téléphone enregistrements transcriptions historique",
+      "appointments": "réservations calendrier agenda visites",
+      "contacts": "clients personnes contacts appelants",
+      "emailInbox": "courriel email messages boîte",
+      "impact": "résultats valeur argent rapport",
+      "health": "problèmes échecs erreurs manqués",
+      "receptionist": "agent accueil voix langue transfert réservation",
+      "services": "prix tarifs durée questions",
+      "knowledge": "faq site documents réponses informations",
+      "rules": "consignes instructions automatisations",
+      "business": "horaires heures ouverture fermé fériés fuseau adresse entreprise profil",
+      "integrations": "google agenda calendrier connecter webhooks applications",
+      "emailAgent": "courriel email paramètres",
+      "plan": "facturation facture paiement abonnement"
+    }
   },
   "sidebar": {
     "businessSlugFallback": "Tableau de bord",

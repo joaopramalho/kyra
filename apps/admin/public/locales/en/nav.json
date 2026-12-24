@@ -23,14 +23,49 @@
     "openTasks_other": "{{count}} callers need you"
   },
   "search": {
-    "none": "Nothing found. Try a shorter name or part of the number.",
-    "placeholder": "Lead name, phone number or page",
+    "none": "Nothing found for “{{term}}”. Try a shorter name or part of the number.",
+    "placeholder": "Search leads, calls or pages",
     "open": "Search",
     "pagesPlaceholder": "Find a page",
-    "pages": "Pages",
     "unnamed": "Unknown caller",
-    "failed": "Leads couldn't be searched. Check your connection and try again.",
-    "searching": "Searching…"
+    "failed": "Some results couldn't be loaded.",
+    "searching": "Searching…",
+    "noPages": "No page matches “{{term}}”.",
+    "keepTyping": "Keep typing to search leads and calls.",
+    "retry": "Try again",
+    "clear": "Clear",
+    "close": "Close",
+    "showing": "{{shown}} of {{total}}",
+    "found_one": "{{count}} result",
+    "found_other": "{{count}} results",
+    "groups": {
+      "pages": "Pages",
+      "leads": "Leads",
+      "calls": "Calls",
+      "latestCalls": "Latest calls"
+    },
+    "keys": {
+      "move": "to move",
+      "open": "to open",
+      "close": "to close"
+    },
+    "keywords": {
+      "none": "",
+      "calls": "phone recordings transcripts history",
+      "appointments": "bookings calendar schedule jobs visits",
+      "contacts": "customers people contacts callers clients",
+      "emailInbox": "email messages inbox",
+      "impact": "results value money saved report",
+      "health": "problems failed errors missed",
+      "receptionist": "agent greeting voice language transfer booking",
+      "services": "prices pricing duration questions jobs",
+      "knowledge": "faq website documents answers information",
+      "rules": "instructions automations",
+      "business": "hours opening closed holidays timezone address company profile",
+      "integrations": "google calendar connect webhooks apps",
+      "emailAgent": "email settings",
+      "plan": "billing invoice payment subscription upgrade"
+    }
   },
   "sidebar": {
     "businessSlugFallback": "Workspace console",
