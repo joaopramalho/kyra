@@ -51,12 +51,17 @@ describe("session replay masking", () => {
         callCount: 1,
         messageCount: 0,
         appointmentCount: 0,
-      }], pagination: { total: 1 } });
+        status: "open",
+        sources: ["call", "email"],
+        lastCall: { outcome: { kind: "summary", summary: "Ada asked about a furnace" }, disposition: null },
+        lastEmailSubject: null,
+      }], counts: { all: 1, needs_reply: 0, open: 1, booked: 0, won: 0, lost: 0, blocked: 0 }, recent: { added: 1, booked: 0 }, pagination: { total: 1 } });
     }));
     renderWithClient(<LiveContactsSurface />);
     const name = await screen.findByText("Ada Caller");
     expect(name.className).toContain("ph-mask");
     expect(screen.getByText("ada@example.invalid").closest(".ph-no-capture")).toBeTruthy();
+    expect(screen.getByText("Ada asked about a furnace").className).toContain("ph-mask");
   });
 
   it("masks transcript text and blocks the recording player", async () => {

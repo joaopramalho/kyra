@@ -427,6 +427,23 @@ export const contacts = pgTable(
     uniqueIndex("contacts_business_id_id_unique").on(table.businessId, table.id),uniqueIndex("contacts_business_phone_unique").on(table.businessId, table.phone).where(sql`${table.phone} is not null`), index("contacts_business_email_idx").on(table.businessId, table.email)],
 );
 
+/** The owner's verdict on a lead. Kept apart so saving a caller never depends on it. */
+export const leadOutcomes = pgTable(
+  "lead_outcomes",
+  {
+    contactId: uuid("contact_id").primaryKey(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    outcome: varchar("outcome", { length: 16 }).$type<"won" | "lost">().notNull(),
+    decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("lead_outcomes_business_idx").on(table.businessId),
+    foreignKey({ columns: [table.businessId, table.contactId], foreignColumns: [contacts.businessId, contacts.id] }).onDelete("cascade"),
+  ],
+);
+
 export const widgetKeys = pgTable(
   "widget_keys",
   {

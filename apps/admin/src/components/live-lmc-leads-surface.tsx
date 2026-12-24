@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   useInfiniteQuery,
   useMutation,
@@ -82,7 +83,8 @@ function LeadWorkspace({ business }: { business: Business }) {
   const [status, setStatus] = useState("all");
   const [view, setView] = useState("all");
   const [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  const linkedLead = useSearchParams()?.get("lead") ?? null;
+  const [selected, setSelected] = useState<string | null>(linkedLead);
   const agent = useQuery({
     queryKey: ["lmc-agent-status", business.businessId],
     queryFn: ({ signal }) => requestJson<{ enabled: boolean; providerMode: string }>(`/api/lmc/settings?businessId=${encodeURIComponent(business.businessId)}`, { signal }),

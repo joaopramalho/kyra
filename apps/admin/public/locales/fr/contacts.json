@@ -1,9 +1,12 @@
 {
   "page": {
-    "title": "Clients",
-    "description": "Toutes les personnes qui ont appelé ou réservé.",
+    "title": "Prospects",
+    "description": "Toutes les personnes qui vous ont contacté par appel, SMS, clavardage ou courriel.",
     "searchPlaceholder": "Nom, téléphone ou courriel",
-    "loadFailed": "Impossible de charger les clients"
+    "loadFailed": "Impossible de charger vos prospects",
+    "recent": "{{people}} au cours des 30 derniers jours, dont {{booked}} avec rendez-vous.",
+    "people_one": "{{count}} nouvelle personne vous a contacté",
+    "people_other": "{{count}} nouvelles personnes vous ont contacté"
   },
   "table": {
     "contact": "Contact",
@@ -12,8 +15,8 @@
     "appointments": "Rendez-vous",
     "lastInteraction": "Dernière interaction",
     "messages": "{{count}} messages",
-    "unknownContact": "Client inconnu",
-    "empty": "Aucun client ne correspond",
+    "unknownContact": "Appelant inconnu",
+    "empty": "Aucun prospect ne correspond",
     "status": {
       "blocked": "Bloqué"
     },
@@ -31,12 +34,12 @@
       "unblockConfirm": "Débloquer l'appelant",
       "unblockSuccess": "Contact débloqué.",
       "updateFailed": "Impossible de mettre à jour l'état de blocage.",
-      "deleteContact": "Supprimer le client",
-      "deleteTitle": "Supprimer ce client ?",
-      "deleteDescription": "Ce client sera définitivement retiré de votre liste.",
-      "deleteConfirm": "Supprimer le client",
+      "deleteContact": "Supprimer le prospect",
+      "deleteTitle": "Supprimer ce prospect ?",
+      "deleteDescription": "Cette personne sera définitivement retirée de votre liste.",
+      "deleteConfirm": "Supprimer le prospect",
       "deleteCancel": "Annuler",
-      "deleteFailed": "Le client n'a pas été supprimé. Réessayez.",
+      "deleteFailed": "Le prospect n'a pas été supprimé. Réessayez.",
       "call": "Appeler {{name}}",
       "blockFailed": "L'enregistrement a échoué. Réessayez."
     },
@@ -48,13 +51,13 @@
     "lastSeen": "Dernier contact {{time}}",
     "hiddenNumber": "Numéro masqué",
     "emptySearchHint": "Essayez une partie du nom, du numéro ou du courriel.",
-    "emptyTitle": "Aucun client",
-    "emptyHint": "Les appelants sont ajoutés automatiquement après leur premier appel."
+    "emptyTitle": "Aucun prospect",
+    "emptyHint": "Toutes les personnes qui parlent à votre réceptionniste apparaissent ici, même sans rendez-vous."
   },
   "detail": {
-    "backToList": "Tous les clients",
-    "unknownContact": "Client inconnu",
-    "notFound": "Ce client est introuvable",
+    "backToList": "Tous les prospects",
+    "unknownContact": "Appelant inconnu",
+    "notFound": "Ce prospect est introuvable",
     "notFoundDescription": "Il a peut-être été supprimé ou appartient à une autre entreprise.",
     "metadata": {
       "phone": "Téléphone",
@@ -93,7 +96,8 @@
       "appointmentScheduled": "Rendez-vous",
       "withStaff": "avec {{staff}}",
       "emailInbound": "Vous a écrit",
-      "emailOutbound": "Courriel envoyé"
+      "emailOutbound": "Courriel envoyé",
+      "noSubject": "Sans objet"
     },
     "stats": {
       "calls": "Appels",
@@ -164,11 +168,12 @@
       "createdAt": "Créé le",
       "notSet": "—"
     },
-    "loadFailed": "Impossible de charger ce client",
-    "summary": "{{calls}}, {{visits}}. Client depuis le {{date}}.",
+    "loadFailed": "Impossible de charger ce prospect",
+    "summary": "{{calls}}, {{visits}}. Premier contact le {{date}}.",
     "upcomingTitle": "À venir",
     "historyTitle": "Historique",
-    "visitLine": "{{time}} avec {{staff}}"
+    "visitLine": "{{time}} avec {{staff}}",
+    "firstContact": "Premier contact le {{date}}."
   },
   "pagination": {
     "rowsPerPage": "Lignes par page",
@@ -178,5 +183,53 @@
     "nextPage": "Aller a la page suivante",
     "lastPage": "Aller a la derniere page",
     "goToPage": "Aller a la page {{page}}"
+  },
+  "status": {
+    "needs_reply": "À rappeler",
+    "open": "Sans rendez-vous",
+    "booked": "Rendez-vous pris",
+    "won": "Gagné",
+    "lost": "Perdu",
+    "blocked": "Bloqué"
+  },
+  "source": {
+    "call": "Appel téléphonique",
+    "sms": "SMS",
+    "web_chat": "Clavardage du site",
+    "email": "Courriel",
+    "none": "Ajouté à la main"
+  },
+  "filters": {
+    "label": "Afficher les prospects par statut",
+    "all": "Tous",
+    "needs_reply": "À rappeler",
+    "open": "Sans rendez-vous",
+    "booked": "Rendez-vous pris",
+    "won": "Gagnés",
+    "clear": "Effacer la recherche",
+    "empty": {
+      "needs_reply": "Personne n'attend de réponse",
+      "open": "Tous ont un rendez-vous ou sont classés",
+      "booked": "Aucun prospect avec rendez-vous pour le moment",
+      "won": "Aucun prospect gagné pour le moment"
+    }
+  },
+  "outcome": {
+    "question": "Avez-vous obtenu le contrat ?",
+    "markWon": "Marquer comme gagné",
+    "markLost": "Marquer comme perdu",
+    "reopen": "Rouvrir le prospect",
+    "failed": "L'enregistrement a échoué. Réessayez."
+  },
+  "samePerson": {
+    "title": "Est-ce la même personne ?",
+    "phone": "{{person}} a écrit ce numéro de téléphone dans un courriel.",
+    "name": "{{person}} porte le même nom.",
+    "person": "{{name}} ({{contact}})",
+    "view": "Voir",
+    "combine": "Fusionner",
+    "confirm": "Tout ce qui concerne {{person}} sera regroupé en un seul prospect. Cette action est irréversible, alors fusionnez seulement si vous en êtes sûr.",
+    "done": "Un seul prospect désormais",
+    "failed": "La fusion a échoué. Réessayez."
   }
 }
