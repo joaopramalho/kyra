@@ -21,6 +21,6 @@ describe("LMC exhaustive tenant-isolation acceptance", () => {
     expect(report.runtimeRoles.every((role) => !role.superuser && !role.bypassRls)).toBe(true);
   // This deliberately executes the complete table and route inventory. Keep
   // the assertions exhaustive, but allow slower containerized CI runners to
-  // finish instead of failing a few milliseconds beyond the old 120s limit.
-  }, 180_000);
+  // finish. Nearly all of the time is the development server compiling each route.
+  }, 300_000);
 });
