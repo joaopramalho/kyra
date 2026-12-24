@@ -39,7 +39,6 @@ async function capture(page: Page, name: string, viewport: { width: number; heig
   await page.setViewportSize(viewport);
 }
 
-test.describe.configure({ mode: "serial" });
 let full: PilotWorkspace;
 let empty: PilotWorkspace;
 test.beforeAll(async () => {

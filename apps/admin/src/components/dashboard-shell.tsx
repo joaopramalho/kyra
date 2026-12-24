@@ -281,7 +281,7 @@ function MobileTabBar({ items, openTasks }: { items: NavigationItem[]; openTasks
   const { openMobile, setOpenMobile } = useSidebar();
   const tabs = ["/", "/calls", "/appointments", "/contacts", "/leads"].flatMap((href) => items.find((item) => item.href === href) ?? []).slice(0, 4);
   const active = findActiveHref(items, pathname, view);
-  const cell = "relative flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 text-[11px] font-medium text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:text-primary aria-[current=page]:before:absolute aria-[current=page]:before:inset-x-4 aria-[current=page]:before:top-0 aria-[current=page]:before:h-0.5 aria-[current=page]:before:bg-primary";
+  const cell = "relative flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-1 px-0.5 text-xs font-medium tracking-tight text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset aria-[current=page]:text-primary aria-[current=page]:before:absolute aria-[current=page]:before:inset-x-4 aria-[current=page]:before:top-0 aria-[current=page]:before:h-0.5 aria-[current=page]:before:bg-primary";
   return (
     <nav aria-label={t("sidebar.mobileLabel")} className="z-40 flex shrink-0 border-t bg-card pb-[env(safe-area-inset-bottom)] md:hidden">
       {tabs.map((item) => (

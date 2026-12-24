@@ -100,7 +100,7 @@ function Visit({ visit, onEdit }: { visit: Appointment; onEdit?: (() => void) | 
       <p className={cn("shrink-0 text-[15px] font-semibold tabular-nums sm:w-36", cancelled && "text-muted-foreground line-through")}>{time.formatRange(new Date(visit.startsAt), new Date(visit.endsAt ?? visit.startsAt))}</p>
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <h3 className="ph-mask min-w-0 text-[15px] font-medium break-words">{visit.contactId ? <Link className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${visit.contactId}`}>{name}</Link> : name}</h3>
+          <h3 className="ph-mask min-w-0 text-[15px] font-medium break-words">{visit.contactId ? <Link className="relative before:absolute before:-inset-x-1 before:-inset-y-3 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={`/contacts/${visit.contactId}`}>{name}</Link> : name}</h3>
           <VisitStatusBadge status={visit.status} />
         </div>
         <p className="mt-0.5 text-[15px] break-words">{t("appointments.serviceWithStaff", { service: visit.serviceName, staff: visit.staffName })}</p>

@@ -171,7 +171,7 @@ function SectionHeading({ id, title, href, link }: { id: string; title: string; 
   return (
     <div className="flex items-baseline justify-between gap-4">
       <h2 className="type-section-title" id={id}>{title}</h2>
-      {href ? <Link className="rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={href}>{link}</Link> : null}
+      {href ? <Link className="relative before:absolute before:-inset-x-1 before:-inset-y-3 rounded-sm text-sm font-medium text-primary underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" href={href}>{link}</Link> : null}
     </div>
   );
 }

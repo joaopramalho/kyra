@@ -22,7 +22,7 @@ export function FilterTabs<T extends string>({ label, options, value, onChange, 
       {options.map((option) => (
         <button
           aria-pressed={option.value === value}
-          className="h-9 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background max-md:h-10 max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px]"
+          className="h-9 min-w-10 rounded-full px-3.5 text-sm font-medium text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-foreground aria-pressed:text-background max-md:h-10 max-md:flex-auto max-md:rounded-xl max-md:px-1.5 max-md:text-[13px]"
           key={option.value} onClick={() => onChange(option.value)} type="button"
         >
           {option.label}
