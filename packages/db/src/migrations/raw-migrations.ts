@@ -112,6 +112,18 @@ export function concurrentIndexName(contents: string): string | undefined {
   return CONCURRENT_INDEX_DIRECTIVE.exec(contents)?.[1];
 }
 
+const STATEMENT_BY_STATEMENT_DIRECTIVE = /^-- lobbystack:statement-by-statement$/m;
+
+/**
+ * Statements of a file that must not run as one transaction, because holding
+ * every table's lock until the last statement would stop live traffic. Such a
+ * file has to be safe to run again from the start.
+ */
+export function separateStatements(contents: string): string[] | undefined {
+  if (!STATEMENT_BY_STATEMENT_DIRECTIVE.test(contents)) return undefined;
+  return contents.split(/^--> statement-breakpoint$/m).map((statement) => statement.trim()).filter(Boolean);
+}
+
 export const RAW_MIGRATIONS = [ROLE_MIGRATION, ...SCHEMA_MIGRATIONS] as const;
 
 // The migration journal was introduced after 0052. Databases that predate the
