@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { createPilotWorkspace, type PilotWorkspace } from "./fixtures/pilot-workspace";
+import { pageProblems } from "./fixtures/page-problems";
 import { isolateAuthRateLimit } from "./fixtures/email-verification";
 
 /** Runs against the real API and database in pilot mode, which is how clients use the app. */
@@ -61,9 +62,10 @@ for (const viewport of viewports) {
       await settle(page);
       const width = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, ...[...document.querySelectorAll("[data-slot=sidebar-inset], main")].map((element) => element.scrollWidth)));
       expect(width, `${name} is wider than a ${viewport.width}px screen`).toBeLessThanOrEqual(viewport.width + 1);
+      problems.push(...(await pageProblems(page, viewport.name === "mobile")).map((problem) => `${name}: ${problem}`));
       await capture(page, `${name}-${viewport.name}`, size);
     }
-    expect(problems).toEqual([]);
+    expect(problems, problems.join("\n")).toEqual([]);
   });
 
   test(`search on ${viewport.name}`, async ({ page, baseURL }) => {
@@ -75,9 +77,36 @@ for (const viewport of viewports) {
     await page.getByRole("button", { name: /^Search/ }).filter({ visible: true }).click();
     await page.waitForTimeout(600);
     await capture(page, `search-open-${viewport.name}`, size, false);
-    await page.keyboard.type("mar");
-    await page.waitForTimeout(1200);
+    const box = page.getByRole("combobox");
+    const options = page.getByRole("option");
+    await box.fill("mar");
+    await expect(options.filter({ hasText: "Maria Alvarez" }).first()).toBeVisible();
+    await expect(page.getByRole("group", { name: "Calls" }).getByRole("option").first()).toBeVisible();
     await capture(page, `search-results-${viewport.name}`, size, false);
+    expect(await pageProblems(page, viewport.name === "mobile")).toEqual([]);
+
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowDown");
+    await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+    await box.fill("(305) 555-0142");
+    await expect(options.first()).toContainText("Maria Alvarez");
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/contacts\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+
+    await page.keyboard.press("Control+k");
+    await box.fill("opening hours");
+    await expect(options.first()).toBeVisible();
+    await page.keyboard.press("Enter");
+    await expect(page).toHaveURL(/\/settings\/business/);
+    await expect(page.locator("#business-hours")).toBeInViewport();
+
+    await page.keyboard.press("Control+k");
+    await box.fill("zzzz");
+    await expect(options).toHaveCount(0);
+    await capture(page, `search-none-${viewport.name}`, size, false);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 }
 
@@ -99,9 +128,11 @@ test("dark theme and French", async ({ page, baseURL }) => {
   await page.setViewportSize(size);
   await signIn(page, full, baseURL!);
   await page.emulateMedia({ colorScheme: "dark" });
+  const problems: string[] = [];
   for (const [name, path] of pages) {
     await page.goto(path);
     await settle(page);
+    problems.push(...(await pageProblems(page, false)).map((problem) => `dark ${name}: ${problem}`));
     await capture(page, `dark-${name}`, size);
   }
   await page.emulateMedia({ colorScheme: "light" });
@@ -111,4 +142,5 @@ test("dark theme and French", async ({ page, baseURL }) => {
     await settle(page);
     await capture(page, `fr-${name}`, size);
   }
+  expect(problems, problems.join("\n")).toEqual([]);
 });
