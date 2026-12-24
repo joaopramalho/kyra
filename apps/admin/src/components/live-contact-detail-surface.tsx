@@ -24,6 +24,7 @@ import { selectActiveBusiness } from "@/lib/active-business";
 import { formatRelativeTime } from "@/lib/locale";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { requestJson, requestStatus } from "@/lib/request-json";
+import { usePageTitle } from "@/lib/use-page-title";
 
 type Business = { businessId: string; name: string; active: boolean; role: string };
 type Detail = {
@@ -57,6 +58,7 @@ function dateTime(value: string, locale: string, dateOnly = false): string {
 
 export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   const { i18n, t } = useTranslation("contacts");
+  usePageTitle(t("page.title"));
   const router = useRouter();
   const queryClient = useQueryClient();
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);

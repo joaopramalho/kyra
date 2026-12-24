@@ -1,5 +1,6 @@
 "use client";
 
+import { usePageTitle } from "@/lib/use-page-title";
 import Link from "next/link";
 import { useContext, useEffect, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
@@ -97,6 +98,7 @@ function ProblemsView({ pilotMode }: { pilotMode: boolean }) {
 
 function HomeView({ pilotMode }: { pilotMode: boolean }) {
   const { t } = useTranslation("dashboard");
+  usePageTitle(t("home.title"));
   const queryClient = useQueryClient();
   const { businessId: pilotBusinessId } = useContext(PilotDashboardContext);
   const canTest = useSyncExternalStore(subscribeTestCallStarter, () => getTestCallStarter() !== null, () => false);

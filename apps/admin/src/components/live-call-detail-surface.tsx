@@ -21,6 +21,7 @@ import { classifyCall, describeCall } from "@/lib/call-outcome";
 import { formatCallDuration } from "@/lib/duration";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { requestJson, requestStatus } from "@/lib/request-json";
+import { usePageTitle } from "@/lib/use-page-title";
 import { cn } from "@/lib/utils";
 
 type Business = { businessId: string; active: boolean };
@@ -38,6 +39,7 @@ type Detail = {
 
 export function LiveCallDetailSurface({ callId }: { callId: string }) {
   const { i18n, t } = useTranslation("calls");
+  usePageTitle(t("page.title"));
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const businessId = selectActiveBusiness(businesses.data?.businesses)?.businessId;
   const detail = useQuery({
