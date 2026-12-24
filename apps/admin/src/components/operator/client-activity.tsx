@@ -1,6 +1,6 @@
 import type { ManagedClientWorkspace } from "@lobbystack/domain";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/status-pill";
 import { Surface } from "@/components/ui/surface";
 import { classifyCall } from "@/lib/call-outcome";
 import { formatCallDuration } from "@/lib/duration";
@@ -47,7 +47,7 @@ export function ClientActivity({ workspace, phoneAssigned, serviceStatus, locale
             return (
               <li className="flex items-center justify-between gap-4 px-5 py-3 text-sm" key={call.id}>
                 <div><p className="font-medium"><LocalTime value={call.startedAt} /></p><p className="text-muted-foreground">{length ?? t("activity.noDuration")}</p></div>
-                <Badge variant={outcome === "failed" ? "destructive" : outcome === "booked" ? "secondary" : "outline"}>{t(`activity.outcome.${outcome}`)}</Badge>
+                <StatusPill tone={outcome === "failed" ? "danger" : outcome === "booked" ? "success" : "quiet"}>{t(`activity.outcome.${outcome}`)}</StatusPill>
               </li>
             );
           })}</ul> : <Empty>{t("activity.noCalls")}</Empty>}

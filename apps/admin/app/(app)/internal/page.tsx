@@ -8,7 +8,7 @@ import { LocalTime } from "@/components/operator/local-time";
 import { ProblemList } from "@/components/operator/problem-list";
 import { WaitingClient } from "@/components/operator/waiting-client";
 import { PageHeader } from "@/components/page-header";
-import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/status-pill";
 import { buttonVariants } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { getAppDatabase } from "@/lib/api-helpers";
@@ -53,7 +53,7 @@ export default async function SuperAdminOverviewPage() {
         title={t("home.title")}
       />
 
-      <div className={cn("flex items-center gap-2.5 text-sm", service === "healthy" ? "text-muted-foreground" : service === "offline" ? "rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 font-medium text-destructive" : "rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 font-medium")} role="status">
+      <div className={cn("flex items-center gap-2.5 text-sm", service === "healthy" ? "text-muted-foreground" : service === "offline" ? "rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 font-medium text-destructive" : "rounded-xl border border-warning-bright/40 bg-warning-bright/10 px-4 py-3 font-medium")} role="status">
         {service === "healthy" ? <CircleCheck aria-hidden="true" className="size-4 shrink-0 text-success" /> : <CircleAlert aria-hidden="true" className="size-4 shrink-0" />}
         {t(`home.service.${service}`)}
       </div>
@@ -89,7 +89,7 @@ export default async function SuperAdminOverviewPage() {
             {[...workers.workers, ...workers.historicalWorkers.slice(0, 5)].map((worker) => (
               <div className="flex items-center justify-between gap-4 px-5 py-3" key={String(worker.worker_instance_id)}>
                 <div><p className="font-medium">{String(worker.service)}</p><p className="text-muted-foreground">{t("home.service.lastSeen")} <LocalTime value={new Date(String(worker.heartbeat_at))} /> · {t("home.service.jobs", { count: Number(worker.active_jobs) })}</p></div>
-                <Badge variant={worker.health_status === "offline" ? "destructive" : "outline"}>{t(`home.service.state.${String(worker.health_status)}`)}</Badge>
+                <StatusPill tone={worker.health_status === "offline" ? "danger" : "quiet"}>{t(`home.service.state.${String(worker.health_status)}`)}</StatusPill>
               </div>
             ))}
             {workers.workers.length + workers.historicalWorkers.length === 0 ? <p className="px-5 py-4 text-muted-foreground">{t("home.service.unknown")}</p> : null}
@@ -99,7 +99,7 @@ export default async function SuperAdminOverviewPage() {
             {deliveries.length === 0 ? <p className="px-5 py-4 text-muted-foreground">{t("home.alerts.empty")}</p> : deliveries.map((delivery) => (
               <div className="flex items-center justify-between gap-4 px-5 py-3" key={delivery.id}>
                 <div className="min-w-0"><p className="truncate">{t(`home.alerts.${delivery.eventType === "recovery" ? "recovery" : "opened"}`)}, {delivery.businessId ? names.get(delivery.businessId) ?? t("common.unknown") : t("problem.platform")}</p><p className="text-muted-foreground"><LocalTime value={delivery.updatedAt} /></p></div>
-                <Badge variant={delivery.status === "failed" ? "destructive" : "outline"}>{t(`home.alerts.${delivery.status === "sent" ? "sent" : delivery.status === "failed" ? "failed" : "pending"}`)}</Badge>
+                <StatusPill tone={delivery.status === "failed" ? "danger" : "quiet"}>{t(`home.alerts.${delivery.status === "sent" ? "sent" : delivery.status === "failed" ? "failed" : "pending"}`)}</StatusPill>
               </div>
             ))}
           </Surface>

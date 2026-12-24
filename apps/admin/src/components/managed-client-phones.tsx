@@ -57,7 +57,7 @@ export function ManagedClientPhones({ tenantId, numbers, voiceEnabled, clientAct
             <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between" key={number.id}>
               <div className="min-w-0 text-sm">
                 <p className="type-item-title tabular-nums">{display(number.e164)}</p>
-                <p className="mt-0.5 flex items-center gap-2 text-muted-foreground"><span aria-hidden="true" className={`size-2 rounded-full ${blocked ? "bg-amber-500" : "bg-success"}`} />{blocked ? <>{t("phone.notReady")}: {t(`phone.${blocked}`)}</> : t("phone.ready")}</p>
+                <p className="mt-0.5 flex items-center gap-2 text-muted-foreground"><span aria-hidden="true" className={`size-2 rounded-full ${blocked ? "bg-warning-bright" : "bg-success"}`} />{blocked ? <>{t("phone.notReady")}: {t(`phone.${blocked}`)}</> : t("phone.ready")}</p>
                 <p className="mt-0.5 break-all text-muted-foreground">{t("phone.twilioId", { id: number.providerPhoneId ?? t("common.unknown") })}</p>
               </div>
               <div className="flex flex-wrap items-center gap-5 text-sm">

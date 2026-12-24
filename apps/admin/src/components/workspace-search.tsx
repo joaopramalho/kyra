@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { keepPreviousData, skipToken, useQuery } from "@tanstack/react-query";
 import { ArrowRight, CalendarDays, CornerDownLeft, ListFilter, LoaderCircle, Mail, Phone, Plus, Search, SlidersHorizontal, UserRound, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -19,6 +19,7 @@ import type { LeadRow } from "../../../../packages/domain/src/server/leads";
 import { CallResultBadge, type CallSummary } from "./call-row";
 import { LeadStatusBadge } from "./lead-status";
 import { VisitStatusBadge } from "./visit-status";
+import { Key, SearchShortcutKey } from "./search-shortcut";
 import { Button } from "./ui/button";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "./ui/dialog";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
@@ -32,9 +33,6 @@ type Group = { id: string; title: string; results: Result[] };
 
 const SHOWN = 5;
 const SearchContext = createContext<() => void>(() => undefined);
-
-const noSubscription = () => () => undefined;
-const isApple = () => /mac|iphone|ipad/i.test(navigator.platform);
 
 /** Owns the one search dialog, so the shortcut works wherever the buttons are. */
 export function WorkspaceSearchProvider({ links, businessId, children }: { links: Destination[]; businessId: string | undefined; children: ReactNode }) {
@@ -73,7 +71,6 @@ export function WorkspaceSearchProvider({ links, businessId, children }: { links
 export function WorkspaceSearchButton({ variant = "field" }: { variant?: "field" | "icon" }) {
   const { t } = useTranslation("nav");
   const show = useContext(SearchContext);
-  const apple = useSyncExternalStore(noSubscription, isApple, () => true);
   if (variant === "icon") {
     return (
       <Tooltip>
@@ -90,13 +87,9 @@ export function WorkspaceSearchButton({ variant = "field" }: { variant?: "field"
     >
       <Search aria-hidden="true" className="size-4" />
       <span className="flex-1 text-start">{t("search.open")}</span>
-      <Key>{apple ? "⌘K" : "Ctrl K"}</Key>
+      <SearchShortcutKey />
     </button>
   );
-}
-
-function Key({ children }: { children: ReactNode }) {
-  return <kbd aria-hidden="true" className="flex h-6 min-w-6 items-center justify-center rounded-md border bg-muted px-1.5 font-sans text-xs text-muted-foreground [&_svg]:size-3">{children}</kbd>;
 }
 
 function SearchPanel({ links, businessId, onClose }: { links: Destination[]; businessId: string | undefined; onClose: () => void }) {

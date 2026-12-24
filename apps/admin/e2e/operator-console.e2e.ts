@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
 import { isolateAuthRateLimit } from "./fixtures/email-verification";
+import { pageProblems } from "./fixtures/page-problems";
 import { createOperatorConsole, type OperatorConsole } from "./fixtures/operator-clients";
 
 /** One operator looking after twenty made-up clients, against the real API and database in pilot mode. */
@@ -56,10 +57,12 @@ for (const [device, viewport] of [["desktop", desktop], ["mobile", mobile]] as c
         .filter((element) => element.getBoundingClientRect().right > limit + 1 && !element.closest(".overflow-x-auto")).slice(0, 4)
         .map((element) => `${element.tagName.toLowerCase()}.${element.getAttribute("class") ?? ""}`), viewport.width)).map((element) => `${name}: ${element}`));
       await expect(page.locator("body")).not.toContainText(/kyra/i);
+      problems.push(...(await pageProblems(page, device === "mobile")).map((problem) => `${name}: ${problem}`));
+      await expect(page, name).toHaveTitle(/ · Lead My Company$/);
       await picture(page, `${device}-${name}`);
     }
     expect(wide, "wider than the screen").toEqual([]);
-    expect(problems).toEqual([]);
+    expect(problems, problems.join("\n")).toEqual([]);
   });
 }
 
@@ -130,8 +133,14 @@ test("dark theme and French", async ({ page, baseURL }) => {
   test.setTimeout(90_000);
   await page.setViewportSize(desktop);
   await page.emulateMedia({ colorScheme: "dark" });
-  for (const [name, path] of pages().filter(([name]) => ["overview", "clients", "setup", "phone", "activity"].includes(name))) { await open(page, path); await picture(page, `dark-${name}`); }
+  const problems: string[] = [];
+  for (const [name, path] of pages().filter(([name]) => ["overview", "clients", "setup", "phone", "activity"].includes(name))) {
+    await open(page, path);
+    problems.push(...(await pageProblems(page, false)).map((problem) => `dark ${name}: ${problem}`));
+    await picture(page, `dark-${name}`);
+  }
   await page.emulateMedia({ colorScheme: "light" });
   await page.context().addCookies([{ name: "lobbystack.locale", value: "fr", url: baseURL! }]);
   for (const [name, path] of pages().filter(([name]) => ["overview", "clients", "setup", "details"].includes(name))) { await open(page, path); await picture(page, `fr-${name}`); }
+  expect(problems, problems.join("\n")).toEqual([]);
 });

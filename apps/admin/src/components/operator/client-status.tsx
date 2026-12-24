@@ -2,14 +2,16 @@
 
 import { useTranslation } from "react-i18next";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusPill, type StatusTone } from "@/components/status-pill";
 import type { BoardClient } from "@/lib/client-board";
 import { cn } from "@/lib/utils";
 
+const tones: Record<string, StatusTone> = { draft: "open", active: "success", paused: "quiet", error: "danger" };
+
 export function ClientStatusBadge({ status }: { status: string }) {
   const { t } = useTranslation("internal");
-  const known = ["draft", "active", "paused", "error"].includes(status) ? status : "draft";
-  return <Badge className={known === "active" ? "bg-success-soft text-success" : undefined} variant={known === "error" ? "destructive" : known === "active" ? "secondary" : "outline"}>{t(`status.${known}`)}</Badge>;
+  const known = status in tones ? status : "draft";
+  return <StatusPill tone={tones[known]!}>{t(`status.${known}`)}</StatusPill>;
 }
 
 export function useStepLabel() {
@@ -23,8 +25,8 @@ export function useStepLabel() {
 /** Who has to act: solid for you, hollow for the client, green when nothing is owed. */
 export function StepDot({ client }: { client: Pick<BoardClient, "step" | "waitingOn" | "managed"> }) {
   return <span aria-hidden="true" className={cn("mt-1.5 size-2 shrink-0 rounded-full",
-    client.waitingOn === "operator" ? (client.step === "resolve_problem" || client.step === "calendar_broken" || client.step === "limit_reached" ? "bg-destructive" : "bg-amber-500")
-      : client.waitingOn === "client" ? "border-2 border-amber-500"
+    client.waitingOn === "operator" ? (client.step === "resolve_problem" || client.step === "calendar_broken" || client.step === "limit_reached" ? "bg-destructive" : "bg-warning-bright")
+      : client.waitingOn === "client" ? "border-2 border-warning-bright"
         : client.step === "none" && client.managed ? "bg-success" : "bg-muted-foreground/40")} />;
 }
 
@@ -33,7 +35,7 @@ export function UsageBar({ used, limit, warningPercent, label }: { used: number;
   const share = limit === 0 ? 1 : used / limit;
   return (
     <span aria-label={label} aria-valuemax={100} aria-valuemin={0} aria-valuenow={Math.min(100, Math.round(share * 100))} className="block h-1.5 w-full overflow-hidden rounded-full bg-muted" role="progressbar">
-      <span className={cn("block h-full rounded-full", share >= 1 ? "bg-destructive" : share * 100 >= warningPercent ? "bg-amber-500" : "bg-primary")} style={{ width: `${Math.min(100, share * 100)}%` }} />
+      <span className={cn("block h-full rounded-full", share >= 1 ? "bg-destructive" : share * 100 >= warningPercent ? "bg-warning-bright" : "bg-primary")} style={{ width: `${Math.min(100, share * 100)}%` }} />
     </span>
   );
 }

@@ -6,6 +6,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Search } from "lucide-react";
 
+import { SearchShortcutKey } from "@/components/search-shortcut";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -51,8 +52,8 @@ export function ClientSearch() {
   }
 
   return <>
-    <Button aria-label={t("search.open")} className="text-muted-foreground" onClick={() => { setTerm(""); setOpen(true); }} type="button" variant="outline">
-      <Search aria-hidden="true" /><span className="hidden lg:inline">{t("search.open")}</span><kbd className="hidden font-sans text-xs lg:inline">⌘K</kbd>
+    <Button aria-label={t("search.open")} aria-keyshortcuts="Meta+K Control+K" className="text-muted-foreground" onClick={() => { setTerm(""); setOpen(true); }} type="button" variant="outline">
+      <Search aria-hidden="true" /><span className="hidden lg:inline">{t("search.open")}</span><span className="hidden lg:inline"><SearchShortcutKey /></span>
     </Button>
     <Dialog onOpenChange={setOpen} open={open}>
       <DialogContent>

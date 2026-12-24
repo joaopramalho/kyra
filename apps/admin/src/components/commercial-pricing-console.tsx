@@ -10,7 +10,7 @@ import {
 } from "@lobbystack/contracts";
 import type { estimateForCommercialReview, listCommercialReferralsForReview } from "@lobbystack/domain";
 import { initialUsageDraft, pricingJson, PricingUsageFields, usageDraftFromInputs, usageFromDraft, type UsageDraft } from "@/components/commercial-referral-fields";
-import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
@@ -184,7 +184,7 @@ function ReviewCalculator({ settingsVersion, referral, onOffer }: { settingsVers
 
   return <div className="space-y-5">
     {referral && <div className="space-y-1 rounded-lg border p-4">
-      <div className="flex flex-wrap items-center gap-3"><h3 className="font-semibold">{referral.businessName}</h3><Badge variant="outline">{t(`pricing.statuses.${referral.status}`)}</Badge></div>
+      <div className="flex flex-wrap items-center gap-3"><h3 className="font-semibold">{referral.businessName}</h3><StatusPill tone="neutral">{t(`pricing.statuses.${referral.status}`)}</StatusPill></div>
       <p className="break-words text-sm text-muted-foreground">{referral.contactName} · {referral.email} · {referral.phone} · {referral.industry}</p>
       <p className="text-sm text-muted-foreground">{t("internal:pricing.internal.attributed", { code: referral.referralCode })}</p>
       {referral.tenantId && <Link className="text-sm underline" href={`/internal/clients/${referral.tenantId}?tab=money`}>{t("internal:pricing.internal.actual")}</Link>}

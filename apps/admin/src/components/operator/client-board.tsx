@@ -6,6 +6,7 @@ import { useDeferredValue, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Plus } from "lucide-react";
 
+import { FilterTabs } from "@/components/filter-tabs";
 import { EmptyState } from "@/components/load-error";
 import { SearchField } from "@/components/search-field";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -58,17 +59,10 @@ export function ClientBoard({ clients }: { clients: BoardClient[] }) {
           </NativeSelect>
         </label>
       </div>
-      <div aria-label={t("board.views")} className="-mx-4 flex gap-1 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-0" role="group">
-        {BOARD_VIEWS.map((value) => (
-          <button
-            aria-pressed={view === value}
-            className="flex h-9 shrink-0 items-center gap-2 rounded-full px-3.5 text-sm font-medium text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring aria-pressed:bg-primary aria-pressed:text-primary-foreground"
-            key={value} onClick={() => change({ view: value })} type="button"
-          >
-            {t(`board.view.${value}`)}<span className="tabular-nums opacity-70">{found.filter((client) => inBoardView(client, value)).length}</span>
-          </button>
-        ))}
-      </div>
+      <FilterTabs
+        label={t("board.views")} onChange={(value) => change({ view: value })} value={view}
+        options={BOARD_VIEWS.map((value) => ({ value, label: t(`board.view.${value}`), count: found.filter((client) => inBoardView(client, value)).length, keepCount: true }))}
+      />
       {shown.length === 0 ? (
         <EmptyState action={<Button onClick={() => change({ search: "", view: "all" })} type="button" variant="outline">{t("board.clear")}</Button>} title={t("board.noMatchTitle")}>{t("board.noMatchBody")}</EmptyState>
       ) : (

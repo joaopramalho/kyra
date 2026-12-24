@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
-import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/status-pill";
 import { Button } from "@/components/ui/button";
 import { requestJson } from "@/lib/request-json";
 import { LocalTime } from "./local-time";
@@ -38,8 +38,8 @@ export function ProblemList({ problems, showClient = false }: { problems: Proble
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                 <p className="type-item-title">{t(`problem.kind.${kind}.title`)}</p>
-                <Badge variant={severity === "critical" || severity === "error" ? "destructive" : "outline"}>{t(`problem.severity.${severity}`)}</Badge>
-                {seen ? <Badge variant="outline">{t("problem.seenBadge")}</Badge> : null}
+                <StatusPill tone={severity === "critical" || severity === "error" ? "danger" : "neutral"}>{t(`problem.severity.${severity}`)}</StatusPill>
+                {seen ? <StatusPill tone="quiet">{t("problem.seenBadge")}</StatusPill> : null}
               </div>
               <p className="mt-0.5 max-w-prose text-sm leading-6 text-muted-foreground">{t(`problem.kind.${kind}.help`)}</p>
               <p className="mt-1 flex flex-wrap gap-x-3 text-sm text-muted-foreground">

@@ -38,6 +38,6 @@ export function isTerminalReadError(error: unknown): boolean {
  */
 export function saveErrorMessage(error: unknown, fallback: string, language: string): string {
   const status = requestStatus(error);
-  const explained = status !== undefined && [400, 402, 409, 422, 429].includes(status);
+  const explained = status !== undefined && [400, 402, 409, 413, 422, 429].includes(status);
   return explained && language.startsWith("en") && error instanceof Error && error.message ? error.message : fallback;
 }

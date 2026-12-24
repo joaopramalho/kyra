@@ -13,12 +13,14 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Surface } from "@/components/ui/surface";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { requestJson } from "@/lib/request-json";
+import { usePageTitle } from "@/lib/use-page-title";
 import { ClientStatusBadge } from "./client-status";
 import { ClientClock } from "./local-time";
 
 export function ClientHeader({ client }: { client: { id: string; name: string; status: string; ownerEmail: string; phone: string | null; timezone: string; canActivate: boolean } }) {
   const { t, i18n } = useTranslation("internal");
   const router = useRouter();
+  usePageTitle(t("board.title"));
   const [confirming, setConfirming] = useState(false);
   const [pending, setPending] = useState(false);
   const [captureToken, setCaptureToken] = useState<string | null>(null);

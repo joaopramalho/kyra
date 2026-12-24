@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import type { ManagedClientReadiness, ManagedOnboardingItem } from "@lobbystack/domain";
 
 import { LocalTime } from "@/components/operator/local-time";
-import { Badge } from "@/components/ui/badge";
+import { StatusPill } from "@/components/status-pill";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Surface } from "@/components/ui/surface";
@@ -88,7 +88,7 @@ export function ManagedClientSetup({ readiness, ownerEmail, invitation, phoneAss
                 {done ? <CheckCircle2 aria-label={t("setup.done")} className="mt-0.5 size-5 shrink-0 text-success" role="img" /> : <Circle aria-label={t("setup.todo")} className="mt-0.5 size-5 shrink-0 text-muted-foreground/60" role="img" />}
                 <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
                   <div className="min-w-0">
-                    <p className={cn("type-item-title flex flex-wrap items-center gap-2", done && "font-normal")}>{t(`setup.item.${key}.title`)}{done ? null : <Badge variant="outline">{t(`setup.${who}`)}</Badge>}</p>
+                    <p className={cn("type-item-title flex flex-wrap items-center gap-2", done && "font-normal")}>{t(`setup.item.${key}.title`)}{done ? null : <StatusPill tone="quiet">{t(`setup.${who}`)}</StatusPill>}</p>
                     {done ? null : <p className="mt-0.5 text-sm leading-6 text-muted-foreground">{t(`setup.item.${key}.help`)}</p>}
                     {extra ? <div className="mt-0.5 text-sm leading-6 text-muted-foreground">{extra}</div> : null}
                   </div>
