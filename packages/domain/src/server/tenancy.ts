@@ -7,7 +7,7 @@ import { businessInvitations, businessMemberships, businesses, receptionistProfi
 import { defaultAppointmentChangePolicy, normalizeAuthEmail } from "@lobbystack/shared";
 
 import type { AuthzRole } from "@lobbystack/contracts";
-import { hasMinimumRole, requireBusinessAdmin, requireBusinessMembership } from "../authz";
+import { AuthorizationError, hasMinimumRole, requireBusinessAdmin, requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 
 export type BusinessRole = "business_owner" | "business_admin" | "scheduler" | "viewer";
@@ -273,11 +273,13 @@ export async function updateMemberRole(
   input: { userId: string; businessId: string; membershipId: string; role: Exclude<BusinessRole, "business_owner"> },
 ): Promise<void> {
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
+    const actor = await requireBusinessAdmin(tx, input);
     const membership = (await tx.select({ userId: businessMemberships.userId, role: businessMemberships.role }).from(businessMemberships).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active"))).limit(1))[0];
     if (!membership) throw Object.assign(new Error("Membership not found."), { status: 404 });
     if (membership.role === "business_owner") {
-      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active")));
+      if (!hasMinimumRole(actor.role, "business_owner")) throw new AuthorizationError("Only an owner can change another owner.");
+      // Locked, so two owners can't remove each other at the same moment.
+      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active"))).orderBy(businessMemberships.id).for("update");
       if (owners.length <= 1) throw Object.assign(new Error("The final owner cannot be changed."), { status: 409 });
     }
     await tx.update(businessMemberships).set({ role: input.role, updatedAt: new Date() }).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active")));
@@ -289,11 +291,13 @@ export async function removeMember(
   input: { userId: string; businessId: string; membershipId: string },
 ): Promise<void> {
   await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
-    await requireBusinessAdmin(tx, input);
+    const actor = await requireBusinessAdmin(tx, input);
     const membership = (await tx.select({ role: businessMemberships.role }).from(businessMemberships).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active"))).limit(1))[0];
     if (!membership) throw Object.assign(new Error("Membership not found."), { status: 404 });
     if (membership.role === "business_owner") {
-      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active")));
+      if (!hasMinimumRole(actor.role, "business_owner")) throw new AuthorizationError("Only an owner can change another owner.");
+      // Locked, so two owners can't remove each other at the same moment.
+      const owners = await tx.select({ id: businessMemberships.id }).from(businessMemberships).where(and(eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.role, "business_owner"), eq(businessMemberships.status, "active"))).orderBy(businessMemberships.id).for("update");
       if (owners.length <= 1) throw Object.assign(new Error("The final owner cannot be removed."), { status: 409 });
     }
     await tx.update(businessMemberships).set({ status: "removed", updatedAt: new Date() }).where(and(eq(businessMemberships.id, input.membershipId), eq(businessMemberships.businessId, input.businessId), eq(businessMemberships.status, "active")));

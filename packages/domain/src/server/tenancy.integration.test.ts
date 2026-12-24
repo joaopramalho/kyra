@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
-import { businessHours, createDatabaseClient, services, staff, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
+import { businesses, businessHours, businessMemberships, createDatabaseClient, services, staff, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
 import { findAvailability } from "./booking";
-import { createBusiness } from "./tenancy";
+import { createBusiness, removeMember, updateMemberRole } from "./tenancy";
 
 // Explicit opt-in only; never fall back to DATABASE_URL or load an env file.
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -46,6 +46,28 @@ describe.skipIf(!client)("createBusiness", () => {
       // Tuesday 2030-01-08 at 09:00 in Toronto.
       const slots = await findAvailability({ db: tx as unknown as Database }, { businessId, serviceId: service!.id, startsAt: "2030-01-08T14:00:00.000Z", timezone: "America/Toronto" });
       expect(slots.length).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe.skipIf(!client)("member roles", () => {
+  it("lets only an owner change another owner, and never the last one", async () => {
+    await rollbackTest(async (tx) => {
+      const context = { db: tx as unknown as Database };
+      const businessId = randomUUID();
+      await tx.insert(businesses).values({ id: businessId, slug: businessId, name: "Roles", timezone: "UTC", businessType: "test" });
+      const member = async (role: string) => {
+        const userId = randomUUID();
+        await tx.insert(users).values({ id: userId, email: `${userId}@example.invalid`, normalizedEmail: `${userId}@example.invalid` });
+        const [row] = await tx.insert(businessMemberships).values({ businessId, userId, role }).returning({ id: businessMemberships.id });
+        return { userId, membershipId: row!.id };
+      };
+      const [owner, partner, admin, helper] = [await member("business_owner"), await member("business_owner"), await member("business_admin"), await member("viewer")];
+      await expect(removeMember(context, { businessId, userId: admin.userId, membershipId: partner.membershipId })).rejects.toMatchObject({ status: 403 });
+      await expect(updateMemberRole(context, { businessId, userId: admin.userId, membershipId: partner.membershipId, role: "viewer" })).rejects.toMatchObject({ status: 403 });
+      await updateMemberRole(context, { businessId, userId: admin.userId, membershipId: helper.membershipId, role: "scheduler" });
+      await removeMember(context, { businessId, userId: owner.userId, membershipId: partner.membershipId });
+      await expect(removeMember(context, { businessId, userId: owner.userId, membershipId: owner.membershipId })).rejects.toMatchObject({ status: 409 });
     });
   });
 });
