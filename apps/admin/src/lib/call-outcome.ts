@@ -23,6 +23,12 @@ export function formatCallDispositionSummary(
   if (normalized.includes("transfer_busy")) {
     return t("outcome.transferBusy");
   }
+  if (normalized.includes("transfer_no_answer")) {
+    return t("outcome.transferUnanswered");
+  }
+  if (normalized.includes("transfer_outcome_unknown")) {
+    return t("outcome.transferUnconfirmed");
+  }
   if (normalized.includes("transfer_")) {
     return t("outcome.transferFailed");
   }

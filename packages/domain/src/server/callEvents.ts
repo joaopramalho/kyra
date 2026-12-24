@@ -107,12 +107,13 @@ export function buildCallEvents(call: CallRow): CallEvent[] {
     events.push({
       key: "transferred",
       labelKey: call.transferState === "completed" || call.status === "transferred" ? "detail.events.transferred"
-        : call.transferState === "outcome_unknown" || call.transferState === "timed_out" ? "detail.events.transferUnconfirmed"
+        : call.transferState === "unanswered" ? "detail.events.transferUnanswered"
+        : ["outcome_unknown", "timed_out", "unconfirmed"].includes(call.transferState) ? "detail.events.transferUnconfirmed"
           : "detail.events.transferRequested",
       timestamp: null,
       reached: true,
       isFinal: false,
-      failed: /failed|busy|unavailable|limit_reached|released/.test(call.transferState),
+      failed: /failed|busy|unanswered|unavailable|limit_reached|released/.test(call.transferState),
     });
   }
 

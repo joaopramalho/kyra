@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vi } from "vitest";
 
 import type { JobEnvelope } from "@lobbystack/contracts";
-import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteSentProductEventsBefore, expireProspectDemos, generateAffiliatePayoutRun, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markNotificationSent, loadLiveCallForPricing, recordCallProviderPricing, recordProductEvent, recordSmsProviderPricing, reconcileBillingProviderEvent, releaseNotificationDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep } from "@lobbystack/domain";
+import { claimAppointmentChangeOtp, claimBillingCheckoutRequest, claimNotificationDelivery, countPublishableOutboxMessages, deleteCallRecording, deleteCallRecordingForRetention, deleteSentProductEventsBefore, expireProspectDemos, generateAffiliatePayoutRun, loadAppointmentChangeOtpTarget, loadBillingCheckoutRequest, loadBillingUsageEvent, loadPendingProductEvents, markAppointmentChangeOtpSent, markBillingCheckoutCreated, markBillingCheckoutFailed, markBillingUsageSynced, markNotificationSent, loadLiveCallForPricing, recordCallProviderPricing, recordProductEvent, recordSmsProviderPricing, reconcileBillingProviderEvent, releaseNotificationDelivery, resolveNotificationDelivery, runPrivacyRetentionSweep, loadUnsettledLiveTransfer, settleLiveTransfer, getCachedBusinessSnapshot } from "@lobbystack/domain";
 import { claimOperatorNotificationDelivery, loadOperatorNotificationDelivery, markOperatorNotificationSent, queueDailyOperatorSummaries } from "@lobbystack/domain";
 import { cancelRetiredPhoneVerificationSend, queueOnboardingFollowupEmail } from "@lobbystack/domain";
 import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisioning } from "@lobbystack/domain";
@@ -44,6 +44,9 @@ vi.mock("@lobbystack/domain", async (importOriginal) => {
     markNotificationSent: vi.fn(),
     recordCallProviderPricing: vi.fn(),
     loadLiveCallForPricing: vi.fn(),
+    loadUnsettledLiveTransfer: vi.fn(),
+    settleLiveTransfer: vi.fn(),
+    getCachedBusinessSnapshot: vi.fn(),
     recordProductEvent: vi.fn(),
     recordSmsProviderPricing: vi.fn(),
     reconcileBillingProviderEvent: vi.fn(),
@@ -86,7 +89,7 @@ function notificationJob(payload: Record<string, unknown>): JobEnvelope {
   };
 }
 
-function pricingJob(type: "sms.syncPrice" | "call.syncPrice", payload: Record<string, unknown>): JobEnvelope {
+function pricingJob(type: "sms.syncPrice" | "call.syncPrice" | "call.checkTransfer", payload: Record<string, unknown>): JobEnvelope {
   return {
     jobId: randomUUID(),
     type,
@@ -487,6 +490,21 @@ describe("worker handlers", () => {
       expect((await handleJob(job, { domain, polar: { recordUsage } })).status).toBe("skipped");
       expect(recordUsage).not.toHaveBeenCalled();
     }
+  });
+
+  it("settles a queued transfer check from the provider's record", async () => {
+    vi.stubEnv("TWILIO_SIP_TRUNK_SID", "TK123");
+    const startedAt = new Date();
+    vi.mocked(loadUnsettledLiveTransfer).mockResolvedValue({ startedAt, ended: true, callerPhone: "+13055550117" });
+    vi.mocked(settleLiveTransfer).mockResolvedValue(true);
+    vi.mocked(getCachedBusinessSnapshot).mockResolvedValue({ transferPolicy: { transferNumber: "+14155550123" } } as never);
+    const findTransferLeg = vi.fn().mockResolvedValue({ status: "busy", durationSeconds: 0 });
+    const run = (payload: Record<string, unknown>) => handleJob(pricingJob("call.checkTransfer", payload), { domain: { db: undefined as never }, twilio: { sendSms: vi.fn(), findTransferLeg } });
+    await expect(run({ callId: "call_1", requestedAt: startedAt.toISOString(), attempt: 0 })).resolves.toMatchObject({ status: "completed" });
+    expect(findTransferLeg).toHaveBeenCalledWith({ trunkSid: "TK123", near: startedAt, from: "+13055550117", destination: "+14155550123" });
+    expect(settleLiveTransfer).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ callId: "call_1", settlement: { kind: "unanswered", reason: "busy" } }));
+    await expect(run({ callId: "call_1", requestedAt: "soon" })).resolves.toMatchObject({ status: "skipped" });
+    vi.unstubAllEnvs();
   });
 
   it("records complete Twilio SMS pricing only for terminal messages", async () => {

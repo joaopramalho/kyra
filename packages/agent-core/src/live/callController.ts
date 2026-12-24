@@ -241,6 +241,7 @@ export class LiveCallController {
   private repeatedGreetingLogged = false;
   private readonly outputEvidenceTimers = new Set<ReturnType<typeof setTimeout>>();
   private emittedTurns = 0;
+  private transferLanguage: ReturnType<typeof classifyHumanTransfer>;
   private silenceTimer: ReturnType<typeof setTimeout> | undefined;
   private durationTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly latency = new LiveLatencyTracker();
@@ -555,6 +556,7 @@ export class LiveCallController {
     const language = classifyHumanTransfer(input.text);
     if (!language || !this.validateCallerInput(input)) return;
     input.transferHandled = true;
+    this.transferLanguage = language;
     input.consumed = true;
     input.consumedAtOffsetMs ??= input.endMs;
     this.pendingAgentTurn?.abort();
@@ -566,6 +568,24 @@ export class LiveCallController {
     this.logHangup("live.transfer.fallback", { reason: "unavailable", language });
     const message = language === "pt" ? "Não consigo transferir a ligação agora. Posso anotar um recado?" : language === "es" ? "No puedo transferir su llamada en este momento. ¿Quiere dejar un mensaje?" : "I can’t transfer your call right now. Can I take a message?";
     this.sendCommentary(message, `transfer_fallback_${generation}`, "transfer_unavailable", delegationId);
+  }
+
+  /** The transfer rang out and the caller is still here, so pick the conversation back up. */
+  resumeAfterTransfer(callbackSaved: boolean): void {
+    if (this.finished || this.hangupState !== "active") return;
+    const spoken = this.callerInputs.filter((input) => !input.discarded).map((input) => input.text);
+    const language = this.transferLanguage ?? guessLanguage(spoken.at(-1) ?? "");
+    this.pendingAgentTurn?.abort();
+    this.resetSilenceTimer();
+    this.logHangup("live.transfer.resumed", { language, callbackSaved });
+    const message = callbackSaved
+      ? language === "pt" ? "Ninguém conseguiu atender agora. Já pedi para a equipe ligar de volta para você neste número. Quer acrescentar alguma coisa?"
+        : language === "es" ? "Nadie pudo contestar en este momento. Ya le pedí al equipo que le devuelva la llamada a este número. ¿Quiere agregar algo?"
+        : "Nobody was able to pick up just now. I’ve asked the team to call you back at this number. Is there anything you’d like me to add?"
+      : language === "pt" ? "Ninguém conseguiu atender agora. Pode me dizer seu nome e telefone para a equipe ligar de volta?"
+        : language === "es" ? "Nadie pudo contestar en este momento. ¿Me da su nombre y número para que el equipo le devuelva la llamada?"
+        : "Nobody was able to pick up just now. Can I take your name and number so the team can call you back?";
+    this.sendCommentary(message, `transfer_unanswered_${this.callerGeneration}`, "transfer_unanswered");
   }
 
   private beginCallerIntentClosing(): void {

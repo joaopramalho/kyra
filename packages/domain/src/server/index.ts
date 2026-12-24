@@ -43,6 +43,7 @@ export * from "./voice";
 export * from "./voiceRecovery";
 export * from "./usage";
 export * from "./voiceLimit";
+export * from "./liveTransferOutcome";
 export * from "./unitEconomics";
 export { recordCallSchedulingProgress, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 

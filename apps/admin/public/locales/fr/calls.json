@@ -125,6 +125,8 @@
     "transferCompleted": "L'appel a été transféré avec succès.",
     "transferBusy": "Un transfert a été tenté, mais la ligne de destination était occupée.",
     "transferFailed": "Un transfert a été tenté, mais il n'a pas abouti.",
+    "transferUnanswered": "Personne n'a répondu au transfert. Une demande de rappel a été enregistrée.",
+    "transferUnconfirmed": "Nous n'avons pas pu confirmer que quelqu'un a répondu au transfert.",
     "none": "L'appelant a posé des questions, mais aucun résultat final n'a encore été capturé.",
     "genericService": "un rendez-vous",
     "unspecifiedTime": "une heure non précisée"
@@ -153,6 +155,7 @@
       "transferred": "Transféré",
       "transferRequested": "Transfert demandé",
       "transferUnconfirmed": "Résultat du transfert non confirmé",
+      "transferUnanswered": "Personne n'a répondu au transfert",
       "blocked": "Bloqué",
       "completed": "Terminé",
       "failed": "Échoué"

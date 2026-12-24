@@ -125,6 +125,8 @@
     "transferCompleted": "Call was transferred successfully.",
     "transferBusy": "Transfer was attempted, but the destination line was busy.",
     "transferFailed": "Transfer was attempted, but it did not complete successfully.",
+    "transferUnanswered": "Nobody picked up the transfer, so a callback request was saved.",
+    "transferUnconfirmed": "We couldn't confirm that anyone picked up the transfer.",
     "none": "Caller asked questions, but no final outcome was captured yet.",
     "genericService": "an appointment",
     "unspecifiedTime": "an unspecified time"
@@ -153,6 +155,7 @@
       "transferred": "Transferred",
       "transferRequested": "Transfer requested",
       "transferUnconfirmed": "Transfer outcome unconfirmed",
+      "transferUnanswered": "Nobody picked up the transfer",
       "blocked": "Blocked",
       "completed": "Completed",
       "failed": "Failed"

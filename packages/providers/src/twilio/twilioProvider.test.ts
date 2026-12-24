@@ -9,15 +9,16 @@ const mocks = vi.hoisted(() => {
   const verificationCheckCreate = vi.fn();
   const lookupFetch = vi.fn();
   const callFetch = vi.fn();
+  const callList = vi.fn();
   const client = {
     incomingPhoneNumbers,
     availablePhoneNumbers: vi.fn(() => ({ local: { list: localList }, tollFree: { list: tollFreeList } })),
     verify: { v2: { services: vi.fn(() => ({ verifications: { create: verificationCreate }, verificationChecks: { create: verificationCheckCreate } })) } },
     lookups: { v2: { phoneNumbers: vi.fn(() => ({ fetch: lookupFetch })) } },
     messages: Object.assign(vi.fn(), { create: vi.fn() }),
-    calls: vi.fn(() => ({ fetch: callFetch })),
+    calls: Object.assign(vi.fn(() => ({ fetch: callFetch })), { list: callList }),
   };
-  return { client, incomingPhoneNumbers, numberResource, localList, tollFreeList, verificationCreate, verificationCheckCreate, lookupFetch, callFetch };
+  return { client, incomingPhoneNumbers, numberResource, localList, tollFreeList, verificationCreate, verificationCheckCreate, lookupFetch, callFetch, callList };
 });
 
 vi.mock("twilio", () => ({ default: vi.fn(() => mocks.client) }));
@@ -46,6 +47,18 @@ describe("TwilioProvider phone provisioning", () => {
     const restricted = new TwilioProvider({ accountSid: "ACowner", apiKeySid: "SKrestricted", apiKeySecret: "restricted-secret" });
     expect(twilio).toHaveBeenCalledWith("SKrestricted", "restricted-secret", { accountSid: "ACowner" });
     expect(await restricted.validateWebhook({ signature: "anything", url: "https://app.test/status", params: {} })).toBe(false);
+  });
+
+  it("finds a transfer only among the children of the caller's own trunk call", async () => {
+    const near = new Date("2026-12-24T10:00:00Z");
+    const parent = { sid: "CAparent", direction: "trunking-originating", trunkSid: "TK1", startTime: near };
+    const child = { sid: "CAchild", parentCallSid: "CAparent", direction: "trunking-originating", trunkSid: "TK1", startTime: near, dateCreated: near, to: "+14155550123", status: "no-answer", duration: "0" };
+    mocks.callList.mockImplementation(async (filter: { parentCallSid?: string }) => filter.parentCallSid === "CAparent" ? [{ ...child, to: "+19995550000", status: "completed", duration: "60" }, child] : [child, parent]);
+    const find = (destination: string) => provider().findTransferLeg({ trunkSid: "TK1", from: "+13055550117", near, destination });
+    await expect(find("+14155550123")).resolves.toEqual({ status: "no-answer", durationSeconds: 0 });
+    await expect(find("+14155550199")).resolves.toBeUndefined();
+    mocks.callList.mockResolvedValue([]);
+    await expect(find("+14155550123")).resolves.toBeUndefined();
   });
 
   it("normalizes Lookup line type results", async () => {

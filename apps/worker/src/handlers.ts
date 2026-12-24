@@ -16,6 +16,7 @@ import type { SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
 import { extractDocumentText } from "./documentExtraction";
+import { checkLiveTransfer, createTransferLookup } from "./transferCheck";
 import { handleAssistantJob, isAssistantJob, type AssistantSmsResponder, type CallbackDialer, type TwilioMediaClient } from "./assistantJobs";
 import { reconcileBusinessCalendar, syncAppointmentCalendar, type CalendarOperations } from "./calendarJobs";
 import { getMeter } from "@lobbystack/telemetry/node";
@@ -48,7 +49,7 @@ export type WorkerDependencies = {
   domain: DomainContext;
   storage?: RuntimeStorageProvider;
   email?: Pick<SmtpEmailProvider, "sendTemplate">;
-  twilio?: Pick<TwilioProvider, "sendSms"> & Partial<Pick<TwilioProvider, "getCallState" | "getMessagePricing" | "getCallPricing" | "findTrunkCall" | "releasePhoneNumber" | "verifyPhone" | "findOwnedPhoneNumber" | "purchasePhoneNumber" | "addNumberToSipTrunk" | "removeNumberFromSipTrunk" | "configureIncomingPhoneNumber">>;
+  twilio?: Pick<TwilioProvider, "sendSms"> & Partial<Pick<TwilioProvider, "getCallState" | "getMessagePricing" | "getCallPricing" | "findTrunkCall" | "findTransferLeg" | "releasePhoneNumber" | "verifyPhone" | "findOwnedPhoneNumber" | "purchasePhoneNumber" | "addNumberToSipTrunk" | "removeNumberFromSipTrunk" | "configureIncomingPhoneNumber">>;
   twilioAlerts?: Pick<TwilioProvider, "sendSms"> & { from: string };
   polar?: { recordUsage(input: { eventName: string; externalCustomerId: string; quantity: number; timestamp: string; idempotencyKey: string; businessId: string; usageKind: string }): Promise<void>; createCheckout?(input: { productId: string; customerEmail: string; externalCustomerId: string; successUrl: string; idempotencyKey?: string }): Promise<{ checkoutUrl: string; checkoutId: string }> };
   embeddings?: { fingerprint?: string; embed(values: string[], onUsage?: (usage: DurableAiUsage) => Promise<void> | void): Promise<number[][]> };
@@ -529,6 +530,14 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       if (pricing.providerCostUsd === undefined) throw new Error(`Twilio call pricing is incomplete for ${providerCallId}.`);
       const recorded = await recordCallProviderPricing(dependencies.domain, { businessId: businessIdOrThrow(job), providerCallId, ...pricing });
       return { status: recorded ? "completed" : "skipped", entityId: providerCallId };
+    }
+    case "call.checkTransfer": {
+      const callId = String(job.payload.callId ?? "").trim();
+      const requestedAt = new Date(String(job.payload.requestedAt ?? ""));
+      const attempt = Number(job.payload.attempt ?? 0);
+      if (!callId || !Number.isFinite(requestedAt.getTime()) || !Number.isInteger(attempt)) return { status: "skipped", entityId: callId };
+      const outcome = await checkLiveTransfer(dependencies.domain, createTransferLookup(dependencies.twilio), { businessId: businessIdOrThrow(job), callId, requestedAt, attempt, ...(job.payload.connected === true ? { connected: true } : {}) });
+      return { status: outcome === "skipped" ? "skipped" : "completed", entityId: callId };
     }
     case "billing.syncUsage": {
       if (!dependencies.polar) {

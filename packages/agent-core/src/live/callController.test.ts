@@ -627,6 +627,23 @@ describe("caller-authorized transfer on independent Live sidebands", () => {
     state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 
+  it.each([
+    ["Can I speak to a human?", true, "I’ve asked the team to call you back"],
+    ["Can I speak to a human?", false, "Can I take your name and number"],
+    ["Quiero hablar con una persona.", true, "Ya le pedí al equipo"],
+  ])("picks the call back up after an unanswered transfer: %s (saved: %s)", async (delta, saved, expected) => {
+    const state = await setup({ channel: "voice", onHumanTransfer: async () => "submitted" });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { event_id: "caller_request", delta, start_ms: 800, end_ms: 1_200 });
+    await vi.advanceTimersByTimeAsync(1_600);
+    state.controller.resumeAfterTransfer(saved);
+    expect(state.socket.sent.at(-1)).toMatchObject({ type: "session.commentary.append", content: expect.stringContaining(expected) });
+    const sent = state.socket.sent.length;
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    state.controller.resumeAfterTransfer(saved);
+    expect(state.socket.sent).toHaveLength(sent);
+  });
+
   it("collects late fragments during overlapping audio and gives one fallback despite concurrent delegation", async () => {
     const onHumanTransfer = vi.fn(async () => "unavailable" as const);
     const state = await setup({ channel: "voice", onHumanTransfer });

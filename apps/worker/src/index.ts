@@ -20,6 +20,7 @@ import { handleJob, type WorkerDependencies } from "./handlers";
 import { createAssistantResponder, createOpenAiSipCallbackDialer, createTwilioMediaClient } from "./assistantAdapters";
 import { startHealthServer } from "./health";
 import { createLiveCallHandler, liveCallDrainMs } from "./liveCalls";
+import { createTransferLookup } from "./transferCheck";
 import { createVerifiedLiveAttachHandler } from "./verifiedLiveAttach";
 import { OutboxDispatcher } from "./outboxDispatcher";
 import { getWorkerStartupMode } from "./maintenance";
@@ -168,7 +169,10 @@ async function main(): Promise<void> {
   const schedulerRefresh = setInterval(() => void refreshSchedulers().catch((error) => console.error("scheduler refresh failed", redactOtelExceptionText(error instanceof Error ? error.message : String(error)))), 5 * 60_000);
   schedulerRefresh.unref();
   const embeddings = createEmbeddingProvider();
+  const twilio = createTwilioProvider();
+  const findTransferLeg = createTransferLookup(twilio);
   const liveCalls = createLiveCallHandler({
+    ...(findTransferLeg ? { findTransferLeg } : {}),
     domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) },
     onProviderFailure: async ({ businessId, authenticationFailure }) => { await recordOperationalIncident({ db: dispatcherDatabase.db }, { businessId, service: "provider:openai", provider: "openai", severity: "critical", category: authenticationFailure ? "provider_auth_failure" : "provider_outage", description: authenticationFailure ? "OpenAI rejected authorization while starting a live call." : "OpenAI failed to start a live call session.", fingerprintKey: "openai" }); },
     onProviderSuccess: async ({ businessId }) => {
@@ -179,7 +183,6 @@ async function main(): Promise<void> {
   const health = startHealthServer(Number(process.env.PORT ?? 3002), state, verifiedAttach);
   const email = createEmailProvider();
   const onboardingFollowupSender = createOnboardingFollowupSender();
-  const twilio = createTwilioProvider();
   const twilioAlerts = createAlertSmsProvider();
   const storage = createStorageProvider();
   const polar = createPolarProvider();

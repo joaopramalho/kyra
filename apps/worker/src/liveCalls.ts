@@ -21,6 +21,7 @@ import OpenAI from "openai";
 
 import { recordLiveCallLatency, recordLiveDelegation } from "./liveCallTelemetry";
 import { createLiveTransfer } from "./liveTransfer";
+import { createTransferLookup } from "./transferCheck";
 
 export const LIVE_ATTACH_PATH = "/internal/live/attach";
 const MAX_BODY_BYTES = 16 * 1024;
@@ -165,7 +166,7 @@ function logError(sessionId: string, operation: string) {
  * and creates or accepts the OpenAI session, then calls this endpoint so the
  * worker holds the sideband for the rest of the call.
  */
-export function createLiveCallHandler(input: { domain: DomainContext; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
+export function createLiveCallHandler(input: { domain: DomainContext; findTransferLeg?: ReturnType<typeof createTransferLookup>; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
   const active = new Map<string, { request: AttachRequest; controller: LiveCallController }>();
   // Sessions whose attach is still loading, so an overlapping duplicate attach
   // doesn't open a second sideband that would answer the same delegations.
@@ -251,8 +252,11 @@ export function createLiveCallHandler(input: { domain: DomainContext; onProvider
     let end: RequestedLiveCallEnd | undefined;
     let controller: LiveCallController | undefined;
     const callLifetime = new AbortController();
+    const startedAt = new Date();
     const transfer = phone && !request.intakeOnly ? createLiveTransfer({
       domain: input.domain, client, snapshot, call: { ...call, sessionId: request.sessionId }, signal: callLifetime.signal,
+      ...(input.findTransferLeg ? { findLeg: async (destination: string) => await input.findTransferLeg!({ startedAt, destination, ...(callerPhone ? { callerPhone } : {}) }) } : {}),
+      onUnanswered: (saved) => controller?.resumeAfterTransfer(saved && callerPhone !== undefined),
     }) : undefined;
 
     const hangup = async () => {
