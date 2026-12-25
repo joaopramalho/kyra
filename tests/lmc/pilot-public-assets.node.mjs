@@ -134,7 +134,7 @@ test("production-default pilot auth displays and every published static asset en
     const nonStaticPagePatterns=new Set([
       "/", "/leads", "/contacts", "/contacts/[contactId]", "/agent/knowledge", "/agent/services", "/setup-required", "/settings/email", "/settings/business", "/settings/notifications",
       "/agent", "/agent/basic-settings", "/agent/rules", "/appointments", "/integrations", "/calls", "/calls/[callId]",
-      "/internal", "/internal/clients", "/internal/clients/new", "/internal/clients/[tenantId]",
+      "/internal", "/internal/clients", "/internal/clients/new", "/internal/clients/[tenantId]", "/internal/evaluations",
       "/internal/mfa", "/internal/mfa/setup",
       "/healthz", "/readyz",
       ...(affiliateEnabled?["/affiliate","/affiliate-portal","/affiliate-portal/login","/affiliate-portal/signup","/internal/commercial","/settings/plan","/checkout/affiliate/[code]","/checkout/[token]","/checkout/success"]:[]),

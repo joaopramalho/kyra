@@ -1,11 +1,11 @@
 -- Test calls the operator places against a client's receptionist, and how each one went.
 -- Only platform administrators see them; the client never does.
-CREATE FUNCTION app.is_current_platform_admin()
+CREATE FUNCTION app.current_user_is_platform_admin()
 RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_catalog
 AS $$ SELECT coalesce(app.is_verified_platform_admin(app.current_user_id()), false) $$;
-REVOKE ALL ON FUNCTION app.is_current_platform_admin() FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION app.is_current_platform_admin() TO lobbystack_app;
+REVOKE ALL ON FUNCTION app.current_user_is_platform_admin() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION app.current_user_is_platform_admin() TO lobbystack_app;
 
 CREATE TABLE public.agent_evaluation_runs (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -57,9 +57,9 @@ ALTER TABLE public.agent_evaluation_calls FORCE ROW LEVEL SECURITY;
 REVOKE ALL ON public.agent_evaluation_runs, public.agent_evaluation_calls FROM PUBLIC;
 
 CREATE POLICY agent_evaluation_runs_admin ON public.agent_evaluation_runs TO lobbystack_app
-  USING ((SELECT app.is_current_platform_admin())) WITH CHECK ((SELECT app.is_current_platform_admin()));
+  USING ((SELECT app.current_user_is_platform_admin())) WITH CHECK ((SELECT app.current_user_is_platform_admin()));
 CREATE POLICY agent_evaluation_calls_admin ON public.agent_evaluation_calls TO lobbystack_app
-  USING ((SELECT app.is_current_platform_admin())) WITH CHECK ((SELECT app.is_current_platform_admin()));
+  USING ((SELECT app.current_user_is_platform_admin())) WITH CHECK ((SELECT app.current_user_is_platform_admin()));
 CREATE POLICY agent_evaluation_runs_worker ON public.agent_evaluation_runs TO lobbystack_worker
   USING (business_id = (SELECT app.current_business_id())) WITH CHECK (business_id = (SELECT app.current_business_id()));
 CREATE POLICY agent_evaluation_calls_worker ON public.agent_evaluation_calls TO lobbystack_worker
