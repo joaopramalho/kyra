@@ -40,6 +40,7 @@ export * from "./superadmin-client-board";
 export * from "./superadmin-managed-clients";
 export * from "./superadmin-phones";
 export * from "./superadmin-unit-economics";
+export * from "./agentEvaluations";
 export * from "./tenant-capabilities";
 export * from "./operationalMonitoring";
 export * from "./lmc/pilot-page-access";

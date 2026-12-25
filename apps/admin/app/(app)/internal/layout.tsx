@@ -25,7 +25,7 @@ export default async function InternalLayout({ children }: { children: React.Rea
   const t = (key: string) => translateInternal(locale, key);
 
   // Billing is closed while the affiliate programme is off; don't link to a missing page.
-  const available = ["/internal", "/internal/clients", "/internal/commercial"].filter((href) => !isPilotMode(process.env) || pilotAdminRoute(href, { affiliateProgramEnabled: affiliateProgramEnabled() }));
+  const available = ["/internal", "/internal/clients", "/internal/evaluations", "/internal/commercial"].filter((href) => !isPilotMode(process.env) || pilotAdminRoute(href, { affiliateProgramEnabled: affiliateProgramEnabled() }));
 
   return (
     <div className="min-h-screen bg-background text-foreground">

@@ -51,6 +51,7 @@ export const queueForJobType: Record<JobType, JobQueue> = {
   "assistant.emergencyPage": "critical",
   "assistant.sweep": "default",
   "phoneNumber.applyRouting": "critical",
+  "agentEvaluation.advance": "default",
 };
 
 type RetryPolicy = { attempts: number; firstDelayMs: number; maxDelayMs: number };

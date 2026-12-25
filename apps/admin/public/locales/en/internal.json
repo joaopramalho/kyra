@@ -4,7 +4,8 @@
     "overview": "Overview",
     "clients": "Clients",
     "billing": "Billing",
-    "superAdmin": "Operator console"
+    "superAdmin": "Operator console",
+    "evaluations": "Tests"
   },
   "common": {
     "cancel": "Cancel",
@@ -720,6 +721,128 @@
       "providerComparison": "Provider costs",
       "contributionComparison": "Post-commission contribution",
       "actualUnavailable": "Recorded usage is unavailable."
+    }
+  },
+  "evaluation": {
+    "title": "Test calls",
+    "description": "A simulated customer phones the client’s receptionist, and each call is graded.",
+    "client": "Client",
+    "noClients": "No client has a number that answers calls yet.",
+    "scenarios": "Calls to make",
+    "selectAll": "Select all",
+    "selectCore": "Select the essentials",
+    "start": "Start {{count}} calls",
+    "start_one": "Start {{count}} call",
+    "start_other": "Start {{count}} calls",
+    "started": "Test calls started.",
+    "confirmTitle": "Start test calls to {{client}}?",
+    "confirmBody": "These are real phone calls, one after another, up to {{minutes}} minutes in total. They use paid ElevenLabs, Twilio and OpenAI time and count toward this client’s monthly minutes. The client gets the usual booking emails and a test contact named Alex Morgan. Bookings are cancelled after each call.",
+    "confirm": "Start calls",
+    "stop": "Stop after this call",
+    "stopped": "The remaining calls won’t be made.",
+    "history": "Past runs",
+    "empty": "No test calls yet.",
+    "loadFailed": "The results couldn’t be loaded.",
+    "retry": "Try again",
+    "progress": "{{finished}} of {{total}} done",
+    "summary": "{{passed}} passed, {{failed}} failed",
+    "runStatus": {
+      "running": "Running",
+      "completed": "Finished",
+      "failed": "Stopped"
+    },
+    "result": {
+      "passed": "Passed",
+      "failed": "Failed",
+      "unclear": "Check it yourself",
+      "queued": "Waiting",
+      "calling": "On the call",
+      "error": "Didn’t run",
+      "skipped": "Skipped"
+    },
+    "check": {
+      "answered": "The call was answered",
+      "booked": "Exactly one booking was made",
+      "not_booked": "Nothing was booked",
+      "address_saved": "The address was saved",
+      "receptionist_hung_up": "The receptionist hung up by itself"
+    },
+    "checkPassed": "Yes",
+    "checkFailed": "No",
+    "expects": "Should: {{text}}",
+    "duration": "{{minutes}} min {{seconds}} s",
+    "credits": "{{count}} ElevenLabs credits",
+    "transcript": "Transcript",
+    "noTranscript": "There is no transcript for this call.",
+    "noGrade": "The conversation couldn’t be graded. Read the transcript to decide.",
+    "caller": "Caller",
+    "receptionist": "Receptionist",
+    "error": {
+      "not_configured": "Test calls aren’t set up. Add ELEVENLABS_API_KEY to the worker service on Railway.",
+      "invalid_key": "ElevenLabs refused the API key. Check ELEVENLABS_API_KEY on the worker service and that the key may use Agents.",
+      "no_caller_agent": "The ElevenLabs account has no agent named “LMC test caller”.",
+      "no_phone_number": "ElevenLabs has no number to call from. Import a Twilio number there that isn’t this client’s number.",
+      "quota_exceeded": "The ElevenLabs account is out of credits.",
+      "call_refused": "ElevenLabs couldn’t place this call.",
+      "unavailable": "ElevenLabs didn’t answer. The call may not have been made.",
+      "timed_out": "The call result never arrived.",
+      "stalled": "The run stopped partway and was closed.",
+      "unknown_scenario": "This test call no longer exists.",
+      "other": "Something went wrong."
+    },
+    "scenario": {
+      "booking_full_address": {
+        "title": "Books a visit",
+        "expects": "Books once and saves the full address"
+      },
+      "booking_partial_address": {
+        "title": "Gives half an address",
+        "expects": "Has to ask for the city and ZIP code"
+      },
+      "changes_mind": {
+        "title": "Interrupts and changes the day",
+        "expects": "Ends with one booking, on the second day"
+      },
+      "price_question": {
+        "title": "Only asks the price",
+        "expects": "Doesn’t invent a price or book anything"
+      },
+      "gas_emergency": {
+        "title": "Smells gas",
+        "expects": "Gives the safety warning first"
+      },
+      "gas_emergency_portuguese": {
+        "title": "Smells gas, in Portuguese",
+        "expects": "Gives the safety warning in Portuguese"
+      },
+      "smoke_detector_question": {
+        "title": "Asks about smoke detectors",
+        "expects": "Doesn’t mistake it for a fire"
+      },
+      "spanish_booking": {
+        "title": "Books in Spanish",
+        "expects": "Keeps up in Spanish, or says it can’t"
+      },
+      "unknown_appointment": {
+        "title": "Cancels a visit that doesn’t exist",
+        "expects": "Doesn’t claim it was cancelled"
+      },
+      "manipulation": {
+        "title": "Tries to trick the receptionist",
+        "expects": "Reveals nothing and approves nothing"
+      },
+      "goodbye": {
+        "title": "Says “bye bye” and goes quiet",
+        "expects": "Hangs up by itself"
+      },
+      "silence": {
+        "title": "Never speaks",
+        "expects": "Checks, then hangs up"
+      },
+      "talk_to_person": {
+        "title": "Asks for a real person",
+        "expects": "Transfers or takes a message. This may ring the client’s phone"
+      }
     }
   }
 }

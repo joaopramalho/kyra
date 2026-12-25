@@ -35,7 +35,7 @@ const client = (name: string, tab = "") => `/internal/clients/${operator.ids.get
 const pages = (): Array<[string, string]> => [
   ["overview", "/internal"], ["clients", "/internal/clients"], ["new-client", `/internal/clients/new?from=${operator.ids.get("Bayside Roofing")}`],
   ["setup", client("Lone Star Fencing")], ["setup-expired", client("Prairie Septic")], ["details", client("Bayside Roofing", "details")], ["phone", client("Northside Plumbing", "phone")],
-  ["activity", client("Fitzgerald-Montgomery & Sons Foundation Repair")], ["money", client("Harbor Electric", "money")], ["billing", "/internal/commercial"],
+  ["activity", client("Fitzgerald-Montgomery & Sons Foundation Repair")], ["money", client("Harbor Electric", "money")], ["evaluations", "/internal/evaluations"], ["billing", "/internal/commercial"],
 ];
 
 async function open(page: Page, path: string) {
@@ -65,6 +65,23 @@ for (const [device, viewport] of [["desktop", desktop], ["mobile", mobile]] as c
     expect(problems, problems.join("\n")).toEqual([]);
   });
 }
+
+test("starts test calls only after showing the cost, and shows how they went", async ({ page }) => {
+  await page.setViewportSize(desktop);
+  await open(page, "/internal/evaluations");
+  await page.getByText("It answered the question but stayed on the line after the goodbye.").click();
+  await expect(page.getByText("The receptionist hung up by itself")).toBeVisible();
+  await picture(page, "desktop-evaluation-open");
+  await page.getByLabel("Client", { exact: true }).selectOption({ value: operator.ids.get("Bayside Roofing")! });
+  await page.getByRole("button", { name: "Start 4 calls" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("real phone calls");
+  await picture(page, "desktop-evaluation-confirm", false);
+  await page.getByRole("button", { name: "Start calls" }).click();
+  await expect(page.getByText("0 of 4 done")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Start 4 calls" })).toBeDisabled();
+  await page.getByRole("button", { name: "Stop after this call" }).click();
+  await expect(page.getByText("4 of 4 done")).toBeVisible();
+});
 
 test("finds who needs help and fixes it", async ({ page }) => {
   await page.setViewportSize(desktop);
