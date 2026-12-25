@@ -17,21 +17,6 @@ export function isFillerSpeech(text: string): boolean {
   return spoken !== "" && FILLER_PHRASES.some((phrase) => phrase === spoken || phrase.startsWith(`${spoken} `));
 }
 
-// "That's it" ends a call after "anything else I can help with?", but it is an
-// ordinary answer to "is it just the upstairs unit?".
-const AMBIGUOUS_CLOSING = /(?:that s (?:all|it)(?: i need)?|(?:i m|i am) (?:done|all set)|(?:we re|we are) all set|(?:era|foi|e) so isso|isso e tudo|eso es todo)(?: (?:thanks|thank you|thank you so much|(?:muito )?obrigad[oa]|gracias))?$/;
-const CLOSING_QUESTION = /(?:(?:anything|something|what) else (?:that )?(?:i|we) can|anything else (?:you|today|for you)|(?:help|assist) you with (?:anything|something|today)|(?:mais (?:alguma coisa|algo)|algo mais)|(?:algo|alguna cosa) mas)/;
-const SHORT_CLOSING_QUESTION = /^(?:(?:ok|okay|great|and|so) )?(?:(?:is there |was there |will there be )?anything else|(?:is|will) that (?:be )?(?:all|everything))$/;
-
-/** False when an ambiguous goodbye is really the answer to the question just asked. */
-export function isClosingInContext(callerText: string, lastReceptionistText: string | undefined): boolean {
-  if (!AMBIGUOUS_CLOSING.test(normalizeVoiceText(callerText))) return true;
-  const lastSentence = lastReceptionistText?.trim().split(/(?<=[.!?])\s+/).at(-1) ?? "";
-  if (!lastSentence.endsWith("?")) return true;
-  const question = normalizeVoiceText(lastSentence);
-  return CLOSING_QUESTION.test(question) || SHORT_CLOSING_QUESTION.test(question);
-}
-
 const ECHO_LAG_MS = 80;
 // Shorter runs of matching words are usually the caller choosing an option.
 const PARTIAL_ECHO_MIN_WORDS = 6;
