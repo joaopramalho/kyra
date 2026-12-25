@@ -13,10 +13,15 @@ type Harness = Awaited<ReturnType<typeof createLmcHarness>>;
 // while allowing an individual cold compile to finish deterministically.
 export const HTTP_AUDIT_REQUEST_TIMEOUT_MS = 30_000;
 
-/** Names the route and status when an answer isn't JSON, which a parse error alone would hide. */
+/**
+ * Names the status and error when an answer isn't JSON, which a parse error alone would hide.
+ * They are part of the code because CI logs keep only the code. The route stays out of it.
+ */
 async function readJson(response: Response, route: string): Promise<unknown> {
   return response.json().catch((error: unknown) => {
-    throw new Error(`HTTP_MUTATION_BODY_UNREADABLE:${route}:${response.status}:${error instanceof Error ? error.name : "unknown"}`);
+    const kind = (error instanceof Error ? error.name : "unknown").replace(/[^A-Za-z]/g, "").toUpperCase();
+    const type = response.headers.get("content-type")?.includes("json") ? "JSON" : "OTHER";
+    throw new Error(`HTTP_MUTATION_BODY_UNREADABLE_${response.status}_${type}_${kind}:${route}`);
   });
 }
 type AuditRequest = (
