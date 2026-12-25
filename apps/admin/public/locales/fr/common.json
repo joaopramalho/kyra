@@ -61,6 +61,12 @@
     "trigger": "Appel test",
     "title": "Tester votre réceptionniste IA",
     "description": "Démarrez un appel en direct dans le navigateur avec votre réceptionniste configurée.",
+    "confirm": {
+      "title": "Lancer un appel test ?",
+      "description": "C’est un vrai appel avec l’IA : il coûte de l’argent tant que vous parlez. Le temps compte dans vos minutes d’appel du mois, et tout rendez-vous pris est réel.",
+      "cancel": "Annuler",
+      "start": "Lancer l’appel"
+    },
     "connecting": "Connexion...",
     "hangUp": "Raccrocher",
     "status": {
@@ -92,6 +98,7 @@
       "browserNoWebRtc": "Ce navigateur ne prend pas en charge les appels vocaux en direct.",
       "businessNotFound": "Nous ne trouvons pas cet espace de travail. Passez à un espace actif et réessayez.",
       "rateLimited": "Trop d’appels test ont été lancés. Veuillez réessayer bientôt.",
+      "limitReached": "Les minutes d’appel du mois sont épuisées.",
       "unavailable": "Votre réceptionniste IA est indisponible pour le moment.",
       "generic": "Une erreur est survenue au démarrage de l’appel."
     }

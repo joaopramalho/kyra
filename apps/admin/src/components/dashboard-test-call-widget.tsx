@@ -6,6 +6,7 @@ import { Phone } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { AuraVoiceDemo } from "@/components/web-voice/AuraVoiceDemo";
 import { LIVE_WEB_CALL_ENDPOINT } from "@/components/web-voice/useWebVoiceCall";
 import { announceTestCallEnded, registerTestCallStarter, setTestCallActive } from "@/lib/test-call-launcher";
@@ -42,6 +43,7 @@ export function DashboardTestCallWidget({
 }: TestCallWidgetProps) {
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const voiceControlsRef = useRef<WebVoiceControls | null>(null);
 
   const handleOpenChange = (nextOpen: boolean) => {
@@ -52,7 +54,10 @@ export function DashboardTestCallWidget({
     setOpen(nextOpen);
   };
 
-  const handleTestCallClick = useCallback(() => {
+  // Every test button on the page lands here, so each one says what it costs.
+  const handleTestCallClick = useCallback(() => setConfirming(true), []);
+
+  const handleConfirmed = useCallback(() => {
     setOpen(true);
     setTestCallActive(true);
     void Promise.resolve(voiceControlsRef.current?.startCall()).catch(() => setTestCallActive(false));
@@ -84,6 +89,16 @@ export function DashboardTestCallWidget({
         <Phone />
         <span>{t("testCall.trigger")}</span>
       </Button> : null}
+
+      <ConfirmActionDialog
+        cancelLabel={t("testCall.confirm.cancel")}
+        confirmLabel={t("testCall.confirm.start")}
+        description={t("testCall.confirm.description")}
+        onConfirm={handleConfirmed}
+        onOpenChange={setConfirming}
+        open={confirming}
+        title={t("testCall.confirm.title")}
+      />
 
       <Dialog onOpenChange={handleOpenChange} open={open}>
         <DialogContent

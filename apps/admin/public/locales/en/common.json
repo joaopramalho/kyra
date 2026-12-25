@@ -61,6 +61,12 @@
     "trigger": "Test Call",
     "title": "Test your AI receptionist",
     "description": "Start a live browser call with your configured receptionist.",
+    "confirm": {
+      "title": "Start a test call?",
+      "description": "This is a real AI call, so it costs money while you talk. The time counts toward your monthly call minutes, and any appointment you book is real.",
+      "cancel": "Cancel",
+      "start": "Start call"
+    },
     "connecting": "Connecting...",
     "hangUp": "Hang up",
     "status": {
@@ -92,6 +98,7 @@
       "browserNoWebRtc": "This browser does not support live voice calls.",
       "businessNotFound": "We couldn't find this workspace. Switch to an active workspace and try again.",
       "rateLimited": "Too many test calls have been started. Please try again shortly.",
+      "limitReached": "This month's call minutes are used up.",
       "unavailable": "Your AI receptionist is unavailable right now.",
       "generic": "Something went wrong while starting the call."
     }

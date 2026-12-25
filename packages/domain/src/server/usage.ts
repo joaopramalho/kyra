@@ -26,6 +26,8 @@ export type UsageStatus = {
   periodKey: string;
   plan: BillingPlanSlug;
   voiceSecondsUsed: number;
+  /** Finished calls only: without the time held for calls still in progress. */
+  voiceSecondsFinished: number;
   alertSmsSegmentsUsed: number;
   outboundCallAttemptsUsed: number;
   chatAiTokensUsed: number;
@@ -200,6 +202,7 @@ async function refreshUsageMonth(tx: DatabaseTransaction, input: { businessId: s
     periodKey: input.periodKey,
     plan: input.plan,
     voiceSecondsUsed: replay.usage.voice_seconds,
+    voiceSecondsFinished: replayEvents(events.filter((event) => event.isFinal), input.plan).usage.voice_seconds,
     alertSmsSegmentsUsed: replay.usage.alert_sms_segments,
     outboundCallAttemptsUsed: replay.usage.outbound_call_attempts,
     chatAiTokensUsed: replay.usage.chat_ai_tokens,

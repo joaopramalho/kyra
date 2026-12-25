@@ -8,11 +8,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { PhoneCall } from "lucide-react";
 
-import { CallRow, type CallSummary } from "@/components/call-row";
+import { CallRow } from "@/components/call-row";
 import { DashboardActivationCard } from "@/components/dashboard-activation-card";
-import { FollowUpCard, type FollowUp } from "@/components/follow-up-card";
-import { StatusPanel, type PhoneState } from "@/components/home/status-panel";
-import { UpcomingVisits, type UpcomingVisit } from "@/components/home/upcoming-visits";
+import { FollowUpCard } from "@/components/follow-up-card";
+import { StatusPanel } from "@/components/home/status-panel";
+import { UpcomingVisits } from "@/components/home/upcoming-visits";
 import { EmptyState } from "@/components/load-error";
 import { ResultsView } from "@/components/results-view";
 import { ProblemCalls } from "@/components/overview-reports";
@@ -21,40 +21,18 @@ import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
+import { dashboardSummaryQuery, HOME_DAYS } from "@/lib/dashboard-summary";
 import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { subscribeRealtimeQuery } from "@/lib/realtime-query";
-import { isTerminalReadError, requestJson, requestStatus } from "@/lib/request-json";
+import { isTerminalReadError, requestStatus } from "@/lib/request-json";
 import { getTestCallStarter, startTestCall, subscribeTestCallStarter } from "@/lib/test-call-launcher";
-import { compareVoice, type CallFailure, type VoiceDay } from "./overview-model";
-
-export type DashboardSummary = {
-  businessId: string;
-  capabilities?: { voice: boolean; email: boolean; sms: boolean };
-  phone?: PhoneState | null;
-  kpis: { appointments: { total: number } };
-  liveCalls?: number;
-  voiceDays?: VoiceDay[];
-  failures?: CallFailure[];
-  periodStart?: string;
-  recentCalls: CallSummary[];
-  actionRequired: Array<FollowUp & { conversationId?: string }>;
-  upcoming: UpcomingVisit[];
-};
-
-const HOME_DAYS = 30;
+import { compareVoice } from "./overview-model";
 
 export function useDashboardSummary(pilotMode: boolean, days: number) {
   const { businessId } = useContext(PilotDashboardContext);
-  const base = pilotMode ? ["dashboard", businessId] : ["dashboard"];
   return useQuery({
-    queryKey: days === HOME_DAYS ? base : [...base, days],
+    ...dashboardSummaryQuery({ pilotMode, businessId, days }),
     enabled: !pilotMode || Boolean(businessId),
-    queryFn: ({ signal }) => {
-      const params = new URLSearchParams({ ...(businessId ? { businessId } : {}), ...(days === HOME_DAYS ? {} : { days: String(days) }) }).toString();
-      return requestJson<DashboardSummary>(`/api/dashboard${params ? `?${params}` : ""}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) });
-    },
-    networkMode: "always",
-    retry: (failureCount, error) => failureCount < 1 && !isTerminalReadError(error),
     refetchOnWindowFocus: (query) => pilotMode && !isTerminalReadError(query.state.error),
     refetchInterval: (query) => pilotMode && !isTerminalReadError(query.state.error) ? 30_000 : false,
   });

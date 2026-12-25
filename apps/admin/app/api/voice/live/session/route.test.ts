@@ -68,12 +68,15 @@ describe("POST /api/voice/live/session", () => {
     expect(mocks.attach).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "live_1", callId: "call_1", channel: "web_voice", intakeOnly: true, maxDurationMs: 120_000 }));
   });
 
-  it("stops before creating a session when the plan is out of minutes", async () => {
+  it("stops before creating a session when the plan is out of minutes, and logs why", async () => {
+    const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
     mocks.access.mockResolvedValue({ businessId: "biz_1", origin: "https://admin.lobbystack.test", widgetId: "lobbystack-dashboard-test-call", dashboardTestCall: true });
-    mocks.allowance.mockResolvedValue({ allowed: false, errorCode: "voice_limit_reached" });
+    mocks.allowance.mockResolvedValue({ allowed: false, errorCode: "voice_limit_reached", plan: "pro" });
     const response = await start("lobbystack-dashboard-test-call");
     expect(response.status).toBe(402);
     expect(mocks.create).not.toHaveBeenCalled();
+    expect(log.mock.calls.map(([line]) => JSON.parse(String(line)) as unknown)).toContainEqual({ event: "live.web_call.refused", reason: "voice_limit_reached", plan: "pro", businessId: "biz_1" });
+    log.mockRestore();
   });
 
   it("hangs up and releases the call when the worker can't take it", async () => {

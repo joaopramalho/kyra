@@ -17,7 +17,7 @@ import {
   type HTMLAttributes,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { BlocksIcon } from "@/components/ui/blocks";
 import { ChartColumnIncreasingIcon } from "@/components/ui/chart-column-increasing";
 import { Activity, BadgeDollarSign, Bot, CalendarDaysIcon, CreditCard, DollarSign, Ellipsis, Mail, Store } from "lucide-react";
@@ -56,6 +56,7 @@ import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { loadRouteNamespaces } from "@/i18n";
+import { dashboardSummaryQuery } from "@/lib/dashboard-summary";
 import { resolveLocale } from "@/lib/locale";
 import { routeNamespaces } from "@/lib/route-namespaces";
 import { localizePublicPath } from "@/lib/locale-path";
@@ -124,9 +125,8 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
   const contentScrollRef = useRef<HTMLDivElement>(null);
-  const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean }; actionRequired?: unknown[] }>({
-    queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
-  });
+  // Reads what Home and the phone status load; it never asks for it itself.
+  const { data } = useQuery({ ...dashboardSummaryQuery({ pilotMode, businessId: pilotBusinessId }), enabled: false });
   const openTasks = data?.actionRequired?.length ?? 0;
   const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
   const showVoice = data?.capabilities?.voice ?? pilotCapabilities.includes("voice");
