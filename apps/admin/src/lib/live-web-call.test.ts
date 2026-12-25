@@ -67,6 +67,21 @@ describe("resolveLiveWebCallAccess", () => {
     expect(mocks.withOperatorTransaction).not.toHaveBeenCalled();
   });
 
+  it("allows nothing but dashboard test calls in client workspaces", async () => {
+    vi.stubEnv("LMC_PILOT_MODE", "true");
+    vi.stubEnv("WEB_CALL_PUBLIC_BUSINESS_SLUG", "demo");
+    vi.stubEnv("WEB_CALL_ALLOWED_ORIGINS", "https://landing.example");
+    mocks.verifyWidgetSessionToken.mockReturnValue({ businessId: "biz_2", widgetKeyId: "key_1", visitorId: "visitor_1", origin: "https://client.example" });
+    const closed = { status: 404, code: "not_found" };
+    await expect(resolveLiveWebCallAccess(request({ authorization: "Bearer token", "x-widget-parent-origin": "https://client.example" }), { sdp: "v=0", widgetId: "lobbystack-widget" })).resolves.toEqual(closed);
+    await expect(resolveLiveWebCallAccess(request(), { sdp: "v=0", widgetId: "lobbystack-prospect-demo", businessSlug: "biz", prospectDemoToken: "token" })).resolves.toEqual(closed);
+    await expect(resolveLiveWebCallAccess(request({ origin: "https://landing.example" }), { sdp: "v=0", widgetId: "lobbystack-landing", businessSlug: "demo" })).resolves.toEqual(closed);
+    expect(mocks.resolveWebVoiceAccess).not.toHaveBeenCalled();
+    mocks.withOperatorTransaction.mockResolvedValue("biz_1");
+    await expect(resolveLiveWebCallAccess(request({ origin: app }), { sdp: "v=0", widgetId: "lobbystack-dashboard-test-call" })).resolves.toMatchObject({ businessId: "biz_1" });
+    expect(mocks.withOperatorTransaction).toHaveBeenCalledWith(expect.anything(), expect.anything(), { minimumRole: "business_admin", pilotCapability: "voice" });
+  });
+
   it("accepts the widget's session token from the page it was issued to", async () => {
     mocks.verifyWidgetSessionToken.mockReturnValue({ businessId: "biz_2", widgetKeyId: "key_1", visitorId: "visitor_1", origin: "https://client.example" });
     await expect(resolveLiveWebCallAccess(request({ authorization: "Bearer token", "x-widget-parent-origin": "https://client.example" }), { sdp: "v=0", widgetId: "lobbystack-widget", visitorId: "visitor_1" }))

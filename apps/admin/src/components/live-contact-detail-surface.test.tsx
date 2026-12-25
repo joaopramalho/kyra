@@ -56,4 +56,19 @@ describe("lead page", () => {
     expect(screen.queryByRole("button", { name: "outcome.markWon" })).toBeNull();
     expect(screen.queryByRole("button", { name: "samePerson.combine" })).toBeNull();
   });
+
+  it("corrects a misheard name and saves a note, but not for viewers", async () => {
+    const { saved } = setup({ notes: "Gray gate" });
+    expect(await screen.findByText("Gray gate")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "edit.action" }));
+    const name = await screen.findByRole("textbox", { name: "edit.name" });
+    await userEvent.clear(name);
+    await userEvent.type(name, "Thomas");
+    await userEvent.click(screen.getByRole("button", { name: "edit.save" }));
+    await waitFor(() => expect(saved()).toEqual([{ name: "Thomas", email: "tom@example.invalid", notes: "Gray gate" }]));
+    cleanup();
+    setup({ notes: "Gray gate" }, "viewer");
+    await screen.findByText("Gray gate");
+    expect(screen.queryByRole("button", { name: "edit.action" })).toBeNull();
+  });
 });

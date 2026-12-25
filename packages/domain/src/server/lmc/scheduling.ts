@@ -3,7 +3,7 @@ import { DateTime } from "luxon";
 import { lmcBookingRulesSchema } from "@lobbystack/contracts";
 import { businesses, businessHours, lmcSettings, services, withBusinessTransaction, type Database } from "@lobbystack/db";
 import { findEmailAvailabilityInTransaction } from "../booking";
-import { candidateStartTimes } from "../receptionistActions";
+import { candidateStartTimes } from "../../availability";
 
 export async function listEmailVisitSlots(database:Database,input:{tenantId:string;serviceId:string;now:Date;requestedDate?:string;excludeStartsAt?:string[]}){
   const loaded=await withBusinessTransaction(database,{businessId:input.tenantId,actorType:"worker"},async tx=>{

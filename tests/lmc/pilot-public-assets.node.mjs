@@ -69,6 +69,8 @@ test("production-default pilot auth displays and every published static asset en
     const staticFiles=[
       {path:"/favicon.ico",file:join(admin,"public/brand/lmc-logo.svg")},
       ...["lmc-logo","logo-icon","logo-wordmark"].map(name=>({path:`/brand/${name}.svg`,file:join(admin,`public/brand/${name}.svg`)})),
+      ...["app-icon-192","app-icon-512","apple-touch-icon"].map(name=>({path:`/brand/${name}.png`,file:join(admin,`public/brand/${name}.png`)})),
+      {path:"/manifest.webmanifest",file:join(admin,"public/manifest.webmanifest")},
       ...["en","fr"].flatMap(locale=>["common","auth","onboarding","lmc","nav","settings","agent","contacts","knowledge","widget","dashboard","calls",...(affiliateEnabled?["affiliate"]:[])].map(ns=>({path:`/locales/${locale}/${ns}.json`,file:join(admin,`public/locales/${locale}/${ns}.json`)}))),
       ...(await files(join(admin,".next/static"))).map(name=>({path:"/_next/static/"+name,file:join(admin,".next/static",name)})),
     ];
@@ -130,7 +132,7 @@ test("production-default pilot auth displays and every published static asset en
       check(response.status===404&&body===""&&response.headers.get("cache-control")?.includes("no-store"),`SERVER_ACTION_DENIAL:${method}:${path}:${response.status}`);
     }
     const nonStaticPagePatterns=new Set([
-      "/", "/leads", "/contacts", "/contacts/[contactId]", "/agent/knowledge", "/agent/services", "/setup-required", "/settings/email", "/settings/business",
+      "/", "/leads", "/contacts", "/contacts/[contactId]", "/agent/knowledge", "/agent/services", "/setup-required", "/settings/email", "/settings/business", "/settings/notifications",
       "/agent", "/agent/basic-settings", "/agent/rules", "/appointments", "/integrations", "/calls", "/calls/[callId]",
       "/internal", "/internal/clients", "/internal/clients/new", "/internal/clients/[tenantId]",
       "/internal/mfa", "/internal/mfa/setup",

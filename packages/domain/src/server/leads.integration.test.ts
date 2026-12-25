@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appointments, businesses, businessMemberships, calls, contacts, conversations, createDatabaseClient, inboxItems, leadOutcomes, lmcLeads, lmcMessages, services, staff, users } from "@lobbystack/db";
 
-import { deleteContact, getContactDetail } from "./contacts";
+import { deleteContact, getContactDetail, updateContactDetails } from "./contacts";
 import { combineContacts, listContacts, setLeadOutcome } from "./leads";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -136,6 +136,28 @@ describe.skipIf(!testUrl)("one lead list against isolated PostgreSQL", () => {
     expect((await getContactDetail(w.context, { ...w.actor, contactId: caller })).samePerson).toMatchObject({ id: emailer, reason: "name" });
     await combineContacts(w.context, { ...w.actor, contactId: caller, otherContactId: emailer });
     expect(await getContactDetail(w.context, { ...w.actor, contactId: caller })).toMatchObject({ leadStatus: "booked", activityCounts: { appointments: 1, conversations: 1 } });
+  });
+
+  it("corrects details and keeps notes, which only this business can read", async () => {
+    const w = await workspace(); const other = await workspace();
+    const caller = await w.contact({ phone: "+13055550151", name: "Jon" }); await w.call(caller);
+    const blank = { name: null, email: null, notes: null };
+    const save = (values: Partial<{ name: string | null; email: string | null; notes: string | null }>, actor = w.actor, contactId = caller) => updateContactDetails(w.context, { ...actor, contactId, ...blank, ...values });
+    const detail = async (contactId = caller) => await getContactDetail(w.context, { ...w.actor, contactId });
+    await expect(save({ name: "John", notes: "Gray gate" }, { ...w.actor, userId: await w.member("scheduler") })).resolves.toBe(true);
+    expect(await detail()).toMatchObject({ contact: { name: "John", phone: "+13055550151", email: null }, notes: "Gray gate" });
+    await expect(save({ name: "Nope" }, { ...w.actor, userId: await w.member("viewer") })).rejects.toThrow();
+    await expect(save({ name: "Nope", notes: "Nope" }, other.actor)).resolves.toBe(false);
+    expect(await detail()).toMatchObject({ contact: { name: "John" }, notes: "Gray gate" });
+
+    // An emailer keeps an address, and combining the two keeps both notes.
+    const emailer = await w.contact({ email: "john@example.invalid" });
+    await expect(save({ name: "John" }, w.actor, emailer)).rejects.toMatchObject({ status: 400 });
+    await expect(save({ name: "John", email: "john@example.invalid", notes: "Prefers mornings" }, w.actor, emailer)).resolves.toBe(true);
+    await combineContacts(w.context, { ...w.actor, contactId: caller, otherContactId: emailer });
+    expect(await detail()).toMatchObject({ notes: "Gray gate\n\nPrefers mornings" });
+    await save({ name: "John", email: "john@example.invalid" });
+    expect((await detail()).notes).toBeNull();
   });
 
   it("won't delete someone whose emails would go with them", async () => {

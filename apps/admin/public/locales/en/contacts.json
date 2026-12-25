@@ -231,5 +231,29 @@
     "confirm": "Everything from {{person}} will move into one lead. This can't be undone, so only combine them if you're sure.",
     "done": "Now one lead",
     "failed": "They weren't combined. Try again."
+  },
+  "edit": {
+    "action": "Edit",
+    "title": "Edit details",
+    "description": "Fix anything your receptionist misheard, or add a note for your team. Customers never see notes.",
+    "name": "Name",
+    "email": "Email",
+    "notes": "Notes",
+    "notesPlaceholder": "Gray gate, dog in the yard",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Details saved",
+    "failed": "Your changes weren't saved. Check the email address and try again."
+  },
+  "export": {
+    "fileName": "leads",
+    "name": "Name",
+    "phone": "Phone",
+    "email": "Email",
+    "status": "Status",
+    "calls": "Calls",
+    "visits": "Appointments",
+    "firstContact": "First contact",
+    "lastContact": "Last contact"
   }
 }

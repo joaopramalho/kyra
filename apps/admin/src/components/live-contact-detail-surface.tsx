@@ -4,17 +4,19 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Calendar, Ellipsis, Mail, MessageSquare, RotateCcw, ShieldBan, ShieldCheck, ThumbsDown, Trash2, Trophy, UsersRound } from "lucide-react";
+import { Calendar, Ellipsis, Mail, MessageSquare, Pencil, RotateCcw, ShieldBan, ShieldCheck, ThumbsDown, Trash2, Trophy, UsersRound } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 
 import { BackLink } from "@/components/back-link";
 import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { ContactDetailsDialog, type ContactDetails } from "@/components/contact-details-dialog";
 import { LeadStatusBadge, type LeadStatus } from "@/components/lead-status";
 import { VisitStatusBadge } from "@/components/visit-status";
 import { PhoneLink } from "@/components/phone-link";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
@@ -29,6 +31,7 @@ import { usePageTitle } from "@/lib/use-page-title";
 type Business = { businessId: string; name: string; active: boolean; role: string };
 type Detail = {
   leadStatus: LeadStatus | null;
+  notes?: string | null;
   samePerson: { id: string; name: string | null; phone: string | null; email: string | null; reason: "phone" | "name" } | null;
   emails: Array<{ id: string; subject: string; status: string; receivedAt: string | null; createdAt: string }>;
   emailInbox: boolean;
@@ -64,6 +67,7 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   const [blockDialogOpen, setBlockDialogOpen] = useState(false);
   const [combineDialogOpen, setCombineDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const business = selectActiveBusiness(businesses.data?.businesses);
   const canMutate = business ? ["business_owner", "business_admin"].includes(business.role) : false;
@@ -99,6 +103,13 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
       else router.replace(`/contacts/${result.contactId}`);
     },
   });
+  const saveDetails = async (details: ContactDetails) => {
+    await patch(details);
+    setEditing(false);
+    toast.success(t("edit.saved"));
+    void queryClient.invalidateQueries({ queryKey: ["contact", business?.businessId, contactId] });
+    void queryClient.invalidateQueries({ queryKey: ["contacts", business?.businessId] });
+  };
   const remove = useMutation({
     onError: (error) => toast.error(error instanceof Error ? error.message : t("table.actions.deleteFailed")),
     mutationFn: () => requestJson(`/api/contacts/${encodeURIComponent(contactId)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "DELETE" }),
@@ -138,6 +149,7 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {phone && contact.phone ? <PhoneLink className="ph-mask max-sm:h-11 max-sm:flex-1" phone={contact.phone}>{phone}</PhoneLink> : contact.email ? null : <p className="text-sm text-muted-foreground">{t("table.hiddenNumber")}</p>}
+            {canDecide ? <Button className="max-sm:h-11" onClick={() => setEditing(true)} variant="outline"><Pencil data-icon="inline-start" />{t("edit.action")}</Button> : null}
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button aria-label={t("table.actions.moreOptions")} className="max-sm:size-11" size="icon" variant="outline" />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
@@ -156,6 +168,13 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
           </div>
         ) : null}
       </div>
+
+      {data.notes ? (
+        <section aria-labelledby="customer-notes" className="flex flex-col gap-3">
+          <h2 className="type-section-title" id="customer-notes">{t("edit.notes")}</h2>
+          <Surface className="p-4 sm:p-5"><p className="ph-mask text-[15px] break-words whitespace-pre-wrap">{data.notes}</p></Surface>
+        </section>
+      ) : null}
 
       {match && canMutate ? (
         <Surface className="flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:p-5">
@@ -183,6 +202,9 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
         <History data={data} locale={i18n.language} />
       </section>
 
+      <Dialog onOpenChange={setEditing} open={editing}>
+        {editing ? <ContactDetailsDialog contact={{ ...contact, notes: data.notes ?? null }} onSave={saveDetails} /> : null}
+      </Dialog>
       <ConfirmActionDialog cancelLabel={t("detail.blocking.cancel")} confirmLabel={contact.operatorBlockedAt ? t("detail.blocking.unblockConfirm") : t("detail.blocking.blockConfirm")} confirmVariant={contact.operatorBlockedAt ? "default" : "destructive"} description={contact.operatorBlockedAt ? t("detail.blocking.unblockDescription") : t("detail.blocking.blockDescription")} onConfirm={async () => { await updateBlock.mutateAsync(!contact.operatorBlockedAt); }} onOpenChange={(open) => { if (!updateBlock.isPending) setBlockDialogOpen(open); }} open={blockDialogOpen} pending={updateBlock.isPending} title={contact.operatorBlockedAt ? t("detail.blocking.unblockTitle") : t("detail.blocking.blockTitle")} />
       <ConfirmActionDialog cancelLabel={t("detail.blocking.cancel")} confirmLabel={t("samePerson.combine")} confirmVariant="default" description={t("samePerson.confirm", { person: matchName })} onConfirm={async () => { if (match) await combine.mutateAsync(match.id); }} onOpenChange={(open) => { if (!combine.isPending) setCombineDialogOpen(open); }} open={combineDialogOpen && Boolean(match)} pending={combine.isPending} title={t("samePerson.title")} />
       <ConfirmDeleteDialog cancelLabel={t("table.actions.deleteCancel")} confirmLabel={t("table.actions.deleteConfirm")} description={t("table.actions.deleteDescription")} onConfirm={async () => { await remove.mutateAsync(); }} onOpenChange={(open) => { if (!remove.isPending) setDeleteDialogOpen(open); }} open={deleteDialogOpen} pending={remove.isPending} title={t("table.actions.deleteTitle")} />

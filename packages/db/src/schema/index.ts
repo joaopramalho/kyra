@@ -443,6 +443,23 @@ export const leadOutcomes = pgTable(
   ],
 );
 
+/** What the team wants to remember about a customer. Kept apart so saving a caller never depends on it. */
+export const contactNotes = pgTable(
+  "contact_notes",
+  {
+    contactId: uuid("contact_id").primaryKey(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    body: text("body").notNull(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("contact_notes_business_idx").on(table.businessId),
+    foreignKey({ columns: [table.businessId, table.contactId], foreignColumns: [contacts.businessId, contacts.id] }).onDelete("cascade"),
+  ],
+);
+
 export const widgetKeys = pgTable(
   "widget_keys",
   {

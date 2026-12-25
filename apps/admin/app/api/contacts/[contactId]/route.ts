@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { combineContacts, deleteContact, getContactDetail, setContactSmsManualBlock, setLeadOutcome } from "@lobbystack/domain";
+import { combineContacts, deleteContact, getContactDetail, MAX_CONTACT_NOTES, setContactSmsManualBlock, setLeadOutcome, updateContactDetails } from "@lobbystack/domain";
 import { isLmcEmailLeadsEnabled } from "@lobbystack/shared";
 import { z } from "zod";
 import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
@@ -8,7 +8,13 @@ import { createDomainContext } from "@/lib/domain-context";
 
 export const dynamic = "force-dynamic";
 
+const blankAsNull = (value: string) => value || null;
 const changeSchema = z.union([
+  z.strictObject({
+    name: z.string().trim().max(160).transform(blankAsNull),
+    email: z.union([z.literal(""), z.email().max(254)]).transform((value) => value.toLowerCase() || null),
+    notes: z.string().trim().max(MAX_CONTACT_NOTES).transform(blankAsNull),
+  }),
   z.strictObject({ smsBlocked: z.boolean() }),
   z.strictObject({ outcome: z.enum(["won", "lost"]).nullable() }),
   z.strictObject({ combineWith: z.uuid() }),
@@ -42,6 +48,10 @@ export async function PATCH(request: Request, context: { params: Promise<{ conta
     if ("combineWith" in change.data) {
       const kept = await combineContacts(createDomainContext(), { ...target, otherContactId: change.data.combineWith });
       return kept ? NextResponse.json({ contactId: kept }) : notFound();
+    }
+    if ("notes" in change.data) {
+      const saved = await updateContactDetails(createDomainContext(), { ...target, ...change.data });
+      return saved ? NextResponse.json({ contactId }) : notFound();
     }
     const blocked = change.data.smsBlocked;
     const updated = await setContactSmsManualBlock(createDomainContext(), { ...target, blocked });

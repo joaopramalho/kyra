@@ -25,6 +25,8 @@ type TestCallWidgetProps = {
   businessId?: string;
   businessSlug?: string;
   className?: string;
+  /** Off where other buttons on the page start the call. */
+  showTrigger?: boolean;
 };
 
 type WebVoiceControls = {
@@ -36,6 +38,7 @@ export function DashboardTestCallWidget({
   businessId,
   businessSlug,
   className,
+  showTrigger = true,
 }: TestCallWidgetProps) {
   const { t } = useTranslation("common");
   const [open, setOpen] = useState(false);
@@ -70,8 +73,8 @@ export function DashboardTestCallWidget({
   }
 
   return (
-    <div className={cn("hidden items-center md:flex", className)}>
-      <Button
+    <div className={cn("hidden items-center", showTrigger && "md:flex", className)}>
+      {showTrigger ? <Button
         aria-label={t("testCall.trigger")}
         onClick={handleTestCallClick}
         size="sm"
@@ -80,7 +83,7 @@ export function DashboardTestCallWidget({
       >
         <Phone />
         <span>{t("testCall.trigger")}</span>
-      </Button>
+      </Button> : null}
 
       <Dialog onOpenChange={handleOpenChange} open={open}>
         <DialogContent

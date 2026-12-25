@@ -231,5 +231,29 @@
     "confirm": "Tout ce qui concerne {{person}} sera regroupé en un seul prospect. Cette action est irréversible, alors fusionnez seulement si vous en êtes sûr.",
     "done": "Un seul prospect désormais",
     "failed": "La fusion a échoué. Réessayez."
+  },
+  "edit": {
+    "action": "Modifier",
+    "title": "Modifier les coordonnées",
+    "description": "Corrigez ce que votre réceptionniste a mal entendu ou ajoutez une note pour votre équipe. Les clients ne voient jamais les notes.",
+    "name": "Nom",
+    "email": "Courriel",
+    "notes": "Notes",
+    "notesPlaceholder": "Portail gris, chien dans la cour",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saved": "Coordonnées enregistrées",
+    "failed": "Vos modifications n'ont pas été enregistrées. Vérifiez l'adresse courriel et réessayez."
+  },
+  "export": {
+    "fileName": "prospects",
+    "name": "Nom",
+    "phone": "Téléphone",
+    "email": "Courriel",
+    "status": "Statut",
+    "calls": "Appels",
+    "visits": "Rendez-vous",
+    "firstContact": "Premier contact",
+    "lastContact": "Dernier contact"
   }
 }

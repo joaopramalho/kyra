@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { PilotDashboardCapability } from "@lobbystack/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getTestCallStarter } from "@/lib/test-call-launcher";
 import { DashboardShell } from "./dashboard-shell";
 import { PilotDashboardContext } from "@/lib/pilot-dashboard-context";
 import { UpgradePlanDialogProvider } from "./upgrade-plan-dialog-context";
@@ -24,7 +25,7 @@ beforeEach(() => {
 afterEach(() => { cleanup(); clients.forEach(client => client.clear()); clients.length = 0; vi.unstubAllGlobals(); vi.clearAllMocks(); });
 function setup(role = "business_owner", pilotMode = false, pilotCapabilities: readonly PilotDashboardCapability[] = ["leads", "email_settings", "business_profile", "services", "knowledge", "contacts", "integrations"], page: ReactNode = <p>Page content</p>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }); clients.push(client);
-  client.setQueryData(["businesses"], { businesses: [{ businessId: "business", name: "Tenant name", active: true, role }] });
+  client.setQueryData(["businesses"], { businesses: [{ businessId: "business", slug: "tenant", name: "Tenant name", active: true, role }] });
   client.setQueryData(["billing", "business"], { account: null, permissions: { hasCheckoutAccess: false }, availableCheckoutPlans: [], availableCheckoutIntervals: { starter: [], pro: [] } });
   client.setQueryData(["phone-numbers", "business"], { phoneNumbers: [] });
   client.setQueryData(["setup", "business"], { steps: [] });
@@ -53,14 +54,25 @@ describe("workspace navigation", () => {
       unmount();
       return listed;
     };
-    expect(pages(["business_profile", "integrations"])).toBe("/settings/business /integrations");
-    expect(pages(["business_profile"])).toBe("/settings/business");
+    expect(pages(["business_profile", "integrations"])).toBe("/settings/business /integrations /settings/notifications");
+    expect(pages(["business_profile"])).toBe("/settings/business /settings/notifications");
   });
   it("shows appointments only when voice is enabled for the pilot tenant", () => {
     setup("business_owner", true);
     expect(screen.queryByRole("link", { name: "nav:items.appointments" })).toBeNull();
     setup("business_owner", true, ["voice"]);
     for (const link of screen.getAllByRole("link", { name: "nav:items.appointments" })) expect(link.getAttribute("href")).toBe("/appointments");
+  });
+  it("lets only the people who run a client workspace start a test call", () => {
+    const canTest = (role: string, capabilities: readonly PilotDashboardCapability[]) => {
+      const { unmount } = setup(role, true, capabilities);
+      const ready = getTestCallStarter() !== null;
+      unmount();
+      return ready;
+    };
+    expect(canTest("business_owner", ["voice"])).toBe(true);
+    expect(canTest("scheduler", ["voice"])).toBe(false);
+    expect(canTest("business_owner", ["contacts"])).toBe(false);
   });
   it("resets the content scroll position after navigation", () => {
     const view = setup(); const main = view.container.querySelector('[data-slot="sidebar-inset"]') as HTMLElement;

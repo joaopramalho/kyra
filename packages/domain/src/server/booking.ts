@@ -6,7 +6,7 @@ import { and, asc, eq, gt, inArray, isNull, lt, ne, or, sql } from "drizzle-orm"
 import { appointments, auditLogs, businesses, businessHours, calendarBusyBlocks, calendarConnections, calls, closures, contacts, enqueueOutbox, lmcSettings, notifications, receptionistProfiles, services, smsConsentEvents, staff, staffServiceAssignments, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
-import { computeAvailability } from "../availability";
+import { candidateStartTimes, computeAvailability } from "../availability";
 import { requireBusinessMembership } from "../authz";
 import { findCoveringCalendar, type PreviousCalendarEvent } from "./calendar";
 import type { DomainContext } from "./context";
@@ -75,14 +75,14 @@ type AvailabilityReference = {
  * Reads an availability reference snapshot. Booking callers reload it after
  * waiting for an advisory lock so they do not validate against stale rules.
  */
-async function loadAvailabilityReference(tx: DatabaseTransaction, input: { businessId: string; serviceId: string; startsAt: string }): Promise<AvailabilityReference> {
+async function loadAvailabilityReference(tx: DatabaseTransaction, input: { businessId: string; serviceId: string; startsAt: string; /** Covers a longer window than one visit, such as a whole day. */ until?: Date }): Promise<AvailabilityReference> {
   const [service] = await tx.select({ id: services.id, name: services.name, durationMinutes: services.durationMinutes, intakePolicy: services.intakePolicy }).from(services).where(and(eq(services.id, input.serviceId), eq(services.businessId, input.businessId), eq(services.active, true))).limit(1);
   const [profile] = await tx.select({ intakePolicy: receptionistProfiles.intakePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, input.businessId)).limit(1);
   const [business] = await tx.select({ timezone: businesses.timezone }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
   if (!service || !business) throw new Error("Service is not available.");
   const startsAt = new Date(input.startsAt);
   if (!Number.isFinite(startsAt.getTime()) || !Number.isSafeInteger(service.durationMinutes) || service.durationMinutes <= 0) throw new Error("A valid appointment time and duration are required.");
-  const endsAt = new Date(startsAt.getTime() + service.durationMinutes * 60_000);
+  const endsAt = input.until ?? new Date(startsAt.getTime() + service.durationMinutes * 60_000);
   const activeStaff = await tx.select({ id: staff.id }).from(staff).where(and(eq(staff.businessId, input.businessId), eq(staff.active, true))).orderBy(asc(staff.id));
   const activeStaffIds = activeStaff.map((row) => row.id);
   const assignments = await tx.select({ staffId: staffServiceAssignments.staffId }).from(staffServiceAssignments).where(and(eq(staffServiceAssignments.businessId, input.businessId), eq(staffServiceAssignments.serviceId, input.serviceId)));
@@ -121,11 +121,13 @@ function isCalendarFresh(reference: AvailabilityReference, staffId: string, now:
   ));
 }
 
+type TakenTime = { staffId: string; startsAt: string; endsAt: string };
+
 /**
  * Reads only staff-specific conflicts. Call after taking the staff advisory
  * lock so the conflict check reflects the holder of the lock.
  */
-async function staffAvailabilityInTransaction(tx: DatabaseTransaction, reference: AvailabilityReference, input: { staffIds: string[]; ignoreAppointmentId?: string }) {
+async function loadTakenTimes(tx: DatabaseTransaction, reference: AvailabilityReference, input: { staffIds: string[]; ignoreAppointmentId?: string }): Promise<TakenTime[]> {
   if (!input.staffIds.length) return [];
   const existing = await tx.select({ staffId: appointments.staffId, startsAt: appointments.startsAt, endsAt: appointments.endsAt }).from(appointments).where(and(eq(appointments.businessId, reference.businessId), ne(appointments.status, "canceled"), input.ignoreAppointmentId ? ne(appointments.id, input.ignoreAppointmentId) : undefined, inArray(appointments.staffId, input.staffIds), lt(appointments.startsAt, reference.endsAt), gt(appointments.endsAt, reference.startsAt)));
   const configured = reference.connections.filter((connection) => connection.selectedCalendarId && input.staffIds.some((id) => !connection.staffId || connection.staffId === id));
@@ -141,17 +143,25 @@ async function staffAvailabilityInTransaction(tx: DatabaseTransaction, reference
     return [{ ...block, staffId: appointment.staffId }];
   });
   const staffByConnection = new Map(reference.connections.map((connection) => [connection.id, connection.staffId]));
+  return [
+    ...existing.map((row) => ({ staffId: row.staffId, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() })),
+    ...busy.flatMap((row) => { const owner = row.staffId ?? staffByConnection.get(row.connectionId); return (owner ? [owner] : input.staffIds).map((staffId) => ({ staffId, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() })); }),
+  ];
+}
+
+function openSlots(reference: AvailabilityReference, staffIds: string[], taken: TakenTime[]) {
   return computeAvailability({
     request: { serviceId: reference.serviceId, startsAt: reference.startsAt.toISOString(), timezone: reference.timezone },
     serviceDurationMinutes: reference.serviceDurationMinutes,
-    staffIds: input.staffIds,
+    staffIds,
     hours: reference.hours,
     closures: reference.closures,
-    existingAppointments: [
-      ...existing.map((row) => ({ staffId: row.staffId, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() })),
-      ...busy.flatMap((row) => { const owner = row.staffId ?? staffByConnection.get(row.connectionId); return (owner ? [owner] : input.staffIds).map((staffId) => ({ staffId, startsAt: row.startsAt.toISOString(), endsAt: row.endsAt.toISOString() })); }),
-    ],
+    existingAppointments: taken,
   });
+}
+
+async function staffAvailabilityInTransaction(tx: DatabaseTransaction, reference: AvailabilityReference, input: { staffIds: string[]; ignoreAppointmentId?: string }) {
+  return input.staffIds.length ? openSlots(reference, input.staffIds, await loadTakenTimes(tx, reference, input)) : [];
 }
 
 async function availabilityInTransaction(tx: DatabaseTransaction, input: { businessId: string; serviceId: string; startsAt: string; staffIds?: string[]; ignoreAppointmentId?: string }) {
@@ -172,6 +182,56 @@ export async function findAvailability(
       await requireBusinessMembership(tx, { userId: input.userId, businessId: input.businessId });
     }
     return await availabilityInTransaction(tx, input);
+  });
+}
+
+/** The services the team can book by hand, with what each one has to ask the customer. */
+export async function listBookableServices(
+  context: DomainContext,
+  input: { userId: string; businessId: string },
+): Promise<{ timezone: string; services: Array<{ id: string; name: string; intakePolicy: ServiceIntakePolicy }> }> {
+  return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async (tx) => {
+    await requireBusinessMembership(tx, { ...input, minimumRole: "scheduler" });
+    const [business] = await tx.select({ timezone: businesses.timezone }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
+    const [profile] = await tx.select({ intakePolicy: receptionistProfiles.intakePolicy }).from(receptionistProfiles).where(eq(receptionistProfiles.businessId, input.businessId)).limit(1);
+    const rows = await tx.select({ id: services.id, name: services.name, intakePolicy: services.intakePolicy }).from(services).where(and(eq(services.businessId, input.businessId), eq(services.active, true))).orderBy(asc(services.name));
+    return { timezone: business?.timezone ?? "UTC", services: rows.map((row) => ({ id: row.id, name: row.name, intakePolicy: effectiveServiceIntakePolicy(profile?.intakePolicy, row.intakePolicy) })) };
+  });
+}
+
+/**
+ * Every open start time on one local day, for the team to pick from. Moving an
+ * appointment keeps its service and staff member, and its own time counts as
+ * free. Reads the day once, so a full calendar costs the same as an empty one.
+ */
+export async function listOpenTimes(
+  context: DomainContext,
+  input: { userId: string; businessId: string; date: string } & ({ serviceId: string } | { appointmentId: string }),
+): Promise<{ timezone: string; openings: string[]; calendarReady: boolean }> {
+  return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: "operator" }, async (tx) => {
+    await requireBusinessMembership(tx, { userId: input.userId, businessId: input.businessId, minimumRole: "scheduler" });
+    await requireTenantCapability(tx, input.businessId, "appointmentId" in input ? "appointment_rescheduling" : "appointment_booking");
+    const moving = "appointmentId" in input
+      ? (await tx.select({ id: appointments.id, serviceId: appointments.serviceId, staffId: appointments.staffId }).from(appointments).where(and(eq(appointments.id, input.appointmentId), eq(appointments.businessId, input.businessId), ne(appointments.status, "canceled"))).limit(1))[0]
+      : undefined;
+    if ("appointmentId" in input && !moving) throw Object.assign(new Error("Appointment not found."), { status: 404 });
+    const serviceId = moving?.serviceId ?? (input as { serviceId: string }).serviceId;
+    const [business] = await tx.select({ timezone: businesses.timezone }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1);
+    const day = DateTime.fromISO(input.date, { zone: business?.timezone ?? "UTC" }).startOf("day");
+    if (!day.isValid) throw Object.assign(new Error("Choose a valid date."), { status: 400 });
+    const reference = await loadAvailabilityReference(tx, { businessId: input.businessId, serviceId, startsAt: day.toUTC().toISO()!, until: day.plus({ days: 1 }).toJSDate() });
+    const staffIds = eligibleStaffIds(reference, moving ? [moving.staffId] : undefined);
+    const taken = await loadTakenTimes(tx, reference, { staffIds, ...(moving ? { ignoreAppointmentId: moving.id } : {}) });
+    const now = Date.now();
+    const candidates = candidateStartTimes({ date: input.date, timezone: reference.timezone, hours: reference.hours, durationMinutes: reference.serviceDurationMinutes })
+      .map((value) => { const startsAt = new Date(value); return { ...reference, startsAt, endsAt: new Date(startsAt.getTime() + reference.serviceDurationMinutes * 60_000) }; })
+      .map((slot) => ({ slot, fresh: staffIds.filter((id) => isCalendarFresh(slot, id, now)) }));
+    return {
+      timezone: reference.timezone,
+      openings: candidates.filter(({ slot, fresh }) => openSlots(slot, fresh, taken).length > 0).map(({ slot }) => slot.startsAt.toISOString()),
+      // Booking refuses times it can't check against the calendar, which looks like a full day.
+      calendarReady: !candidates.length || candidates.some(({ fresh }) => fresh.length > 0),
+    };
   });
 }
 
@@ -240,7 +300,7 @@ export async function bookAppointment(
     if (conflicting[0]) {
       throw new Error("That appointment time is no longer available.");
     }
-    const existingContacts = await tx.select({ id: contacts.id, smsConsentStatus: contacts.smsConsentStatus, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, input.contactPhone))).limit(1);
+    const existingContacts = await tx.select({ id: contacts.id, name: contacts.name, smsConsentStatus: contacts.smsConsentStatus, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, input.contactPhone))).limit(1);
     const contactCreated = !existingContacts[0];
     const contactId = existingContacts[0]?.id ?? (await tx.insert(contacts).values({
       businessId: input.businessId,
@@ -250,6 +310,8 @@ export async function bookAppointment(
     if (!contactId) {
       throw new Error("Contact could not be created.");
     }
+    // A caller known only by number gets the name given while booking; a saved name is never replaced.
+    if (existingContacts[0] && !existingContacts[0].name && callerName) await tx.update(contacts).set({ name: callerName, updatedAt: new Date() }).where(and(eq(contacts.id, contactId), eq(contacts.businessId, input.businessId)));
     const canGrantReminderConsent = input.smsConsentGranted === true && existingContacts[0]?.smsConsentStatus !== "opted_out" && !existingContacts[0]?.operatorBlockedAt;
     if (canGrantReminderConsent) {
       const now = new Date();

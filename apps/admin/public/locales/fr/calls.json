@@ -11,8 +11,7 @@
     "liveCount_one": "{{formatted}} appel en cours",
     "liveCount_other": "{{formatted}} appels en cours",
     "loadFailed": "Impossible de charger les appels",
-    "showMore": "Afficher les appels plus anciens",
-    "searchOlder": "Les 100 derniers appels sont affichés. Cherchez un nom ou un numéro pour en trouver d'autres."
+    "showMore": "Afficher les appels plus anciens"
   },
   "filters": {
     "searchPlaceholder": "Nom ou numéro de téléphone",
@@ -244,5 +243,14 @@
       "blocked": "Bloqué",
       "answered": "Répondu"
     }
+  },
+  "export": {
+    "fileName": "appels",
+    "date": "Date et heure",
+    "name": "Nom",
+    "phone": "Téléphone",
+    "result": "Résultat",
+    "summary": "Résumé",
+    "duration": "Durée"
   }
 }

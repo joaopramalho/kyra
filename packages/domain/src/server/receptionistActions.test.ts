@@ -18,7 +18,8 @@ vi.mock("./booking", () => ({ bookAppointment: mocks.bookAppointment, findAvaila
 vi.mock("./productEvents", () => ({ recordProductEvent: mocks.recordProductEvent }));
 vi.mock("./callOutcome", () => ({ recordCallSchedulingProgress: vi.fn() }));
 
-import { bookForCaller, candidateStartTimes, findOpenings } from "./receptionistActions";
+import { candidateStartTimes } from "../availability";
+import { bookForCaller, findOpenings } from "./receptionistActions";
 
 const context = { db: {} as never };
 const weekdayHours = [1, 2, 3, 4, 5].map((dayOfWeek) => ({ dayOfWeek, openMinutes: 8 * 60, closeMinutes: 17 * 60 }));

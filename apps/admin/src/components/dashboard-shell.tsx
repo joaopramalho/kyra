@@ -50,6 +50,7 @@ import {
 import { LiveUpgradePlanProvider } from "./live-upgrade-plan-provider";
 import { BillingPastDueBanner, type BillingPermissions } from "./billing-past-due-banner";
 import { WorkspaceSearchButton, WorkspaceSearchProvider } from "./workspace-search";
+import { DashboardTestCallWidget } from "./dashboard-test-call-widget";
 import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
@@ -62,6 +63,8 @@ import { PilotDashboardContext, type SectionLink } from "@/lib/pilot-dashboard-c
 
 type Business = {
   businessId: string;
+  slug?: string;
+  role?: string;
   name: string;
   active: boolean;
 };
@@ -163,6 +166,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         >
           <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} />
           {!pilotMode && <DashboardUtilityBar />}
+          {pilotMode && showVoice && <PilotTestCall />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col">
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
               {children}
@@ -177,6 +181,15 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   return pilotMode
     ? <UpgradePlanDialogProvider onOpen={() => undefined}>{searchable}</UpgradePlanDialogProvider>
     : <LiveUpgradePlanProvider>{searchable}</LiveUpgradePlanProvider>;
+}
+
+/** Home and the receptionist page have their own test buttons; this holds the call they start. */
+function PilotTestCall() {
+  const businesses = useQuery({ queryKey: ["businesses"], queryFn: getBusinesses });
+  const business = selectActiveBusiness(businesses.data?.businesses);
+  // The same people the server lets start one.
+  if (!business?.slug || !["business_owner", "business_admin"].includes(business.role ?? "")) return null;
+  return <DashboardTestCallWidget businessId={business.businessId} businessSlug={business.slug} showTrigger={false} />;
 }
 
 function BillingBanner() {
@@ -220,6 +233,7 @@ function useNavigationGroups(pilotMode: boolean, pilotCapabilities: readonly Pil
       ...(pilotHas("business_profile") ? [{ label: t("settings:sections.businessProfile"), href: "/settings/business" }] : []),
       ...(pilotHas("integrations") ? [{ label: t("settings:sections.integrations"), href: "/integrations" }] : []),
       ...(showEmail && pilotHas("email_settings") ? [{ label: t("nav:items.emailSettings"), href: "/settings/email" }] : []),
+      ...(pilotHas("business_profile") ? [{ label: t("settings:sections.notifications"), href: "/settings/notifications" }] : []),
     ],
   } : {
     receptionist: (["basicSettings", "services", "knowledge", "rules"] as const).map((key) => ({

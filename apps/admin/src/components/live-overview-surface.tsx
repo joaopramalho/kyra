@@ -126,13 +126,12 @@ function HomeView({ pilotMode }: { pilotMode: boolean }) {
   const showVoice = !pilotMode || data.capabilities?.voice === true;
   const voice = compareVoice(data.voiceDays ?? [], HOME_DAYS).current;
   const tasks = data.actionRequired;
-  const canTestCall = !pilotMode && canTest;
 
   return (
     <div className="flex flex-col gap-8">
       {showVoice && data.phone
         ? <StatusPanel
-            {...(canTestCall ? { actions: <Button className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => startTestCall()} variant="outline"><PhoneCall />{t("home.live.test")}</Button> } : {})}
+            {...(canTest ? { actions: <Button className="border-white/40 bg-transparent text-white hover:bg-white/10 hover:text-white" onClick={() => startTestCall()} variant="outline"><PhoneCall />{t("home.live.test")}</Button> } : {})}
             businessId={data.businessId} booked={voice.booked} calls={voice.calls} days={HOME_DAYS} failed={voice.failed}
             lastCallAt={data.recentCalls[0]?.startedAt ?? null} liveCalls={data.liveCalls ?? 0} phone={data.phone}
           />

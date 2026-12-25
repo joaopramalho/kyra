@@ -5,6 +5,7 @@ import { appointments,receptionistProfiles,services,withBusinessTransaction } fr
 import { normalizeAppointmentChangePolicy,type HoursWindow } from "@lobbystack/shared";
 import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 
+import { candidateStartTimes } from "../availability";
 import { createAppointmentChangeVerification } from "./appointmentChanges";
 import { bookAppointment,cancelAppointmentForCaller,findAvailability,rescheduleAppointmentForCaller } from "./booking";
 import { recordCallSchedulingProgress } from "./callOutcome";
@@ -61,30 +62,9 @@ function isSlotTaken(failureReason: string): boolean {
   return failureReason === "slot_unavailable" || failureReason === "no_staff_available";
 }
 
-const OPENING_STEP_MINUTES = 30;
 // Availability checks run this many at a time, so a busy day is scanned in
 // full without one slow query per start time.
 const OPENING_CHECK_BATCH = 6;
-
-// Start times to try on a local date, inside business hours, nearest to the
-// caller's preferred time first.
-export function candidateStartTimes(input: { date: string; timezone: string; hours: HoursWindow[]; durationMinutes: number; preferredMinutes?: number; now?: Date }): string[] {
-  const day = DateTime.fromISO(`${input.date}T00:00:00`, { zone: input.timezone });
-  if (!day.isValid) return [];
-  const weekday = day.weekday % 7;
-  const now = input.now ?? new Date();
-  const minutes: number[] = [];
-  for (const window of input.hours.filter((item) => item.dayOfWeek === weekday)) {
-    for (let start = window.openMinutes; start + input.durationMinutes <= window.closeMinutes; start += OPENING_STEP_MINUTES) minutes.push(start);
-  }
-  const preferred = input.preferredMinutes;
-  return minutes
-    .sort((left, right) => preferred === undefined ? left - right : Math.abs(left - preferred) - Math.abs(right - preferred) || left - right)
-    // Set the wall-clock time; adding minutes to midnight drifts an hour on DST days.
-    .map((value) => day.set({ hour: Math.floor(value / 60), minute: value % 60 }))
-    .filter((start) => start.toJSDate() > now)
-    .map((start) => start.toUTC().toISO()!);
-}
 
 export async function findOpenings(
   context: DomainContext,

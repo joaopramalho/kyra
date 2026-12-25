@@ -1,6 +1,6 @@
 import { and, eq, ne, isNull, isNotNull, sql, type SQL } from "drizzle-orm";
 import {
-  appointments, appointmentChangeVerifications, calls, contacts, conversations, enqueueOutbox, invoices, leadOutcomes,
+  appointments, appointmentChangeVerifications, calls, contactNotes, contacts, conversations, enqueueOutbox, invoices, leadOutcomes,
   lmcLeads, missedCalls, quotes, widgetVisitors, withBusinessTransaction, type DatabaseTransaction,
 } from "@lobbystack/db";
 
@@ -31,6 +31,9 @@ export type LeadRow = {
   lastCall: { outcome: CallOutcome; disposition: string | null } | null;
   lastEmailSubject: string | null;
 };
+
+/** Matches the check on contact_notes.body. */
+export const MAX_CONTACT_NOTES = 4000;
 
 class LeadError extends Error {
   constructor(message: string, readonly status: number) { super(message); }
@@ -282,6 +285,13 @@ export async function combineContacts(
     if (latest?.contactId === emailer.id) {
       const verdict = { outcome: latest.outcome, decidedByUserId: latest.decidedByUserId, decidedAt: latest.decidedAt };
       await tx.insert(leadOutcomes).values({ contactId: caller.id, businessId: input.businessId, ...verdict }).onConflictDoUpdate({ target: leadOutcomes.contactId, set: verdict });
+    }
+    // Both records may carry notes. Deleting the emailer's record would drop theirs.
+    const notes = await tx.select().from(contactNotes).where(and(eq(contactNotes.businessId, input.businessId), sql`${contactNotes.contactId} in (${caller.id}::uuid, ${emailer.id}::uuid)`));
+    if (notes.some((note) => note.contactId === emailer.id)) {
+      const body = [caller.id, emailer.id].flatMap((id) => notes.find((note) => note.contactId === id)?.body ?? []).join("\n\n").slice(0, MAX_CONTACT_NOTES);
+      const note = { body, updatedByUserId: input.userId, updatedAt: now };
+      await tx.insert(contactNotes).values({ contactId: caller.id, businessId: input.businessId, ...note }).onConflictDoUpdate({ target: contactNotes.contactId, set: note });
     }
     await tx.delete(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.id, emailer.id)));
     await tx.update(contacts).set({

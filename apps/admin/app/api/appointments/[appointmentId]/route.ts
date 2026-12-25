@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
-import { DateTime } from "luxon";
 import { NextResponse } from "next/server";
+import { z } from "zod";
 
 import { appointments, contacts, enqueueOutbox, receptionistProfiles, services } from "@lobbystack/db";
 import type { ServiceAddress } from "@lobbystack/shared";
@@ -41,7 +41,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ ap
 async function changeBooking(request: Request, appointmentId: string, body: Record<string, unknown>) {
   if (body.action !== "cancel" && body.action !== "reschedule") throw jsonError("Unknown appointment action.");
   const found = await withOperatorTransaction(request, async ({ session, businessId, tx }) => {
-    const [appointment] = await tx.select({ status: appointments.status, endsAt: appointments.endsAt, timezone: appointments.timezone }).from(appointments).where(and(eq(appointments.id, appointmentId), eq(appointments.businessId, businessId))).limit(1);
+    const [appointment] = await tx.select({ status: appointments.status, endsAt: appointments.endsAt }).from(appointments).where(and(eq(appointments.id, appointmentId), eq(appointments.businessId, businessId))).limit(1);
     if (!appointment) throw jsonError("Appointment not found.", 404);
     return { ...appointment, userId: session.user.id, businessId };
   }, { minimumRole: "scheduler", pilotCapability: "voice" });
@@ -52,11 +52,10 @@ async function changeBooking(request: Request, appointmentId: string, body: Reco
     return NextResponse.json({ ok: true });
   }
   if (found.status === "canceled") throw jsonError("This appointment was canceled.", 409, "appointment_canceled");
-  // The dashboard sends the wall-clock time the team typed, read in the appointment's own timezone.
-  const startsAt = typeof body.localStartsAt === "string" ? DateTime.fromISO(body.localStartsAt, { zone: found.timezone }) : undefined;
-  if (!startsAt?.isValid || startsAt.toMillis() <= Date.now()) throw jsonError("Choose a time in the future.", 400, "invalid_time");
+  const startsAt = z.iso.datetime({ offset: true }).safeParse(body.startsAt);
+  if (!startsAt.success || Date.parse(startsAt.data) <= Date.now()) throw jsonError("Choose a time in the future.", 400, "invalid_time");
   try {
-    await rescheduleAppointment(createDomainContext(), { ...target, startsAt: startsAt.toUTC().toISO()! });
+    await rescheduleAppointment(createDomainContext(), { ...target, startsAt: startsAt.data });
   } catch (error) {
     if (error instanceof Error && error.message === "That appointment time is no longer available.") throw jsonError(error.message, 409, "time_unavailable");
     throw error;

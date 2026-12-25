@@ -140,10 +140,8 @@
     "editAddressHint": "Where should your team go for {{name}}?",
     "reschedule": "Reschedule",
     "rescheduleHint": "Choose a new time for {{name}}. Times are in {{timezone}}. The customer isn't notified automatically.",
-    "newTime": "New date and time",
     "saveTime": "Save new time",
     "rescheduled": "Appointment moved",
-    "timeUnavailable": "That time isn't open. Choose a time inside your business hours that isn't already taken.",
     "rescheduleFailed": "The appointment wasn't moved. Try again.",
     "cancel": "Cancel",
     "cancelTitle": "Cancel this appointment?",
@@ -151,7 +149,28 @@
     "cancelConfirm": "Cancel appointment",
     "keep": "Keep it",
     "canceled": "Appointment canceled",
-    "cancelFailed": "The appointment wasn't canceled. Try again."
+    "cancelFailed": "The appointment wasn't canceled. Try again.",
+    "new": "New appointment",
+    "newHint": "Book a job you took yourself. It goes on your calendar, and that time stops being offered to callers.",
+    "create": "Book appointment",
+    "created": "Appointment booked",
+    "createFailed": "The appointment wasn't booked. Try again.",
+    "service": "Service",
+    "customerName": "Customer name",
+    "customerPhone": "Customer phone",
+    "problem": "What's wrong?",
+    "problemOptional": "What's wrong? (optional)",
+    "noServices": "Add a service first, so the appointment has a length.",
+    "servicesFailed": "Your services couldn't load. Close this and try again.",
+    "missingDetails": "This service needs more details, such as the address or the problem.",
+    "invalidPhone": "Enter a valid phone number, with the area code.",
+    "date": "Date",
+    "openTimes": "Open times",
+    "openTimesFailed": "Open times couldn't load. Try another date.",
+    "noOpenTimes": "Nothing open on {{day}}. Try another date.",
+    "calendarNotReady": "Your calendar hasn't updated lately, so we can't tell which times are free. Check your calendar connection.",
+    "timeTaken": "Someone just took that time. Choose another one.",
+    "openMap": "Open {{address}} in Maps"
   },
   "abandonIntent": {
     "title": "Before you go",
@@ -192,5 +211,11 @@
     "bestTime": "Best time to call: {{time}}",
     "unknownCaller": "Unknown caller",
     "failed": "This couldn't be marked done. Try again."
+  },
+  "export": {
+    "action": "Export",
+    "working": "Exporting…",
+    "empty": "There's nothing to export yet.",
+    "failed": "The export didn't finish. Try again."
   }
 }
