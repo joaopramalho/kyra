@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { parse } from "parse5";
 import { bookingUrl, contactEmail, demoPhone } from "../pilot/site.config.mjs";
 
-export const pilotPages = ["404.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","terms/index.html"];
+export const pilotPages = ["404.html","contact/index.html","cookie-policy/index.html","index.html","privacy/index.html","sms/index.html","terms/index.html"];
 const fonts = new Map([["fonts/geist-latin-wght-normal.woff2","apps/admin/node_modules/@fontsource-variable/geist/files/geist-latin-wght-normal.woff2"],["fonts/geist-serif-latin-400-normal.woff2","apps/landing/node_modules/@fontsource/geist-serif/files/geist-serif-latin-400-normal.woff2"]]);
 // The home page may load its own bundled scene script. Every other page stays script-free.
 const scriptPages = new Set(["index.html"]);
@@ -99,7 +99,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
     if(file==="contact/index.html"){
       for(const required of ["BONSES INOVA SIMPLES (I.S.)","68.814.207/0001-33","22790-735",contactEmail,demoPhone.href])if(!text.includes(required))fail(`MISSING_CONTACT_DETAIL:${file}:${required}`);
     }
-    if(["privacy/index.html","terms/index.html"].includes(file)){
+    if(["privacy/index.html","sms/index.html","terms/index.html"].includes(file)){
       for(const required of ["BONSES INOVA SIMPLES (I.S.)","68.814.207/0001-33","joao@leadmycompany.com","STOP","HELP"]){
         if(!text.includes(required))fail(`MISSING_LEGAL_DISCLOSURE:${file}:${required}`);
       }

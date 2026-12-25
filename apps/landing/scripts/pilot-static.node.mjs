@@ -7,9 +7,9 @@ import test from "node:test";
 import { verifyPilotStatic } from "./verify-pilot-static.mjs";
 
 const source=fileURLToPath(new URL("../dist",import.meta.url));
-test("published pilot artifact has six finished pages and preserved attribution",async()=>{
+test("published pilot artifact has seven finished pages and preserved attribution",async()=>{
   const report=await verifyPilotStatic(source);
-  assert.equal(report.pages,6);assert.equal(report.requiredAttributions,5);
+  assert.equal(report.pages,7);assert.equal(report.requiredAttributions,5);
   assert.equal(report.scripts,1);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
 });
 

@@ -162,9 +162,10 @@ export async function resolveNotificationDelivery(
     if (row.channel === "email" && !row.contactEmail) {
       return { kind: "skipped", notificationId: row.notificationId };
     }
+    const locale = localeFor(row.contactLocale ?? row.defaultLocale);
     const message = buildAppointmentNotification({
       kind: row.kind,
-      locale: localeFor(row.contactLocale ?? row.defaultLocale),
+      locale,
       businessName: row.businessName,
       serviceName: row.serviceName,
       startsAt: row.startsAt,
@@ -181,7 +182,8 @@ export async function resolveNotificationDelivery(
         to: row.channel === "sms" ? row.contactPhone! : row.contactEmail!,
         ...(row.channel === "sms" && row.senderPhone ? { from: row.senderPhone } : {}),
         subject: message.subject,
-        body: message.body,
+        // The public text messages page quotes these; keep both the same.
+        body: row.channel === "sms" ? `${message.body} ${locale === "fr" ? "Repondez STOP pour ne plus recevoir de textos." : "Reply STOP to opt out."}` : message.body,
       },
     };
   });
