@@ -43,6 +43,14 @@ describe("service-specific intake", () => {
     expect(validateServiceIntake(policy, {})).toMatchObject({ ok: false, missingFields: ["issueDescription"] });
   });
 
+  it("keeps an address the caller offered when the service doesn't ask for one", () => {
+    const policy = effectiveServiceIntakePolicy(undefined, { serviceType: "unspecified", fields: { serviceAddress: "disabled" } });
+    expect(validateServiceIntake(policy, { serviceLocation: { line1: "123 Main Street", city: "Miami", country: "US" } })).toMatchObject({ ok: true, serviceLocation: { line1: "123 Main Street" } });
+    const unusable = validateServiceIntake(policy, { serviceLocation: { line1: "123 Main Street", city: "Miami", country: "US", postalCode: "bad" } });
+    expect(unusable.ok).toBe(true);
+    expect(unusable).not.toHaveProperty("serviceLocation");
+  });
+
   it("fails closed instead of treating a malformed configured policy as legacy", () => {
     expect(() => effectiveServiceIntakePolicy(undefined, { serviceType: "onsite", fields: { serviceAddress: "must_have" } })).toThrow("Configured service intake policy is invalid.");
   });

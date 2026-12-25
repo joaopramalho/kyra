@@ -54,8 +54,9 @@ export function validateServiceIntake(policy: ServiceIntakePolicy, input: Servic
   const required = Object.entries(policy.fields).filter(([, requirement]) => requirement === "required").map(([key]) => key as IntakeField);
   const missingFields: IntakeField[] = [];
   let serviceLocation: ServiceAddress | undefined;
-  const addressAllowed = policy.fields.serviceAddress !== "disabled" || policy.fields.postalCode === "required";
-  const rawAddress = addressAllowed ? input.serviceLocation : undefined;
+  // "Don't ask" still keeps an address the caller offered, but a bad one must not hold up the booking.
+  const addressAsked = policy.fields.serviceAddress !== "disabled" || policy.fields.postalCode === "required";
+  const rawAddress = addressAsked || validateServiceIntake({ serviceType: policy.serviceType, fields: {} }, input.serviceLocation ? { serviceLocation: input.serviceLocation } : {}).ok ? input.serviceLocation : undefined;
   const addressNeeded = required.includes("serviceAddress") || required.includes("postalCode");
   if (rawAddress) {
     const parsed = serviceAddressSchema.safeParse(normalizeAddress(rawAddress));

@@ -91,6 +91,20 @@ describe("createReceptionistTools", () => {
     expect(domainMocks.bookForCaller).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ intake: { serviceLocation: { ...address, postalCode: "33101" } } }));
   });
 
+  it("asks for the rest of an address given with a refused attempt instead of booking without it", async () => {
+    domainMocks.bookForCaller.mockResolvedValue({ ok: true, appointmentId: "apt_address" });
+    const tools = createReceptionistTools({ domain: { db: {} as never }, channel: "web_voice", callerPhone: "+14165550100", snapshot: demoSnapshot });
+    const execute = tools.bookAppointment!.execute! as (input: object, options: object) => Promise<unknown>;
+    const booking = { serviceName: "HVAC maintenance", startsAt: offeredStartsAt };
+    await expect(execute({ ...booking, serviceLocation: { line1: "123 Main Street" } }, { toolCallId: "early", messages: [] })).resolves.toMatchObject({ ok: false });
+    await offerSlot(tools);
+    domainMocks.bookForCaller.mockClear();
+    await expect(execute(booking, { toolCallId: "retry", messages: [] })).resolves.toMatchObject({ ok: false, missingFields: ["city", "country"] });
+    expect(domainMocks.bookForCaller).not.toHaveBeenCalled();
+    await execute({ ...booking, serviceLocation: { city: "Miami", country: "US" } }, { toolCallId: "complete", messages: [] });
+    expect(domainMocks.bookForCaller).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ intake: { serviceLocation: { line1: "123 Main Street", city: "Miami", country: "US" } } }));
+  });
+
   it("normalizes an explicitly selected alternate phone but rejects the business DID", async () => {
     domainMocks.bookForCaller.mockResolvedValue({ ok: true, appointmentId: "apt_2", serviceName: "HVAC maintenance", startsAt: offeredStartsAt });
     const tools = createReceptionistTools({ domain: { db: {} as never }, channel: "voice", callerPhone: "+14165550100", snapshot: { ...demoSnapshot, contactChannels: { ...demoSnapshot.contactChannels, phoneNumber: "+17542191002" } } });
