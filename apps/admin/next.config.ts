@@ -11,6 +11,9 @@ const serviceVersion = process.env.RAILWAY_DEPLOYMENT_ID ?? process.env.SERVICE_
 const nextConfig: NextConfig = {
   experimental: {
     preloadEntriesOnStart: false,
+    // The release gate starts several dev servers in a row. A server that resumes the
+    // previous one's cache can lose a compiled route and answer 500 until it restarts.
+    turbopackFileSystemCacheForDev: process.env.CI !== "true",
     requestInsights: process.env.NODE_ENV === "development",
   },
   // Most admin routes are intentionally dynamic and the deployment has one
