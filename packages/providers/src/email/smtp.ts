@@ -4,6 +4,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { assertCertificationRecipient, brand } from "@lobbystack/shared";
 
 import { button, codeBlock, fallbackLink, heading, messageBlock, note, paragraph, renderEmailLayout, webUrl } from "./emailHtml";
+import { LOGO_CID, LOGO_PNG_BASE64 } from "./emailLogo";
 
 export type SmtpConfig = {
   host: string;
@@ -43,7 +44,7 @@ export class SmtpEmailProvider {
       to: input.to,
       subject: input.subject,
       text: email.text,
-      ...(email.html ? { html: email.html } : {}),
+      ...(email.html ? { html: email.html, attachments: [{ filename: "logo.png", content: Buffer.from(LOGO_PNG_BASE64, "base64"), contentType: "image/png", cid: LOGO_CID }] } : {}),
       ...(input.idempotencyKey ? { messageId: `<${createHash("sha256").update(input.idempotencyKey).digest("hex")}@mail.lobbystack.internal>` } : {}),
     });
     return { messageId: result.messageId };
@@ -89,7 +90,7 @@ export class ResendTransactionalEmailProvider {
       to: [input.to],
       subject: input.subject,
       text: email.text,
-      ...(email.html ? { html: email.html } : {}),
+      ...(email.html ? { html: email.html, attachments: [{ filename: "logo.png", content: LOGO_PNG_BASE64, content_type: "image/png", content_id: LOGO_CID }] } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
     };
 

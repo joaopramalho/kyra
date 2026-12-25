@@ -49,6 +49,8 @@ describe("SMTP delivery", () => {
     expect(sendMail.mock.calls[0]?.[0].text).toBe("Your Lead My Company email verification code is: 123456. It expires in 10 minutes.");
     // Gmail drops inline SVG, so the brand is written out.
     expect(sendMail.mock.calls[0]?.[0].html).not.toContain("<svg");
+    expect(sendMail.mock.calls[0]?.[0].html).toContain('src="cid:lmc-logo"');
+    expect(sendMail.mock.calls[0]?.[0].attachments).toEqual([expect.objectContaining({ cid: "lmc-logo", contentType: "image/png" })]);
     expect(sendMail.mock.calls[0]?.[0].html).toContain("Verify your email address");
     expect(sendMail.mock.calls[0]?.[0].html).toContain(">123456</p>");
     await provider.sendTemplate({ template: "verify_email", to: "recipient@example.test", subject: "Verify", variables: { url: "https://example.test/verify" } });

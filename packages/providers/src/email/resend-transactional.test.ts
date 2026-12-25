@@ -23,6 +23,7 @@ describe("Resend transactional email transport", () => {
       from: original.from, to: ["recipient@example.test"], subject: message.subject,
       text: expect.stringContaining("123456"),
       html: expect.stringContaining("Verify your email address"),
+      attachments: [expect.objectContaining({ content_id: "lmc-logo", content_type: "image/png" })],
     });
     expect((fetcher.mock.calls[0]![1]!.headers as Record<string,string>)["Idempotency-Key"])
       .toBe((fetcher.mock.calls[1]![1]!.headers as Record<string,string>)["Idempotency-Key"]);

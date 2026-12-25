@@ -1,5 +1,7 @@
 import { brand } from "@lobbystack/shared";
 
+import { LOGO_CID } from "./emailLogo";
+
 /** Branded HTML for transactional email. The plain text part is always sent too. */
 
 const TEXT = "#3D3D3D";
@@ -73,8 +75,8 @@ export function renderEmailLayout({ previewText, content, lang = "en" }: { previ
         <td align="center" style="padding:48px 16px;">
           <table role="presentation" class="email-container" border="0" cellspacing="0" cellpadding="0" width="600" style="width:600px;max-width:600px;background-color:#FFFFFF;border-radius:24px;padding:48px;">
             <tr>
-              <td align="center" style="padding-bottom:32px;font-size:18px;font-weight:700;letter-spacing:-0.2px;color:${brand.colors.primary};">
-                ${escapeHtml(brand.name)}
+              <td align="center" style="padding-bottom:32px;">
+                <img src="cid:${LOGO_CID}" width="180" height="52" alt="${escapeHtml(brand.name)}" style="display:block;border:0;font-size:18px;font-weight:700;color:${brand.colors.primary};" />
               </td>
             </tr>
             <tr>

@@ -1,18 +1,12 @@
 import { cn } from "@/lib/utils";
 
-/** Five blades of the receptionist's wave, each with its lit edge. */
-const blades = [[13, 25, 14], [22, 17, 30], [31, 22, 20], [40, 13, 38], [49, 25, 14]] as const;
-
 export function BrandMark({ className }: { className?: string }) {
   return (
-    <svg aria-hidden="true" className={cn("size-8 shrink-0", className)} viewBox="0 0 64 64">
-      <rect className="fill-stage" height="64" rx="17" width="64" />
-      {blades.map(([x, y, height]) => (
-        <g key={x}>
-          <path d={`M${x} ${y}l3.5 -2v${height}l-3.5 2z`} fill="#2f4be0" />
-          <rect fill="#a9bbff" height={height} width="2.6" x={x - 2.6} y={y} />
-        </g>
-      ))}
+    <svg aria-hidden="true" className={cn("size-8 shrink-0", className)} viewBox="0 0 380 380">
+      <rect fill="#060C1B" height="380" rx="84" width="380" />
+      <path d="M219.419 90.25L173.372 136.288H256.512V215.577L300 170.817V90.25H219.419Z" fill="#4D70FF" />
+      <path d="M160.582 289.75L206.628 243.712H123.488L123.488 164.423L80.0001 209.183L80.0001 289.75H160.582Z" fill="#4D70FF" />
+      <path d="M173.372 136.288H123.489V163.144L206.628 244.99H256.512V215.577L173.372 136.288Z" fill="white" />
     </svg>
   );
 }
