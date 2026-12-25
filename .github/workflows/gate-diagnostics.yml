@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     env:
       NEXT_PUBLIC_LMC_EMAIL_LEADS_ENABLED: "true"
     steps:
@@ -30,9 +30,9 @@ jobs:
     - run: pnpm build
     - continue-on-error: true
       env:
-        ONLY: exhaustive,auth,pilot,legacy,legacy,legacy,legacy,legacy,legacy,legacy,legacy
+        ONLY: exhaustive,auth,pilot,legacy,legacy,legacy,legacy
         PROBE_FETCH: '0'
-        CLEAN: ${{ matrix.run > 10 && '1' || '0' }}
+        CLEAN: '0'
         NODE_OPTIONS: --require ${{ github.workspace }}/scripts/gate-probe.cjs
       run: node scripts/gate-diagnostics.mjs
     - if: ${{ always() }}
