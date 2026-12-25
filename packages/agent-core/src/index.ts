@@ -1,3 +1,4 @@
+export { ActionLedger, describeActions, type CommittedAction } from "./actions";
 export { createReceptionistAgent, type ReceptionistAgent } from "./agent";
 export { buildAgentInstructions, buildLiveInstructions } from "./instructions";
 export { agentModelId, callSummaryEnvironment, createAgentModel, describeAgentUsage, type AgentUsage } from "./model";

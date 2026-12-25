@@ -28,6 +28,7 @@ vi.mock("openai/resources/live/sideband/ws", () => ({
   },
 }));
 
+import { ActionLedger } from "../actions";
 import { detectsExplicitCallerHangup, LiveCallController, LiveCallStartupError, type LiveCallSummary, type LiveCallTurn } from "./callController";
 
 function createController(options: {
@@ -38,6 +39,7 @@ function createController(options: {
   channel?: "voice" | "web_voice";
   onHumanTransfer?: () => Promise<"submitted" | "unavailable">;
   onAgentUnavailable?: () => Promise<boolean>;
+  actions?: ActionLedger;
   onEmergency?: (event: { kind: string; callerText: string }) => void;
   generateResult?: {
     text: string;
@@ -931,6 +933,44 @@ describe("keeping real callers on the line", () => {
     state.socket.emit("session.input_transcript.delta", { delta: "That's it.", start_ms: 8_700, end_ms: 9_300 });
     await vi.advanceTimersByTimeAsync(8_000);
     expect(state.onHangup).toHaveBeenCalledTimes(ends ? 1 : 0);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+});
+
+describe("what the tools saved", () => {
+  const booking = { kind: "booked" as const, startsAt: "2026-12-29T15:00:00.000Z" };
+  const confirmation = "Your appointment is booked for Tuesday, December 29 at 10:00 AM.";
+  const book = (actions: ActionLedger, work: Promise<unknown> = Promise.resolve()) => actions.run(work, () => booking);
+  const ask = (state: Awaited<ReturnType<typeof setup>>, id: string, text: string, at: number) => {
+    state.socket.emit("session.input_transcript.delta", { delta: text, start_ms: at, end_ms: at + 200 });
+    state.socket.emit("session.delegation.created", { delegation: { id }, offset_ms: at + 100 });
+  };
+
+  it("confirms a committed booking when the model returns no text", async () => {
+    const actions = new ActionLedger("America/New_York");
+    const state = await setup({ actions });
+    state.generate.mockImplementation((async () => { await book(actions); return { text: "", steps: [] }; }) as never);
+    ask(state, "book", "Yes, book it.", 800);
+    await vi.waitFor(() => expect(state.socket.sent).toContainEqual(expect.objectContaining({ delegation_id: "book", content: confirmation })));
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("still tells the caller when they talk over the save, and reminds the next turn", async () => {
+    const actions = new ActionLedger("America/New_York");
+    let commit!: () => void;
+    const state = await setup({ actions });
+    state.generate.mockImplementationOnce((async () => {
+      await book(actions, new Promise<void>((resolve) => { commit = resolve; }));
+      return { text: "Booked.", steps: [] };
+    }) as never);
+    ask(state, "book", "Yes, book it.", 800);
+    await vi.waitFor(() => expect(state.generate).toHaveBeenCalledOnce());
+    state.socket.emit("session.input_transcript.delta", { delta: "Actually, one more question.", start_ms: 4_000, end_ms: 5_000 });
+    commit();
+    await vi.waitFor(() => expect(state.socket.sent).toContainEqual(expect.objectContaining({ event_id: "action_book", content: confirmation })));
+    state.socket.emit("session.delegation.created", { delegation: { id: "next" }, offset_ms: 5_100 });
+    await vi.waitFor(() => expect(state.generate).toHaveBeenCalledTimes(2));
+    expect(state.generate).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: expect.stringContaining(`Already saved in this call, confirmed by the system. Don't do these again:\n- ${confirmation}`) }));
     state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });

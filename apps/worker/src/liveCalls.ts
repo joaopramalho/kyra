@@ -2,7 +2,7 @@ import { withRetry } from "./withRetry";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { createAgentModel, createReceptionistAgent, LiveCallController, LiveCallStartupError, type AgentChannel, type CallControl, type LiveCallSummary } from "@lobbystack/agent-core";
+import { ActionLedger, createAgentModel, createReceptionistAgent, LiveCallController, LiveCallStartupError, type AgentChannel, type CallControl, type LiveCallSummary } from "@lobbystack/agent-core";
 import {
   blockLiveCaller,
   finishLiveCall,
@@ -285,9 +285,11 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       }));
     };
 
+    const actions = new ActionLedger(snapshot.timezone);
     const agent = createReceptionistAgent({
       model,
       context: {
+        actions,
         domain: input.domain,
         snapshot,
         channel: request.channel,
@@ -328,6 +330,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       callId: request.callId,
       channel: request.channel,
       agent,
+      actions,
       greeting: withCallNotice(request.greetingOverride ?? snapshot.greeting),
       silenceTimeoutMs: SILENCE_TIMEOUT_MS,
       maxDurationMs: phone ? MAX_PHONE_CALL_MS : request.maxDurationMs ?? MAX_PHONE_CALL_MS,

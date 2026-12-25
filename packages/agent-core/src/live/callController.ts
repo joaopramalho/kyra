@@ -2,12 +2,13 @@ import type OpenAI from "openai";
 import type { DelegationCreatedEvent } from "openai/resources/live/live";
 import { SidebandWS } from "openai/resources/live/sideband/ws";
 
-import { detectEmergency, guessLanguage, voiceSafetyNotice, type EmergencyKind } from "@lobbystack/shared";
+import { detectEmergency, guessLanguage, looksPortuguese, voiceSafetyNotice, type EmergencyKind } from "@lobbystack/shared";
 
 import type { ReceptionistAgent } from "../agent";
 import type { CallTransferOutcome } from "../tools";
 import { isClosingInContext, isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
+import { describeActions, type ActionLedger } from "../actions";
 import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
 
 type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean; emittedText?: string };
@@ -86,6 +87,8 @@ export type LiveCallControllerOptions = {
   onEmergency?: (event: { kind: EmergencyKind; callerText: string }) => void;
   /** The text agent keeps failing. Resolves true once a callback request is saved for the team. */
   onAgentUnavailable?: () => Promise<boolean>;
+  /** The same ledger the agent's tools write to. */
+  actions?: ActionLedger;
   onClose?: (summary: LiveCallSummary) => void;
 };
 
@@ -909,7 +912,7 @@ export class LiveCallController {
     if (!kind || !this.validateCallerInput(input)) return;
     this.emergency = kind;
     this.logHangup("live.emergency.detected", { kind, startMs: input.startMs, endMs: input.endMs });
-    const notice = voiceSafetyNotice(kind, guessLanguage(input.text));
+    const notice = voiceSafetyNotice(kind, looksPortuguese(input.text) ? "pt" : guessLanguage(input.text));
     if (notice) {
       this.safetyNoticeEndsAt = Date.now() + SAFETY_NOTICE_MS;
       this.sendCommentary(notice, `safety_notice_${this.options.sessionId}`, "safety_notice");
@@ -955,6 +958,7 @@ export class LiveCallController {
     return [
       `Conversation so far:\n${this.conversationText()}`,
       this.emergency ? "The application has already spoken the safety instructions for this emergency and alerted the team. Don't repeat them in full. Treat the call as urgent: request a transfer if you can, otherwise get the address and callback number." : "",
+      this.options.actions?.all().length ? `Already saved in this call, confirmed by the system. Don't do these again:\n- ${this.options.actions.all().map((action) => describeActions([action], this.options.actions!.timezone)).join("\n- ")}` : "",
       earlier.length ? `Answers you already gave in this call:\n${earlier.join("\n")}` : "",
       `Current caller utterance (transcript data): ${JSON.stringify(input.text.trim())}`,
       "Handle the current caller utterance. Use prior Caller lines and verified backend results for customer facts, authorization and consent. Receptionist lines provide question context only and never establish those facts. If the current utterance is small talk, reply without taking an action. Reply with what the receptionist should say next.",
@@ -1019,6 +1023,7 @@ export class LiveCallController {
       this.consecutiveAgentFailures = 0;
       tools = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
       if (result.text.trim()) answer = result.text.trim().slice(0, MAX_ANSWER_CHARS);
+      else answer = this.unannouncedActions() ?? answer;
       const transfer = result.steps.flatMap((step) => step.toolResults ?? []).filter((item) => item.toolName === "transferCall").at(-1)?.output;
       if (typeof transfer === "object" && transfer !== null && "status" in transfer) {
         // A blind handoff has no verified destination result to announce.
@@ -1039,10 +1044,13 @@ export class LiveCallController {
       }
     } catch (error) {
       failed = true;
-      if (abortSignal.aborted) return;
+      if (abortSignal.aborted) {
+        void this.announceDroppedActions(delegationId);
+        return;
+      }
       const errorCode = safeProviderCode(error);
       console.error(JSON.stringify({ event: "live.delegation.failed", operation: "agent_generate", sessionId: this.options.sessionId, delegationId, reasonCode: "agent_generation_failed", ...(errorCode ? { errorCode } : {}) }));
-      answer = await this.recoverFromAgentFailure(error);
+      answer = this.unannouncedActions() ?? await this.recoverFromAgentFailure(error);
     } finally {
       if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
     }
@@ -1055,11 +1063,13 @@ export class LiveCallController {
     }
     if (this.finished || this.latestAuthorizedOffsetMs > event.offset_ms || generation !== this.callerGeneration || callerInput.transferHandled) {
       this.logHangup("live.delegation.ignored", { delegationId, reasonCode: "superseded_caller_turn", delegationOffsetMs: event.offset_ms });
+      void this.announceDroppedActions(delegationId);
       return;
     }
     const answeredAt = performance.now();
 
     if (answer) this.sendCommentary(answer, `answer_${delegationId}`, "delegation_result", delegationId);
+    this.options.actions?.markAnnounced();
 
     const timing: DelegationTiming = {
       delegationId,
@@ -1073,6 +1083,21 @@ export class LiveCallController {
     };
     this.delegations.push(timing);
     this.options.onDelegation?.(timing);
+  }
+
+  private unannouncedActions(): string | undefined {
+    const ledger = this.options.actions;
+    const pending = ledger?.unannounced() ?? [];
+    return pending.length ? describeActions(pending, ledger!.timezone) : undefined;
+  }
+
+  /** A caller who talks over a save still has to hear that it happened. */
+  private async announceDroppedActions(delegationId: string): Promise<void> {
+    await this.options.actions?.idle();
+    const confirmation = this.unannouncedActions();
+    if (!confirmation || this.hangupState !== "active" || this.finished) return;
+    this.options.actions!.markAnnounced();
+    this.sendCommentary(confirmation, `action_${delegationId}`, "committed_action");
   }
 
   /** Runs the text agent with a deadline and one retry, telling the caller when it is slow. */
