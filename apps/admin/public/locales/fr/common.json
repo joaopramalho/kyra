@@ -137,7 +137,21 @@
     "calendarProblem": "Ce rendez-vous n'a pas été ajouté à votre calendrier. Vérifiez la connexion.",
     "detailsMissing": "Il manque des informations. Appelez le client pour confirmer.",
     "editAddress": "Modifier l'adresse",
-    "editAddressHint": "Où votre équipe doit-elle se rendre pour {{name}} ?"
+    "editAddressHint": "Où votre équipe doit-elle se rendre pour {{name}} ?",
+    "reschedule": "Déplacer",
+    "rescheduleHint": "Choisissez une nouvelle heure pour {{name}}. Heures en {{timezone}}. Le client n'est pas prévenu automatiquement.",
+    "newTime": "Nouvelle date et heure",
+    "saveTime": "Enregistrer l'heure",
+    "rescheduled": "Rendez-vous déplacé",
+    "timeUnavailable": "Cette heure n'est pas libre. Choisissez une heure libre pendant vos heures d'ouverture.",
+    "rescheduleFailed": "Le rendez-vous n'a pas été déplacé. Réessayez.",
+    "cancel": "Annuler",
+    "cancelTitle": "Annuler ce rendez-vous ?",
+    "cancelBody": "Le rendez-vous de {{name}} est annulé et retiré de votre calendrier. Le client n'est pas prévenu automatiquement.",
+    "cancelConfirm": "Annuler le rendez-vous",
+    "keep": "Le garder",
+    "canceled": "Rendez-vous annulé",
+    "cancelFailed": "Le rendez-vous n'a pas été annulé. Réessayez."
   },
   "abandonIntent": {
     "title": "Avant de partir",

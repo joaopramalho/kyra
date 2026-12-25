@@ -475,6 +475,19 @@ export async function rescheduleAppointmentInTransaction(
   return { appointmentId: row.id, serviceId: row.serviceId, startsAt, endsAt };
 }
 
+/** Moves an appointment on behalf of a team member who already passed the role check in the dashboard. */
+export async function rescheduleAppointment(
+  context: DomainContext,
+  input: { userId: string; businessId: string; appointmentId: string; startsAt: string },
+): Promise<void> {
+  const moved = await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: "operator" }, async (tx) => {
+    await requireBusinessMembership(tx, { userId: input.userId, businessId: input.businessId, minimumRole: "scheduler" });
+    return await rescheduleAppointmentInTransaction(tx, { businessId: input.businessId, appointmentId: input.appointmentId, startsAt: input.startsAt, change: { source: "operator", userId: input.userId } });
+  });
+  if (!moved) throw Object.assign(new Error("Appointment not found."), { status: 404, code: "not_found" });
+  await recordAppointmentChange(context, { name: "appointment.rescheduled", businessId: input.businessId, appointmentId: input.appointmentId, source: "operator" });
+}
+
 export async function rescheduleAppointmentForCaller(
   context: DomainContext,
   input: { businessId: string; appointmentId: string; callerPhone: string; startsAt: string; verificationId: string },

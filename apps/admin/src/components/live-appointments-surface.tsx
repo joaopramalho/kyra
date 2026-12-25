@@ -7,6 +7,7 @@ import { useTranslation } from "react-i18next";
 import { MapPin } from "lucide-react";
 import { toast } from "sonner";
 
+import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { FilterTabs } from "@/components/filter-tabs";
 import { PageHeader } from "@/components/page-header";
@@ -35,11 +36,16 @@ type Appointment = {
 const addressFields = ["line1", "unit", "city", "region", "postalCode", "country", "instructions"] as const;
 const isCancelled = (status: string) => status === "cancelled" || status === "canceled";
 
+const appointmentUrl = (id: string, businessId: string) => `/api/appointments/${encodeURIComponent(id)}?businessId=${encodeURIComponent(businessId)}`;
+
 export function LiveAppointmentsSurface() {
   const { t, i18n } = useTranslation("common");
   const queryClient = useQueryClient();
   const [range, setRange] = useState<"upcoming" | "past">("upcoming");
   const [editing, setEditing] = useState<Appointment | null>(null);
+  const [moving, setMoving] = useState<Appointment | null>(null);
+  const [cancelling, setCancelling] = useState<Appointment | null>(null);
+  const [cancelPending, setCancelPending] = useState(false);
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const business = selectActiveBusiness(businesses.data?.businesses);
   const businessId = business?.businessId;
@@ -57,6 +63,7 @@ export function LiveAppointmentsSurface() {
     const key = dayKey(row.startsAt, row.timezone);
     days.set(key, [...(days.get(key) ?? []), row]);
   }
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["appointments", businessId] });
   const booked = rows.filter((row) => !isCancelled(row.status)).length;
 
   return (
@@ -76,18 +83,52 @@ export function LiveAppointmentsSurface() {
           <section className="flex flex-col gap-2" key={key}>
             <h2 className="type-item-title">{formatDayHeading(visits[0]!.startsAt, i18n.language, visits[0]!.timezone)}</h2>
             <Surface className="divide-y overflow-hidden">
-              {visits.map((visit) => <Visit key={visit.id} onEdit={canEdit && range === "upcoming" && !isCancelled(visit.status) && (visit.serviceLocation || visit.intakeCompletionStatus === "pending_follow_up") ? () => setEditing(visit) : undefined} visit={visit} />)}
+              {visits.map((visit) => {
+                const open = canEdit && range === "upcoming" && !isCancelled(visit.status);
+                return <Visit
+                  key={visit.id}
+                  onCancel={open ? () => setCancelling(visit) : undefined}
+                  onEdit={open && (visit.serviceLocation || visit.intakeCompletionStatus === "pending_follow_up") ? () => setEditing(visit) : undefined}
+                  onReschedule={open ? () => setMoving(visit) : undefined}
+                  visit={visit}
+                />;
+              })}
             </Surface>
           </section>
         ))}
       <Dialog onOpenChange={(open) => { if (!open) setEditing(null); }} open={editing !== null}>
-        {editing && businessId ? <AddressDialog appointment={editing} businessId={businessId} onSaved={() => { setEditing(null); toast.success(t("appointments.locationSaved")); void queryClient.invalidateQueries({ queryKey: ["appointments", businessId] }); }} /> : null}
+        {editing && businessId ? <AddressDialog appointment={editing} businessId={businessId} onSaved={() => { setEditing(null); toast.success(t("appointments.locationSaved")); refresh(); }} /> : null}
       </Dialog>
+      <Dialog onOpenChange={(open) => { if (!open) setMoving(null); }} open={moving !== null}>
+        {moving && businessId ? <RescheduleDialog appointment={moving} businessId={businessId} onSaved={() => { setMoving(null); toast.success(t("appointments.rescheduled")); refresh(); }} /> : null}
+      </Dialog>
+      <ConfirmActionDialog
+        cancelLabel={t("appointments.keep")}
+        confirmLabel={t("appointments.cancelConfirm")}
+        confirmVariant="destructive"
+        description={t("appointments.cancelBody", { name: cancelling?.contactName ?? t("appointments.unknownContact") })}
+        onConfirm={async () => {
+          if (!cancelling || !businessId) return;
+          setCancelPending(true);
+          try {
+            await requestJson(appointmentUrl(cancelling.id, businessId), { method: "PATCH", body: JSON.stringify({ action: "cancel" }) });
+            toast.success(t("appointments.canceled"));
+            refresh();
+          } catch (error) {
+            toast.error(t("appointments.cancelFailed"));
+            throw error;
+          } finally { setCancelPending(false); }
+        }}
+        onOpenChange={(open) => { if (!open) setCancelling(null); }}
+        open={cancelling !== null}
+        pending={cancelPending}
+        title={t("appointments.cancelTitle")}
+      />
     </div>
   );
 }
 
-function Visit({ visit, onEdit }: { visit: Appointment; onEdit?: (() => void) | undefined }) {
+function Visit({ visit, onEdit, onReschedule, onCancel }: { visit: Appointment; onEdit?: (() => void) | undefined; onReschedule?: (() => void) | undefined; onCancel?: (() => void) | undefined }) {
   const { t, i18n } = useTranslation("common");
   const time = new Intl.DateTimeFormat(i18n.language, { hour: "numeric", minute: "2-digit", timeZone: visit.timezone });
   const address = visit.serviceLocation;
@@ -113,6 +154,8 @@ function Visit({ visit, onEdit }: { visit: Appointment; onEdit?: (() => void) | 
       <div className="flex shrink-0 flex-wrap items-start gap-2">
         {visit.contactPhone ? <PhoneLink className="ph-mask max-sm:h-11" phone={visit.contactPhone} size="sm" variant="outline">{formatPhoneNumberDisplay(visit.contactPhone, i18n.language)}</PhoneLink> : null}
         {onEdit ? <Button className="max-sm:h-11" onClick={onEdit} size="sm" variant="ghost">{t("appointments.editAddress")}</Button> : null}
+        {onReschedule ? <Button className="max-sm:h-11" onClick={onReschedule} size="sm" variant="outline">{t("appointments.reschedule")}</Button> : null}
+        {onCancel ? <Button className="max-sm:h-11" onClick={onCancel} size="sm" variant="ghost">{t("appointments.cancel")}</Button> : null}
       </div>
     </article>
   );
@@ -135,7 +178,7 @@ function AddressDialog({ appointment, businessId, onSaved }: { appointment: Appo
         const form = new FormData(event.currentTarget);
         const serviceLocation = Object.fromEntries(addressFields.map((key) => [key, String(form.get(key) ?? "").trim()] as const).filter(([key, value]) => required.has(key) || Boolean(value)));
         try {
-          await requestJson(`/api/appointments/${encodeURIComponent(appointment.id)}?businessId=${encodeURIComponent(businessId)}`, { method: "PATCH", body: JSON.stringify({ serviceLocation }) });
+          await requestJson(appointmentUrl(appointment.id, businessId), { method: "PATCH", body: JSON.stringify({ serviceLocation }) });
           onSaved();
         } catch { setFailed(true); } finally { setSaving(false); }
       }}>
@@ -147,6 +190,38 @@ function AddressDialog({ appointment, businessId, onSaved }: { appointment: Appo
         ))}
         {failed ? <p className="col-span-2 text-sm text-destructive" role="alert">{t("appointments.locationSaveFailed")}</p> : null}
         <Button className="col-span-2 justify-self-end" loading={saving} loadingLabel={t("appointments.saving")} type="submit">{t("appointments.saveLocation")}</Button>
+      </form>
+    </DialogContent>
+  );
+}
+
+function RescheduleDialog({ appointment, businessId, onSaved }: { appointment: Appointment; businessId: string; onSaved: () => void }) {
+  const { t } = useTranslation("common");
+  const [saving, setSaving] = useState(false);
+  const [failure, setFailure] = useState<"unavailable" | "other" | null>(null);
+  return (
+    <DialogContent>
+      <DialogHeader>
+        <DialogTitle>{t("appointments.reschedule")}</DialogTitle>
+        <DialogDescription>{t("appointments.rescheduleHint", { name: appointment.contactName ?? t("appointments.unknownContact"), timezone: appointment.timezone })}</DialogDescription>
+      </DialogHeader>
+      <form className="flex flex-col gap-4" onSubmit={async (event) => {
+        event.preventDefault();
+        setSaving(true); setFailure(null);
+        const localStartsAt = String(new FormData(event.currentTarget).get("localStartsAt") ?? "");
+        try {
+          await requestJson(appointmentUrl(appointment.id, businessId), { method: "PATCH", body: JSON.stringify({ action: "reschedule", localStartsAt }) });
+          onSaved();
+        } catch (error) {
+          setFailure((error as { code?: string }).code === "time_unavailable" ? "unavailable" : "other");
+        } finally { setSaving(false); }
+      }}>
+        <label className="flex flex-col gap-1.5 text-sm font-medium">
+          {t("appointments.newTime")}
+          <Input className="font-normal" name="localStartsAt" required type="datetime-local" />
+        </label>
+        {failure ? <p className="text-sm text-destructive" role="alert">{t(failure === "unavailable" ? "appointments.timeUnavailable" : "appointments.rescheduleFailed")}</p> : null}
+        <Button className="self-end" loading={saving} loadingLabel={t("appointments.saving")} type="submit">{t("appointments.saveTime")}</Button>
       </form>
     </DialogContent>
   );

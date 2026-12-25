@@ -137,7 +137,21 @@
     "calendarProblem": "This appointment didn't reach your calendar. Check your calendar connection.",
     "detailsMissing": "Some details are still missing. Call the customer to confirm.",
     "editAddress": "Edit address",
-    "editAddressHint": "Where should your team go for {{name}}?"
+    "editAddressHint": "Where should your team go for {{name}}?",
+    "reschedule": "Reschedule",
+    "rescheduleHint": "Choose a new time for {{name}}. Times are in {{timezone}}. The customer isn't notified automatically.",
+    "newTime": "New date and time",
+    "saveTime": "Save new time",
+    "rescheduled": "Appointment moved",
+    "timeUnavailable": "That time isn't open. Choose a time inside your business hours that isn't already taken.",
+    "rescheduleFailed": "The appointment wasn't moved. Try again.",
+    "cancel": "Cancel",
+    "cancelTitle": "Cancel this appointment?",
+    "cancelBody": "{{name}}'s appointment is canceled and removed from your calendar. The customer isn't notified automatically.",
+    "cancelConfirm": "Cancel appointment",
+    "keep": "Keep it",
+    "canceled": "Appointment canceled",
+    "cancelFailed": "The appointment wasn't canceled. Try again."
   },
   "abandonIntent": {
     "title": "Before you go",

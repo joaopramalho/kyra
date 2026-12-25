@@ -159,7 +159,10 @@ function HomeView({ pilotMode }: { pilotMode: boolean }) {
           </section>
         ) : null}
         <section aria-labelledby="next-visits" className="flex min-w-0 flex-col gap-3">
-          <SectionHeading {...(showVoice ? { href: "/appointments", link: t("home.upcoming.all") } : {})} id="next-visits" title={t("home.upcoming.title")} />
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SectionHeading id="next-visits" title={t("home.upcoming.title")} />
+            {showVoice ? <Button nativeButton={false} render={<Link href="/appointments" />} size="sm" variant="outline">{t("home.upcoming.manage")}</Button> : null}
+          </div>
           {data.upcoming.length
             ? <UpcomingVisits visits={data.upcoming} />
             : <EmptyState title={t("home.upcoming.emptyTitle")}>{t("home.upcoming.emptyDescription")}</EmptyState>}

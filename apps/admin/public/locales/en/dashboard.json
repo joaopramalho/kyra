@@ -201,8 +201,8 @@
         "dashboard": "Dashboard"
       },
       "withStaff": "with {{staff}}",
-      "all": "All appointments",
-      "serviceWithStaff": "{{service}} with {{staff}}"
+      "serviceWithStaff": "{{service}} with {{staff}}",
+      "manage": "Manage appointments"
     },
     "status": {
       "on": {
