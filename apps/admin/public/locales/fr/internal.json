@@ -449,13 +449,21 @@
     "replaceTitle": "Remplacer {{current}} par {{next}} ?",
     "replaceBody": "Les appels vers l’ancien numéro n’atteindront plus la réceptionniste. Il reste dans votre compte Twilio.",
     "assigned": "{{number}} est attribué.",
-    "removed": "{{number}} a été retiré."
+    "removed": "{{number}} a été retiré.",
+    "move": "Passer à un autre client",
+    "moveTitle": "Passer {{number}} à un autre client ?",
+    "moveBody": "Dès le prochain appel, la réceptionniste de l’autre client répondra à ce numéro. Ce client ne reçoit plus d’appels tant qu’il n’a pas de numéro.",
+    "moveTo": "Client",
+    "moveChoose": "Choisissez un client",
+    "moveTaken": "{{client}} (a déjà le {{number}})",
+    "moveConfirm": "Passer le numéro",
+    "moved": "{{number}} appartient maintenant à {{client}}."
   },
   "form": {
     "newTitle": "Nouveau client",
     "newDescription": "Remplissez la fiche, enregistrez-la, puis invitez le propriétaire à connecter son agenda.",
-    "startFrom": "Partir d’un autre client",
-    "startFromHint": "Copie le métier, les services, les horaires et les consignes d’urgence. Les prix, les questions fréquentes et tout ce qui concerne l’entreprise restent vides.",
+    "startFrom": "Partir de",
+    "startFromHint": "Un métier remplit les services habituels, les horaires de semaine et les consignes d’urgence. Un autre client apporte aussi son fuseau horaire et ses mots de transfert. Les prix, les questions fréquentes et tout ce qui concerne l’entreprise restent vides.",
     "blank": "Partir de zéro",
     "liveNote": "Ce client a déjà été activé : l’enregistrement modifie ce que dit la réceptionniste d’ici une minute environ. Le propriétaire peut aussi modifier ces informations depuis son tableau de bord ; vous voyez la dernière version.",
     "locked": "Cette fiche ne peut pas être modifiée ici. Demandez au propriétaire de le faire depuis son tableau de bord.",
@@ -544,7 +552,14 @@
     "stay": "Continuer la saisie",
     "leaveConfirm": "Quitter",
     "leaveBody": "Ce que vous avez saisi depuis le dernier enregistrement sera perdu.",
-    "maybeCreated": "Ce client a peut-être déjà été créé. Vérifiez la liste des clients avant d’enregistrer à nouveau."
+    "maybeCreated": "Ce client a peut-être déjà été créé. Vérifiez la liste des clients avant d’enregistrer à nouveau.",
+    "trades": "Métiers",
+    "yourClients": "Vos clients",
+    "trade": {
+      "hvac": "Chauffage et climatisation",
+      "plumbing": "Plomberie",
+      "electrical": "Électricité"
+    }
   },
   "money": {
     "title": "Revenus et coûts",

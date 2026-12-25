@@ -53,5 +53,6 @@ export * from "./unitEconomics";
 export { recordCallSchedulingProgress, resolveCallOutcome, type CallOutcome } from "./callOutcome";
 
 export * from "./liveAttachAdmission";
+export * from "./commercial-customer-link";
 export * from "./commercial-pricing";
 export * from "./commercial-referrals";

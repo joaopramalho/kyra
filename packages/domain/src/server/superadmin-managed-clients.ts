@@ -12,6 +12,7 @@ import { requirePlatformAdmin } from "../authz";
 import { getUsageStatusInTransaction, periodKeyFor, type UsageStatus } from "./usage";
 import { MANAGED_TENANT_CAPABILITIES, type ManagedTenantCapability } from "./tenant-capabilities";
 import { createReplyToken } from "./lmc/capabilities";
+import { linkPaidCustomerByEmail } from "./commercial-customer-link";
 
 type Context = { db: Database; now?: () => Date };
 type OperationResponse = Record<string, unknown>;
@@ -259,6 +260,7 @@ export async function provisionManagedLmcClient(context: Context, input: { actor
     await tx.insert(tenantOperationalLimits).values({ businessId: tenantId, ...DEFAULT_CLIENT_LIMITS, createdAt: now, updatedAt: now });
     await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: tenantId, aggregateType: "business", aggregateId: tenantId, dedupeKey: `business:${tenantId}:snapshot:draft`, payload: { businessId: tenantId, reason: "managed_draft_created" } });
     await audit(tx, { actorUserId: input.actorUserId, action: "client.create", tenantId, changes: { lifecycle: "draft", ownerEmailChanged: true }, requestId: input.requestId });
+    await linkPaidCustomerByEmail(tx, { tenantId, actorUserId: input.actorUserId });
     const response = { tenantId, revision: 1, created: true };
     await recordOperation(tx, { actorUserId: input.actorUserId, action: "client.create", idempotencyKey: input.idempotencyKey, hash, response });
     return response;
@@ -389,6 +391,7 @@ export async function updateManagedLmcDraft(context: Context, input: { actorUser
     }
     if (changedFields.length) await enqueueOutbox(tx, { topic: "snapshot.refresh", businessId: input.tenantId, aggregateType: "business", aggregateId: input.tenantId, dedupeKey: `business:${input.tenantId}:snapshot:details:${revision}`, payload: { businessId: input.tenantId, reason: "managed_details_saved" } });
     await audit(tx, { actorUserId: input.actorUserId, action: "client.draft.update", tenantId: input.tenantId, changes: { revision, changedFields, live: live !== null }, requestId: input.requestId });
+    if (stored.ownerEmail !== draft.ownerEmail) await linkPaidCustomerByEmail(tx, { tenantId: input.tenantId, actorUserId: input.actorUserId });
     const { version } = await readManagedLmcDraftInTransaction(tx, input);
     return { tenantId: input.tenantId, revision, version, changed: changedFields.length > 0, live: live !== null };
   }));

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { z } from "zod";
-import { listManagedPhoneNumbers, listManagedWorkerHealth, readManagedClientUnitEconomics, readManagedClientWorkspace } from "@lobbystack/domain";
+import { listManagedClientBoard, listManagedPhoneNumbers, listManagedWorkerHealth, readManagedClientUnitEconomics, readManagedClientWorkspace } from "@lobbystack/domain";
 
 import { ManagedClientCapabilities } from "@/components/managed-client-capabilities";
 import { ManagedClientForm } from "@/components/managed-client-form";
@@ -16,7 +16,7 @@ import { ClientTabs } from "@/components/operator/client-tabs";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { CLIENT_TABS } from "@/lib/client-board";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
-import { requireSuperAdminSession } from "@/lib/superadmin";
+import { requireSuperAdminPageSession } from "@/lib/superadmin-page";
 import { getManagedActivationEnvironment } from "@/lib/superadmin-activation";
 
 type Props = { params: Promise<{ tenantId: string }>; searchParams: Promise<{ tab?: string | string[] }> };
@@ -26,7 +26,7 @@ export default async function ManagedClientPage({ params, searchParams }: Props)
   if (!parsed.success) notFound();
   const requestHeaders = await headers();
   const { locale } = localeFromRequestHeaders(requestHeaders);
-  const session = await requireSuperAdminSession(new Headers(requestHeaders));
+  const session = await requireSuperAdminPageSession();
   const tenantId = parsed.data;
   const chosen = (await searchParams).tab;
   const context = { db: getAppDatabase().db }, input = { actorUserId: session.user.id, tenantId };
@@ -49,7 +49,8 @@ export default async function ManagedClientPage({ params, searchParams }: Props)
   } else if (tab === "details") {
     content = <ManagedClientForm approvedSender={environment.senderEmail} editable={record.editable} initial={record.draft} live={record.live} ownerVerified={readiness.checks.verifiedOwner} revision={record.revision} savedSender={record.savedSender} tenantId={tenantId} version={record.version} />;
   } else if (tab === "phone") {
-    content = <div className="flex flex-col gap-8"><ManagedClientPhones clientActive={readiness.status === "active"} numbers={numbers} tenantId={tenantId} voiceEnabled={readiness.voiceEnabled} /><ManagedClientOperationalLimits initial={limits} usage={usage} /><ManagedClientCapabilities initial={capabilities} tenantId={tenantId} /></div>;
+    const others = (await listManagedClientBoard(context, { actorUserId: session.user.id })).filter((client) => client.managed && client.id !== tenantId);
+    content = <div className="flex flex-col gap-8"><ManagedClientPhones clients={others.map(({ id, name, phone: current }) => ({ id, name, phone: current }))} clientActive={readiness.status === "active"} numbers={numbers} tenantId={tenantId} voiceEnabled={readiness.voiceEnabled} /><ManagedClientOperationalLimits initial={limits} usage={usage} /><ManagedClientCapabilities initial={capabilities} tenantId={tenantId} /></div>;
   } else if (tab === "activity") {
     const workers = await listManagedWorkerHealth(context, { actorUserId: session.user.id });
     content = <ClientActivity locale={locale} phoneAssigned={phone !== null} serviceStatus={workers.serviceStatus} workspace={workspace} />;

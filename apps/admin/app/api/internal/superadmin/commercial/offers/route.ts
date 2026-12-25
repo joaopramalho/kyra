@@ -3,13 +3,12 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 
-import { affiliateProfiles, billingAccounts, billingCheckoutRequests, businesses, commercialCustomers, commercialOffers, commercialPlans, platformAdminAuditEvents, withBusinessTransaction } from "@lobbystack/db";
-import { commercialBuyersByEmail, commercialReferralByEmail, createCommercialReferralOffer, lockCommercialBuyerEmail } from "@lobbystack/domain";
+import { affiliateProfiles, businesses, commercialCustomers, commercialOffers, commercialPlans, platformAdminAuditEvents, withBusinessTransaction } from "@lobbystack/db";
+import { commercialBuyersByEmail, commercialReferralByEmail, createCommercialReferralOffer, lockCommercialBuyerEmail, polarBillingConflict } from "@lobbystack/domain";
 import { stripeCheckoutAmountDue } from "@lobbystack/providers";
 import { asApiResponse, getAppDatabase, readJson } from "@/lib/api-helpers";
 import { requireSuperAdminSession } from "@/lib/superadmin";
 import { stripeCommercialConfig } from "@/lib/stripe-commercial";
-import { polarSubscriptionBlocksStripe } from "@/lib/commercial-billing-policy";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -70,13 +69,15 @@ export async function POST(request: Request) {
     const expiresAt = input.expiresAt === undefined || input.expiresAt === null || input.expiresAt === "" ? null : new Date(String(input.expiresAt));
     if (expiresAt && (!Number.isFinite(expiresAt.getTime()) || expiresAt.getTime() < Date.now() + 30 * 60_000)) throw new Error("Offer expiration must be at least 30 minutes in the future.");
     const tenantId = typeof input.tenantId === "string" && input.tenantId ? input.tenantId : null;
+    if (tenantId && !z.uuid().safeParse(tenantId).success) throw Object.assign(new Error("The selected tenant does not exist."), { status: 400 });
     const affiliateProfileId = typeof input.affiliateProfileId === "string" && input.affiliateProfileId ? input.affiliateProfileId : null;
     const token = randomBytes(32).toString("base64url");
     const tokenHash = createHash("sha256").update(token).digest("hex");
     const offerId = randomUUID();
     const origin = process.env.APP_BASE_URL?.replace(/\/$/, "");
     if (!origin) throw new Error("APP_BASE_URL is required to create commercial payment links.");
-    const offer = await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id }, async (tx) => {
+    // The row policies only show the chosen client while it is in scope.
+    const offer = await withBusinessTransaction(getAppDatabase().db, { actorType: "system", userId: session.user.id, ...(tenantId ? { businessId: tenantId } : {}) }, async (tx) => {
       if (input.referralId !== undefined) {
         const terms = z.object({
           referralId: z.uuid(), expectedVersion: z.number().int().min(0), expectedReferralUpdatedAt: z.iso.datetime(),
@@ -103,10 +104,9 @@ export async function POST(request: Request) {
         if (!tenant) throw new Error("The selected tenant does not exist.");
         const assigned = (await tx.select({ id: commercialCustomers.id }).from(commercialCustomers).where(eq(commercialCustomers.tenantId, tenantId)).limit(1))[0];
         if (assigned) throw new Error("The selected tenant already has an associated billing customer.");
-        const polarAccount = (await tx.select({ subscriptionId: billingAccounts.subscriptionId, subscriptionState: billingAccounts.subscriptionState, source: billingAccounts.source }).from(billingAccounts).where(eq(billingAccounts.businessId, tenantId)).limit(1))[0];
-        if (polarAccount && polarSubscriptionBlocksStripe({ source: polarAccount.source, subscriptionId: polarAccount.subscriptionId, status: polarAccount.subscriptionState })) throw new Error("This tenant has an active Polar subscription. Resolve it before creating a Stripe offer.");
-        const pendingPolarCheckout = (await tx.select({ id: billingCheckoutRequests.id }).from(billingCheckoutRequests).where(and(eq(billingCheckoutRequests.businessId, tenantId), sql`${billingCheckoutRequests.status} IN ('pending', 'processing', 'ready')`)).limit(1))[0];
-        if (pendingPolarCheckout) throw new Error("This tenant has a pending Polar checkout. Resolve it before creating a Stripe offer.");
+        const polar = await polarBillingConflict(tx, tenantId);
+        if (polar === "subscription") throw new Error("This tenant has an active Polar subscription. Resolve it before creating a Stripe offer.");
+        if (polar === "checkout") throw new Error("This tenant has a pending Polar checkout. Resolve it before creating a Stripe offer.");
       }
       if (affiliateProfileId) {
         const affiliate = (await tx.select({ id: affiliateProfiles.id, commissionRateBps: affiliateProfiles.commissionRateBps }).from(affiliateProfiles).where(and(eq(affiliateProfiles.id, affiliateProfileId), eq(affiliateProfiles.status, "active"))).limit(1))[0];

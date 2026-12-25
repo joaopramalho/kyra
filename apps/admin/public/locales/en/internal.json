@@ -449,13 +449,21 @@
     "replaceTitle": "Replace {{current}} with {{next}}?",
     "replaceBody": "Calls to the old number stop reaching the receptionist. It stays in your Twilio account.",
     "assigned": "{{number}} is assigned.",
-    "removed": "{{number}} was removed."
+    "removed": "{{number}} was removed.",
+    "move": "Move to another client",
+    "moveTitle": "Move {{number}} to another client?",
+    "moveBody": "From the next call on, the other client’s receptionist answers this number. This client stops getting calls until it has a number again.",
+    "moveTo": "Client",
+    "moveChoose": "Choose a client",
+    "moveTaken": "{{client}} (already has {{number}})",
+    "moveConfirm": "Move number",
+    "moved": "{{number}} now belongs to {{client}}."
   },
   "form": {
     "newTitle": "New client",
     "newDescription": "Fill in the business, save it, then invite the owner to connect their calendar.",
-    "startFrom": "Start from another client",
-    "startFromHint": "Copies the trade, services, hours and emergency wording. Prices, common questions and everything about the business start blank.",
+    "startFrom": "Start from",
+    "startFromHint": "A trade fills in typical services, weekday hours and emergency wording. Another client also brings its time zone and hand-off words. Prices, common questions and everything about the business start blank.",
     "blank": "Start blank",
     "liveNote": "This client has been activated, so saving changes what the receptionist says within a minute or so. The owner can also change these from their own dashboard; you’re seeing the latest version.",
     "locked": "These details can’t be edited here. Ask the owner to change them in their own dashboard.",
@@ -544,7 +552,14 @@
     "stay": "Keep editing",
     "leaveConfirm": "Leave",
     "leaveBody": "What you typed since the last save is lost.",
-    "maybeCreated": "This client may already have been created. Check the client list before saving again."
+    "maybeCreated": "This client may already have been created. Check the client list before saving again.",
+    "trades": "Trades",
+    "yourClients": "Your clients",
+    "trade": {
+      "hvac": "Heating and air conditioning",
+      "plumbing": "Plumbing",
+      "electrical": "Electrical"
+    }
   },
   "money": {
     "title": "Revenue and costs",
