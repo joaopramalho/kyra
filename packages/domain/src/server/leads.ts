@@ -9,10 +9,11 @@ import { resolveCallOutcome, type CallOutcome } from "./callOutcome";
 import type { DomainContext } from "./context";
 import { redactLmcCapabilities } from "./lmc/redaction";
 
-/** `open` got in touch but has no appointment yet. */
-export type LeadStatus = "needs_reply" | "open" | "booked" | "won" | "lost" | "blocked";
+/** `open` got in touch but has no appointment yet. `removed` was taken off the list and is only seen by opening the person. */
+export type LeadStatus = "needs_reply" | "open" | "booked" | "won" | "lost" | "blocked" | "removed";
 export type LeadSource = "call" | "sms" | "web_chat" | "email";
-const leadStatuses: ReadonlySet<string> = new Set<LeadStatus>(["needs_reply", "open", "booked", "won", "lost", "blocked"]);
+type ListedStatus = Exclude<LeadStatus, "removed">;
+const leadStatuses: ReadonlySet<string> = new Set<ListedStatus>(["needs_reply", "open", "booked", "won", "lost", "blocked"]);
 
 export type LeadRow = {
   id: string;
@@ -43,6 +44,7 @@ class LeadError extends Error {
  * One row per person, whichever way they got in touch. The status is worked out
  * from what happened, so it can't drift from the calls, visits and emails.
  * A verdict or a visit only counts until the person gets in touch again.
+ * A removed person also comes back when someone books them a visit.
  */
 function peopleQuery(businessId: string, contactId?: string): SQL {
   const one = contactId ? sql`and contact_id = ${contactId}::uuid` : sql``;
@@ -62,7 +64,8 @@ function peopleQuery(businessId: string, contactId?: string): SQL {
     ), person_visits as (
       select contact_id, count(*)::int as total,
         max(starts_at) filter (where starts_at <= now()) as last_at,
-        max(ends_at) filter (where status not like 'cancel%') as kept_until
+        max(ends_at) filter (where status not like 'cancel%') as kept_until,
+        max(created_at) as booked_at
       from appointments where business_id = ${businessId}::uuid ${one}
       group by contact_id
     ), person_tasks as (
@@ -88,7 +91,7 @@ function peopleQuery(businessId: string, contactId?: string): SQL {
         greatest(p.created_at, k.last_at, m.last_inbound_at, e.last_at) as last_inbound_at,
         t.last_at as task_at, coalesce(e.waiting, false) as email_waiting,
         e.last_at as email_at, e.last_status as email_status, e.last_subject as email_subject,
-        v.kept_until, o.outcome, o.decided_at
+        v.kept_until, v.booked_at, o.outcome, o.decided_at
       from contacts p
       left join person_calls k on k.contact_id = p.id
       left join person_messages m on m.contact_id = p.id
@@ -101,8 +104,9 @@ function peopleQuery(businessId: string, contactId?: string): SQL {
         and (p.name is not null or p.phone is not null or p.email is not null or k.total > 0 or m.total > 0 or v.total > 0)
     ), people as (
       select activity.*, case
+        when outcome = 'removed' and decided_at >= greatest(last_inbound_at, task_at, booked_at) then 'removed'
         when operator_blocked_at is not null then 'blocked'
-        when outcome is not null and decided_at >= greatest(last_inbound_at, task_at) then outcome
+        when outcome <> 'removed' and decided_at >= greatest(last_inbound_at, task_at) then outcome
         when task_at is not null or email_waiting then 'needs_reply'
         when kept_until >= last_inbound_at then 'booked'
         when email_status in ('declined', 'opted_out', 'suppressed') and email_at >= last_inbound_at then 'lost'
@@ -117,7 +121,7 @@ export async function listContacts(
   input: { userId: string; businessId: string; search?: string; status?: string; limit?: number; offset?: number },
 ): Promise<{
   contacts: LeadRow[];
-  counts: Record<LeadStatus | "all", number>;
+  counts: Record<ListedStatus | "all", number>;
   recent: { added: number; booked: number };
   pagination: { limit: number; offset: number; total: number; hasNext: boolean };
 }> {
@@ -136,7 +140,7 @@ export async function listContacts(
     const people = peopleQuery(input.businessId);
     const { rows } = await tx.execute<Record<string, unknown>>(sql`${people}
       select people.*, last_call.disposition, last_call.summary as call_summary, last_call.id as last_call_id
-      from (select * from people where ${matches} ${input.status ? sql`and lead_status = ${input.status}` : sql``}
+      from (select * from people where lead_status <> 'removed' and ${matches} ${input.status ? sql`and lead_status = ${input.status}` : sql``}
         order by last_interaction_at desc, id limit ${limit + 1} offset ${offset}) people
       left join lateral (
         select c.id, c.disposition, s.summary from calls c
@@ -145,12 +149,12 @@ export async function listContacts(
         order by c.started_at desc limit 1
       ) last_call on true
       order by people.last_interaction_at desc, people.id`);
-    const grouped = await tx.execute<{ status: LeadStatus; total: number; matched: number; added: number; booked: number }>(sql`${people}
+    const grouped = await tx.execute<{ status: ListedStatus; total: number; matched: number; added: number; booked: number }>(sql`${people}
       select lead_status as status, count(*)::int as total, count(*) filter (where ${matches})::int as matched,
         count(*) filter (where created_at >= now() - interval '30 days')::int as added,
         count(*) filter (where created_at >= now() - interval '30 days' and kept_until is not null)::int as booked
-      from people group by lead_status`);
-    const counts: Record<LeadStatus | "all", number> = { all: 0, needs_reply: 0, open: 0, booked: 0, won: 0, lost: 0, blocked: 0 };
+      from people where lead_status <> 'removed' group by lead_status`);
+    const counts: Record<ListedStatus | "all", number> = { all: 0, needs_reply: 0, open: 0, booked: 0, won: 0, lost: 0, blocked: 0 };
     const recent = { added: 0, booked: 0 };
     let total = 0;
     for (const row of grouped.rows) {
@@ -280,6 +284,8 @@ export async function combineContacts(
       await tx.update(table).set(moved).where(and(eq(table.businessId, input.businessId), eq(table.contactId, emailer.id)));
     }
     await tx.update(lmcLeads).set(moved).where(and(eq(lmcLeads.tenantId, input.businessId), eq(lmcLeads.contactId, emailer.id)));
+    // Someone being combined is wanted on the list again.
+    await tx.delete(leadOutcomes).where(and(eq(leadOutcomes.businessId, input.businessId), eq(leadOutcomes.outcome, "removed"), sql`${leadOutcomes.contactId} in (${caller.id}::uuid, ${emailer.id}::uuid)`));
     const verdicts = await tx.select().from(leadOutcomes).where(and(eq(leadOutcomes.businessId, input.businessId), sql`${leadOutcomes.contactId} in (${caller.id}::uuid, ${emailer.id}::uuid)`));
     const latest = verdicts.sort((a, b) => b.decidedAt.getTime() - a.decidedAt.getTime())[0];
     if (latest?.contactId === emailer.id) {

@@ -113,7 +113,10 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   const remove = useMutation({
     onError: (error) => toast.error(error instanceof Error ? error.message : t("table.actions.deleteFailed")),
     mutationFn: () => requestJson(`/api/contacts/${encodeURIComponent(contactId)}?businessId=${encodeURIComponent(business!.businessId)}`, { method: "DELETE" }),
-    onSuccess: () => router.push("/contacts"),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["contacts", business?.businessId] });
+      router.push("/contacts");
+    },
   });
 
   if (businesses.isLoading || detail.isLoading) return <DetailSkeleton />;
@@ -128,7 +131,8 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
   const phone = contact.phone ? formatPhoneNumberDisplay(contact.phone, i18n.language) : null;
   const upcoming = data.appointments.filter((visit) => Date.parse(visit.endsAt) >= Date.now() && !visit.status.startsWith("cancel")).reverse();
 
-  const decided = data.leadStatus === "won" || data.leadStatus === "lost";
+  const removed = data.leadStatus === "removed";
+  const decided = data.leadStatus === "won" || data.leadStatus === "lost" || removed;
   const match = data.samePerson;
   const matchContact = match ? match.email ?? (match.phone ? formatPhoneNumberDisplay(match.phone, i18n.language) : "") : "";
   const matchName = match?.name ? t("samePerson.person", { name: match.name, contact: matchContact }) : matchContact;
@@ -153,9 +157,9 @@ export function LiveContactDetailSurface({ contactId }: { contactId: string }) {
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button aria-label={t("table.actions.moreOptions")} className="max-sm:size-11" size="icon" variant="outline" />}><Ellipsis /></DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="min-w-48">
-                {decided ? <DropdownMenuItem disabled={!canDecide} onClick={() => decide.mutate(null)}><RotateCcw />{t("outcome.reopen")}</DropdownMenuItem> : null}
+                {decided ? <DropdownMenuItem disabled={!canDecide} onClick={() => decide.mutate(null)}><RotateCcw />{removed ? t("outcome.restore") : t("outcome.reopen")}</DropdownMenuItem> : null}
                 <DropdownMenuItem disabled={!canMutate} onClick={() => setBlockDialogOpen(true)}>{contact.operatorBlockedAt ? <ShieldCheck /> : <ShieldBan />}{contact.operatorBlockedAt ? t("detail.blocking.unblockAction") : t("detail.blocking.blockAction")}</DropdownMenuItem>
-                <DropdownMenuItem disabled={!canMutate} onClick={() => setDeleteDialogOpen(true)} variant="destructive"><Trash2 />{t("table.actions.deleteContact")}</DropdownMenuItem>
+                {removed ? null : <DropdownMenuItem disabled={!canMutate} onClick={() => setDeleteDialogOpen(true)} variant="destructive"><Trash2 />{t("table.actions.deleteContact")}</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

@@ -36,7 +36,7 @@
       "updateFailed": "Impossible de mettre à jour l'état de blocage.",
       "deleteContact": "Supprimer le prospect",
       "deleteTitle": "Supprimer ce prospect ?",
-      "deleteDescription": "Cette personne sera définitivement retirée de votre liste.",
+      "deleteDescription": "Cette personne quittera votre liste. Ses appels, messages et rendez-vous passés restent dans votre historique, et ce qui est réservé le reste. Si elle vous recontacte, elle reviendra dans la liste.",
       "deleteConfirm": "Supprimer le prospect",
       "deleteCancel": "Annuler",
       "deleteFailed": "Le prospect n'a pas été supprimé. Réessayez.",
@@ -190,7 +190,8 @@
     "booked": "Rendez-vous pris",
     "won": "Gagné",
     "lost": "Perdu",
-    "blocked": "Bloqué"
+    "blocked": "Bloqué",
+    "removed": "Supprimé"
   },
   "source": {
     "call": "Appel téléphonique",
@@ -218,6 +219,7 @@
     "question": "Avez-vous obtenu le contrat ?",
     "markWon": "Marquer comme gagné",
     "markLost": "Marquer comme perdu",
+    "restore": "Remettre dans la liste",
     "reopen": "Rouvrir le prospect",
     "failed": "L'enregistrement a échoué. Réessayez."
   },

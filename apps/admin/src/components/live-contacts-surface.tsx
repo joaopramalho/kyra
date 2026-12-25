@@ -37,8 +37,8 @@ import { useTelemetry } from "@/components/product-analytics";
 
 type Business = { businessId: string; active: boolean; role: string };
 type Contact = LeadRow;
-type LeadList = { contacts: Contact[]; counts: Record<LeadStatus | "all", number>; recent: { added: number; booked: number }; pagination: { total: number; hasNext: boolean } };
-type LeadFilter = "all" | Exclude<LeadStatus, "lost" | "blocked">;
+type LeadList = { contacts: Contact[]; counts: Record<Exclude<LeadStatus, "removed"> | "all", number>; recent: { added: number; booked: number }; pagination: { total: number; hasNext: boolean } };
+type LeadFilter = "all" | Exclude<LeadStatus, "lost" | "blocked" | "removed">;
 const filters: LeadFilter[] = ["all", "needs_reply", "open", "booked", "won"];
 type PendingBlock = { contact: Contact; nextBlocked: boolean };
 

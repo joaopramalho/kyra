@@ -65,7 +65,7 @@ export async function DELETE(request: Request, context: { params: Promise<{ cont
   try {
     const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "contacts" });
     const { contactId } = await context.params;
-    const deleted = await deleteContact(createDomainContext(), { userId: session.user.id, businessId, contactId });
-    return deleted ? NextResponse.json({ ok: true, behavior: "deleted" }) : notFound();
+    const behavior = await deleteContact(createDomainContext(), { userId: session.user.id, businessId, contactId });
+    return behavior ? NextResponse.json({ ok: true, behavior }) : notFound();
   } catch (error) { return asApiResponse(error); }
 }

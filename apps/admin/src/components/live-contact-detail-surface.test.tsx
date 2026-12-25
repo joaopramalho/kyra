@@ -71,4 +71,12 @@ describe("lead page", () => {
     await screen.findByText("Gray gate");
     expect(screen.queryByRole("button", { name: "edit.action" })).toBeNull();
   });
+
+  it("offers to put a deleted lead back on the list instead of deleting it twice", async () => {
+    const { saved } = setup({ leadStatus: "removed" });
+    await userEvent.click(await screen.findByRole("button", { name: "table.actions.moreOptions" }));
+    expect(screen.queryByRole("menuitem", { name: "table.actions.deleteContact" })).toBeNull();
+    await userEvent.click(await screen.findByRole("menuitem", { name: "outcome.restore" }));
+    await waitFor(() => expect(saved()).toEqual([{ outcome: null }]));
+  });
 });

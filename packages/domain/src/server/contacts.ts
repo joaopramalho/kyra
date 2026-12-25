@@ -1,6 +1,6 @@
 import { and,count,desc,eq } from "drizzle-orm";
 
-import { appointments,auditLogs,calls,contactNotes,contacts,conversations,enqueueOutbox,lmcLeads,messages,services,staff,withBusinessTransaction } from "@lobbystack/db";
+import { appointments,auditLogs,calls,contactNotes,contacts,conversations,enqueueOutbox,leadOutcomes,lmcLeads,messages,services,staff,withBusinessTransaction } from "@lobbystack/db";
 
 import { requireBusinessAdmin,requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
@@ -64,26 +64,33 @@ export async function updateContactDetails(
   });
 }
 
-/** The dashboard can delete standalone contacts; linked history must remain intact. */
+/**
+ * Takes a person off the lead list. Someone with calls, messages, visits or
+ * emails is only hidden, so that history stays whole; they return if they get
+ * in touch again. A record with nothing attached is deleted.
+ */
 export async function deleteContact(
   context: DomainContext,
   input: { userId: string; businessId: string; contactId: string },
-): Promise<boolean> {
+): Promise<"deleted" | "removed" | null> {
   return await withBusinessTransaction(context.db, { ...input, actorType: "operator" }, async tx => {
     await requireBusinessAdmin(tx, input);
     const contact = (await tx.select({ id: contacts.id }).from(contacts).where(and(eq(contacts.id, input.contactId), eq(contacts.businessId, input.businessId))).limit(1).for("update"))[0];
-    if (!contact) return false;
+    if (!contact) return null;
     const linkedCalls = await tx.select({ id: calls.id }).from(calls).where(and(eq(calls.businessId, input.businessId), eq(calls.contactId, input.contactId))).limit(1);
     const linkedConversations = await tx.select({ id: conversations.id }).from(conversations).where(and(eq(conversations.businessId, input.businessId), eq(conversations.contactId, input.contactId))).limit(1);
     const linkedAppointments = await tx.select({ id: appointments.id }).from(appointments).where(and(eq(appointments.businessId, input.businessId), eq(appointments.contactId, input.contactId))).limit(1);
     // Deleting the contact would also delete their emails.
     const linkedEmails = await tx.select({ id: lmcLeads.id }).from(lmcLeads).where(and(eq(lmcLeads.tenantId, input.businessId), eq(lmcLeads.contactId, input.contactId))).limit(1);
-    if (linkedEmails.length || linkedCalls.length || linkedConversations.length || linkedAppointments.length) {
-      throw Object.assign(new Error("This contact can't be deleted because it still has linked conversations or appointments."), { status: 409 });
+    const hasHistory = Boolean(linkedEmails.length || linkedCalls.length || linkedConversations.length || linkedAppointments.length);
+    if (hasHistory) {
+      const removal = { outcome: "removed" as const, decidedByUserId: input.userId, decidedAt: new Date() };
+      await tx.insert(leadOutcomes).values({ contactId: input.contactId, businessId: input.businessId, ...removal }).onConflictDoUpdate({ target: leadOutcomes.contactId, set: removal });
+      await tx.insert(auditLogs).values({ businessId: input.businessId, actorUserId: input.userId, eventType: "contact.removed_from_leads", entityType: "contact", entityId: input.contactId, payload: {} });
+    } else {
+      await tx.delete(contacts).where(and(eq(contacts.id, input.contactId), eq(contacts.businessId, input.businessId)));
     }
-    await tx.delete(contacts).where(and(eq(contacts.id, input.contactId), eq(contacts.businessId, input.businessId)));
-    await enqueueOutbox(tx, { topic: "realtime.publish", businessId: input.businessId, aggregateType: "contact", aggregateId: input.contactId, dedupeKey: `contact:${input.contactId}:deleted`, payload: { type: "conversation.updated", entityId: input.contactId } });
-    return true;
+    await enqueueOutbox(tx, { topic: "realtime.publish", businessId: input.businessId, aggregateType: "contact", aggregateId: input.contactId, dedupeKey: `contact:${input.contactId}:${hasHistory ? `removed:${Date.now()}` : "deleted"}`, payload: { type: "conversation.updated", entityId: input.contactId } });
+    return hasHistory ? "removed" : "deleted";
   });
 }
-

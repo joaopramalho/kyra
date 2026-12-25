@@ -433,7 +433,7 @@ export const leadOutcomes = pgTable(
     contactId: uuid("contact_id").primaryKey(),
     businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
     tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
-    outcome: varchar("outcome", { length: 16 }).$type<"won" | "lost">().notNull(),
+    outcome: varchar("outcome", { length: 16 }).$type<"won" | "lost" | "removed">().notNull(),
     decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }).defaultNow().notNull(),
   },

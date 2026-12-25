@@ -28,8 +28,8 @@ function setup(deleteError?: string) {
   return { ...view, fetchMock };
 }
 describe("contact list parity and pagination", () => {
-  it("keeps deletion confirmation open and reports the linked-history error", async () => {
-    const error = "This contact can't be deleted because it still has linked conversations or appointments.";
+  it("keeps the deletion confirmation open and says why it failed", async () => {
+    const error = "You don't have access to this business.";
     const { fetchMock } = setup(error);
     await userEvent.click(await screen.findByRole("button", { name: "table.actions.moreOptions" }));
     await userEvent.click(await screen.findByRole("menuitem", { name: "table.actions.deleteContact" }));
