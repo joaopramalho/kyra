@@ -354,7 +354,8 @@
     "copyFailed": "Couldn't copy the number",
     "forwardTitle": "Keep the number your customers already know",
     "forwardBody": "Ask your phone company to forward calls you miss, or that come in when your line is busy, to {{number}}. They usually call this conditional call forwarding.",
-    "forwardTest": "Then test it: call your business number from another phone and let it ring."
+    "forwardTest": "Then test it: call your business number from another phone and let it ring.",
+    "testCall": "Talk to it in your browser"
   },
   "intake": {
     "title": "What to ask before booking",

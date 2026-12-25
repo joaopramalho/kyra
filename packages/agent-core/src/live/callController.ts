@@ -6,7 +6,8 @@ import { detectEmergency, guessLanguage, looksPortuguese, voiceSafetyNotice, typ
 
 import type { ReceptionistAgent } from "../agent";
 import type { CallTransferOutcome } from "../tools";
-import { isClosingInContext, isEchoOf, isFillerSpeech } from "./callerSpeech";
+import { closingLine, isCallerClosing, isClosingTalk, soundsLikeGoodbye } from "./callerGoodbye";
+import { isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
 import { describeActions, type ActionLedger } from "../actions";
 import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
@@ -112,12 +113,18 @@ const SIDEBAND_RECONNECT = { maxRetries: 3, initialDelay: 250, maxDelay: 1_000 }
 const SIDEBAND_RECONNECT_BUDGET_MS = 5_000;
 const GREETING_AUDIO_TIMEOUT_MS = 4_000;
 const GREETING_EVENT_ID = "kyra_initial_greeting";
+// A browser connects its audio only after it gets our answer. OpenAI doesn't say
+// whether it keeps a greeting sent before that, so send it again if none is confirmed.
+const BROWSER_GREETING_RETRY_MS = 3_000;
+const BROWSER_GREETING_ATTEMPTS = 3;
 // GPT-Live exposes ordered audio deltas, not a response-complete event. This
 // bounded drain heuristic is not proof that a human heard every audio sample.
 const FINAL_AUDIO_IDLE_MS = 500;
 const FINAL_AUDIO_START_GRACE_MS = 1_200;
 const FINAL_AUDIO_MAX_DRAIN_MS = 4_500;
 const FINAL_QUESTION_TIMEOUT_MS = 12_000;
+// Once the receptionist has said goodbye, this much quiet means the call is over.
+const GOODBYE_SILENCE_MS = 5_000;
 // The SDK has no final input-transcript event. Keep the full fragment window
 // unless transcript punctuation indicates the caller has completed the thought.
 const CALLER_INTENT_TERMINAL_QUIET_MS = 600;
@@ -211,23 +218,6 @@ function safeProviderCode(error: unknown): string | undefined {
   return typeof code === "string" && /^[a-z0-9_.-]{1,80}$/i.test(code) ? code : undefined;
 }
 
-const NEGATIVE_HANGUP_INTENT = /\b(?:don t|do not|not ready to|not going to|what happens if|what if|can you hang up on|could you hang up on|would you hang up on|nao (?:quero|vou|preciso) desligar|nao desligue|nao encerre|nao termine|no quiero colgar|no cuelgues)\b/;
-const DIRECT_HANGUP_INTENT = /^(?:(?:okay|ok|yes|sure)[ ,]+)?(?:(?:i called by mistake|this was a mistake)[ ,]+)?(?:(?:can|could|would) you |you can |i want to )?(?:please )?(?:hang up(?: now)?|disconnect(?: now)?|end (?:this |the )?call(?: now)?)[.! ]*$/;
-const FAREWELL_HANGUP_INTENT = /^(?:(?:no|nope|nah|okay|ok|all right|thanks|thank you|thank you so much|perfect|great)[ ,]+)*(?:goodbye|good bye|bye|that s all(?: i need)?|that s it|i m done|i am done|i m all set|i am all set|we re all set|we are all set|take care|have a (?:good|great|nice) (?:day|night|one)|see you(?: later)?)(?:[ ,]+(?:thanks|thank you|thank you so much))?[.! ]*$/;
-const DIRECT_HANGUP_INTENT_PT = /^(?:(?:(?:muito )?obrigad[oa]|sim|ok|okay|tudo bem)[ ,]+)?(?:(?:por favor)[ ,]+)?(?:(?:pode|poderia|quero que voce) )?(?:desligar|encerrar|terminar|desconectar)(?: a)?(?: ligacao| chamada)?(?: agora)?[.! ]*$/;
-const FAREWELL_HANGUP_INTENT_PT = /^(?:(?:(?:ta bom|tudo bem|tudo certo|certo|perfeito|valeu|(?:muito )?obrigad[oa])[ ,]+))*(?:tchau|ate logo|ate mais|ate amanha|adeus|era so isso|foi so isso|por hoje e so|nao preciso de mais nada|isso e tudo|e so isso)(?:[ ,]+(?:muito )?obrigad[oa])?[.! ]*$/;
-const FAREWELL_HANGUP_INTENT_ES = /^(?:adios|hasta luego|hasta pronto|eso es todo|no necesito nada mas)[.! ]*$/;
-
-/** This classifier is called only with caller input transcript text, never assistant output. */
-export function detectsExplicitCallerHangup(text: string): boolean {
-  const normalized = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[’']/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ")
-    .replace(/^(?:(?:hello|hi|hey|um|uh|well|okay|ok|yes|sure|please)\s+)+/, "");
-  if (!normalized || NEGATIVE_HANGUP_INTENT.test(normalized)) return false;
-  return DIRECT_HANGUP_INTENT.test(normalized) || FAREWELL_HANGUP_INTENT.test(normalized)
-    || DIRECT_HANGUP_INTENT_PT.test(normalized) || FAREWELL_HANGUP_INTENT_PT.test(normalized)
-    || FAREWELL_HANGUP_INTENT_ES.test(normalized);
-}
-
 /**
  * Holds the sideband connection for one GPT-Live session for the whole call and
  * answers every delegation with the receptionist agent.
@@ -264,6 +254,7 @@ export class LiveCallController {
   private readonly latency = new LiveLatencyTracker();
   private ready = false;
   private greetingSent = false;
+  private greetingRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private mediaStartedNotified = false;
   private startupFailure: LiveCallStartupError | undefined;
   private startupFailureReject: ((error: LiveCallStartupError) => void) | undefined;
@@ -274,6 +265,7 @@ export class LiveCallController {
   private finalQuestionTimer: ReturnType<typeof setTimeout> | undefined;
   private callerIntentTimer: ReturnType<typeof setTimeout> | undefined;
   private callerFarewellFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private goodbyeSilenceTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupConfirmationTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private callerGeneration = 0;
@@ -330,6 +322,7 @@ export class LiveCallController {
         this.startFarewellFromModelAudio();
       } else if (this.hangupState === "active") {
         this.callerResponseAudioObserved = true;
+        this.hangUpIfGoodbyeGoesQuiet();
       }
       if (this.pendingEndReason && ENDING_WITH_FAREWELL.has(this.pendingEndReason)) {
         this.finalAudioStarted = true;
@@ -366,7 +359,10 @@ export class LiveCallController {
     try {
       await Promise.race([this.waitForSidebandOpen(socket), startupFailure]);
       console.info(JSON.stringify({ event: "live.sideband.open", sessionId: this.options.sessionId }));
-      await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
+      // The browser has no audio until this startup finishes, so waiting for the
+      // greeting here would block every browser call. A phone call already has audio.
+      if (this.options.channel === "web_voice") this.greetBrowserCaller(socket);
+      else await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
       // The session can close in the same instant its first audio arrives.
       if (this.startupFailure) throw this.startupFailure;
       this.ready = true;
@@ -428,6 +424,42 @@ export class LiveCallController {
     }
   }
 
+  /** Greets as soon as the browser's audio connects, without holding up the call that connects it. */
+  private greetBrowserCaller(socket: SidebandWS): void {
+    const greeting = this.options.greeting?.trim();
+    if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
+    const stop = () => {
+      clearTimeout(this.greetingRetryTimer);
+      (socket as unknown as SidebandAudioEvents).off("session.output_audio.delta", stop);
+      (socket as unknown as GreetingAckEvents).off("session.commentary.appended", onAccepted);
+    };
+    const onAccepted = (event: { client_event_id?: string }) => {
+      if (!event.client_event_id?.startsWith(GREETING_EVENT_ID)) return;
+      this.logHangup("live.greeting.context_accepted", { eventId: event.client_event_id });
+      stop();
+    };
+    const send = (attempt: number) => {
+      // Someone who has already spoken gets an answer, not a late greeting.
+      if (this.finished || this.hangupState !== "active" || this.callerInputs.length > 0) return stop();
+      if (attempt > BROWSER_GREETING_ATTEMPTS) {
+        this.logHangup("live.greeting.unconfirmed", { attempts: BROWSER_GREETING_ATTEMPTS });
+        return stop();
+      }
+      const eventId = attempt === 1 ? GREETING_EVENT_ID : `${GREETING_EVENT_ID}_${attempt}`;
+      this.greetingRetryTimer = setTimeout(() => send(attempt + 1), BROWSER_GREETING_RETRY_MS);
+      try {
+        this.sendCommentary(greeting, eventId, "greeting");
+      } catch (error) {
+        // The side connection may be reattaching; the next attempt covers it.
+        this.logHangup("live.greeting.send_failed", { eventId, errorCode: safeProviderCode(error) });
+      }
+    };
+    (socket as unknown as SidebandAudioEvents).on("session.output_audio.delta", stop);
+    (socket as unknown as GreetingAckEvents).on("session.commentary.appended", onAccepted);
+    this.greetingSent = true;
+    send(1);
+  }
+
   private async waitForGreetingAudio(socket: SidebandWS, startupFailure: Promise<never>): Promise<void> {
     const greeting = this.options.greeting?.trim();
     if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
@@ -482,6 +514,7 @@ export class LiveCallController {
     this.finished = true;
     this.clearTranscriptWaiters();
     this.abort.abort();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.callerIntentTimer);
@@ -582,8 +615,8 @@ export class LiveCallController {
     clearTimeout(this.callerIntentTimer);
     this.callerIntentTimer = setTimeout(() => {
       if (this.finished || this.hangupState !== "active" || this.latestCallerInputForIntent !== input || !this.validateCallerInput(input)) return;
-      const lastReceptionist = this.turns.filter((turn) => turn.role === "receptionist" && !turn.discarded && turn.startMs <= input.startMs).at(-1);
-      if (detectsExplicitCallerHangup(input.text) && isClosingInContext(input.text, lastReceptionist?.text)) {
+      const lastReceptionist = this.lastReceptionistTurn(input.startMs);
+      if (isCallerClosing(input.text, lastReceptionist?.text)) {
         this.beginCallerIntentClosing();
         if (this.callerResponseAudioObserved) this.startFarewellFromModelAudio();
       }
@@ -653,8 +686,30 @@ export class LiveCallController {
     clearTimeout(this.callerFarewellFallbackTimer);
     this.callerFarewellFallbackTimer = setTimeout(() => {
       if (this.finished || this.hangupState !== "closing_requested") return;
-      this.startFarewell("Of course. Take care!");
+      // A second goodbye right after the receptionist's own would sound odd.
+      this.startFarewell(soundsLikeGoodbye(this.lastReceptionistTurn()?.text) ? undefined : closingLine(this.callerInputs.at(-1)?.text));
     }, FINAL_AUDIO_START_GRACE_MS);
+  }
+
+  private lastReceptionistTurn(beforeMs = Number.POSITIVE_INFINITY): Turn | undefined {
+    return this.turns.filter((turn) => turn.role === "receptionist" && !turn.discarded && turn.startMs <= beforeMs).at(-1);
+  }
+
+  /**
+   * The model answers every goodbye with its own but does not always end the
+   * call. Its goodbye followed by quiet ends it, however the caller put theirs.
+   */
+  private hangUpIfGoodbyeGoesQuiet(): void {
+    clearTimeout(this.goodbyeSilenceTimer);
+    if (!this.callerInputs.length || this.hangupState !== "active" || this.finished) return;
+    const goodbye = this.lastReceptionistTurn();
+    if (!goodbye || !soundsLikeGoodbye(goodbye.text)) return;
+    const since = this.turns.slice(this.turns.indexOf(goodbye) + 1);
+    if (since.some((turn) => turn.role === "caller" && !turn.discarded && !isClosingTalk(turn.text))) return;
+    this.goodbyeSilenceTimer = setTimeout(() => {
+      if (this.pendingAgentTurn || Date.now() < this.safetyNoticeEndsAt || this.options.providerMayHaveTransfer?.()) this.hangUpIfGoodbyeGoesQuiet();
+      else this.endCallNow("caller_finished");
+    }, GOODBYE_SILENCE_MS);
   }
 
   private startFarewell(text?: string, delegationId: string | null = null, eventId = `caller_farewell_${this.options.sessionId}`): void {
@@ -779,6 +834,7 @@ export class LiveCallController {
       if (output !== last) this.turns.push(output);
       this.emitFinishedTurns(false);
       if (this.hangupState !== "active") return;
+      this.hangUpIfGoodbyeGoesQuiet();
       if (!output.discarded && FICTIONAL_SPEAKER.test(output.text)) {
         output.discarded = true;
         this.reportUnexpectedSpeech("speaker_label_in_output", startMs);
@@ -836,6 +892,7 @@ export class LiveCallController {
       this.emitFinishedTurns(false);
     }
     this.checkForEmergency(callerInput);
+    this.hangUpIfGoodbyeGoesQuiet();
     this.scheduleCallerIntentDetection(callerInput);
     if (!continuesPunctuation) {
       this.callerResponseAudioObserved = false;
@@ -1057,7 +1114,7 @@ export class LiveCallController {
     if (this.hangupState !== "active") {
       if (this.hangupState === "closing_requested" && this.hangupSource === "model_tool" && this.pendingEndReason === "caller_finished") {
         clearTimeout(this.callerFarewellFallbackTimer);
-        this.startFarewell(failed ? "Of course. Take care!" : answer, delegationId, `answer_${delegationId}`);
+        this.startFarewell(failed ? closingLine(callerInput.text) : answer, delegationId, `answer_${delegationId}`);
       }
       return;
     }
@@ -1267,6 +1324,7 @@ export class LiveCallController {
     clearTimeout(this.hangupConfirmationTimer);
     clearTimeout(this.hangupRecoveryTimer);
     this.clearTranscriptWaiters();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.finalAudioIdleTimer);
@@ -1274,6 +1332,7 @@ export class LiveCallController {
     this.clearFinalQuestionTimeout();
     clearTimeout(this.callerIntentTimer);
     clearTimeout(this.callerFarewellFallbackTimer);
+    clearTimeout(this.goodbyeSilenceTimer);
     this.clearOutputEvidenceTimers();
     this.abort.abort();
     this.socket?.close({ code: 1000, reason: "session finished" });

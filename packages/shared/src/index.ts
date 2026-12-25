@@ -81,6 +81,20 @@ export const serviceAddressSchema = z.object({
   instructions: z.string().trim().max(500).optional(),
 }).strict();
 
+/** One line for people to read, without the access instructions. */
+export function formatServiceAddress(address: Partial<ServiceAddress> | null | undefined): string {
+  if (!address) return "";
+  return [[address.line1, address.unit].filter(Boolean).join(" "), address.city, [address.region, address.postalCode].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+}
+
+/** Opens the address in the phone's maps app, or on the web. */
+export function serviceAddressMapUrl(address: Partial<ServiceAddress> | null | undefined): string | undefined {
+  // Without a street there is nothing to navigate to. The unit confuses the search.
+  if (!address?.line1) return undefined;
+  const query = [address.line1, address.city, [address.region, address.postalCode].filter(Boolean).join(" "), address.country].filter(Boolean).join(", ");
+  return `https://www.google.com/maps/search/?${new URLSearchParams({ api: "1", query }).toString()}`;
+}
+
 export type ServiceSummary = {
   id: string;
   name: string;
@@ -371,3 +385,4 @@ export { DASHBOARD_TEST_CALL_WIDGET_ID, PROSPECT_DEMO_WIDGET_ID } from "./testCa
 export * from "./publicApi";
 
 export { brand } from "./brand";
+export * from "./agentEvaluation";

@@ -2,9 +2,11 @@ import { createHmac, randomUUID } from "node:crypto";
 import { eq, inArray } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, createDatabaseClient, stripeWebhookEvents, users } from "@lobbystack/db";
+import { provisionManagedLmcClient, updateManagedLmcDraft } from "@lobbystack/domain";
+import { affiliateProfiles, billingAccounts, businesses, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, createDatabaseClient, platformAdminOperations, stripeWebhookEvents, users } from "@lobbystack/db";
 import { StripeBillingProvider } from "@lobbystack/providers";
 import { getAppDatabase } from "@/lib/api-helpers";
+import { tradeTemplate } from "@/lib/client-template";
 import { POST } from "./route";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -14,6 +16,7 @@ const secret = "whsec_example";
 const userId = randomUUID();
 const events: string[] = [];
 const customers: string[] = [];
+const tenants: string[] = [];
 let admin: ReturnType<typeof createDatabaseClient>;
 let affiliateProfileId = "";
 const second = Math.floor(Date.now() / 1000);
@@ -50,13 +53,15 @@ describe.skipIf(!testUrl)("Stripe events in the current payload shape", () => {
   beforeAll(async () => {
     for (const [name, value] of Object.entries({ STRIPE_BILLING_ENABLED: "true", STRIPE_SECRET_KEY: "sk_test_example", STRIPE_WEBHOOK_SECRET: secret, APP_BASE_URL: "https://app.example.test" })) vi.stubEnv(name, value);
     admin = createDatabaseClient("lobbystack_migrator", { DATABASE_URL: testUrl! });
-    await admin.db.insert(users).values({ id: userId, email: `${userId}@example.invalid`, normalizedEmail: `${userId}@example.invalid` });
+    await admin.db.insert(users).values({ id: userId, email: `${userId}@example.invalid`, normalizedEmail: `${userId}@example.invalid`, platformRole: "platform_admin", emailVerified: true, twoFactorEnabled: true });
     affiliateProfileId = (await admin.db.insert(affiliateProfiles).values({ userId, referralCode: `r-${userId}`, status: "active", commissionRateBps: 2500 }).returning())[0]!.id;
   });
   beforeEach(() => { vi.restoreAllMocks(); });
   afterAll(async () => {
     vi.unstubAllEnvs();
     await admin.db.delete(commercialCustomers).where(inArray(commercialCustomers.id, customers));
+    await admin.db.delete(platformAdminOperations).where(eq(platformAdminOperations.actorUserId, userId));
+    if (tenants.length) await admin.db.delete(businesses).where(inArray(businesses.id, tenants));
     await admin.db.delete(stripeWebhookEvents).where(inArray(stripeWebhookEvents.stripeEventId, events));
     await admin.db.delete(users).where(eq(users.id, userId));
     await admin.pool.end();
@@ -107,6 +112,79 @@ describe.skipIf(!testUrl)("Stripe events in the current payload shape", () => {
   it("keeps retrying one of our invoices in the older payload format", async () => {
     vi.spyOn(StripeBillingProvider.prototype, "retrieveInvoicePaymentIntentId").mockResolvedValue(null);
     expect(await send("invoice.paid", { id: `in_${randomUUID()}`, customer: `cus_${randomUUID()}`, amount_paid: 100, currency: "usd", subscription_details: { metadata: { customer_id: randomUUID(), offer_id: randomUUID() } } })).toEqual({ http: 500, event: "failed" });
+  });
+
+  describe("a buyer who is also a client's owner", () => {
+    const draftFor = (ownerEmail: string) => {
+      const template = tradeTemplate("hvac");
+      return { ...template, name: "Sunny Air", slug: `sunny-${randomUUID()}`.replace(/-(?=\d)/g, "-a"), ownerEmail, settings: { ...template.settings, ownerEmail, fromEmail: "desk@example.invalid", physicalAddress: "1 Main St, Miami, FL", serviceAreaZips: ["33101"], serviceAreaCities: ["Miami"] } };
+    };
+    async function client(ownerEmail: string) {
+      const { tenantId } = await provisionManagedLmcClient({ db: getAppDatabase().db }, { actorUserId: userId, idempotencyKey: randomUUID(), requestId: randomUUID(), draft: draftFor(ownerEmail) });
+      tenants.push(tenantId);
+      return tenantId;
+    }
+    async function buyer() {
+      const email = `Owner-${randomUUID()}@Example.invalid`;
+      const [row] = await admin.db.insert(commercialCustomers).values({ name: "Buyer", email }).returning();
+      customers.push(row!.id);
+      const [offer] = await admin.db.insert(commercialOffers).values({ customerId: row!.id, tokenHash: randomUUID(), planName: "Pilot", monthlyAmountCents: 40_000, status: "checkout_pending" }).returning();
+      const pay = () => send("checkout.session.completed", { id: `cs_${row!.id}`, customer: `cus_${row!.id}`, subscription: `sub_${row!.id}`, currency: "usd", payment_status: "paid", metadata: { customer_id: row!.id, offer_id: offer!.id } });
+      const link = async () => (await admin.db.select({ tenantId: commercialCustomers.tenantId, status: commercialCustomers.onboardingStatus }).from(commercialCustomers).where(eq(commercialCustomers.id, row!.id)))[0];
+      return { id: row!.id, email: email.toLowerCase(), pay, link };
+    }
+    const processed = { http: 200, event: "processed" };
+
+    it("is linked when they pay after the client was created", async () => {
+      const { email, pay, link } = await buyer();
+      const tenantId = await client(email);
+      expect(await link()).toEqual({ tenantId: null, status: "awaiting_payment" });
+      expect(await pay()).toEqual(processed);
+      expect(await link()).toEqual({ tenantId, status: "onboarded" });
+    });
+
+    it("is linked when the client is created, or gets the right owner, after they paid", async () => {
+      const first = await buyer();
+      expect(await first.pay()).toEqual(processed);
+      expect(await first.link()).toEqual({ tenantId: null, status: "paid_awaiting_onboarding" });
+      const created = await client(first.email);
+      expect(await first.link()).toEqual({ tenantId: created, status: "onboarded" });
+
+      const second = await buyer();
+      await second.pay();
+      const tenantId = await client(`${randomUUID()}@example.invalid`);
+      expect((await second.link())?.tenantId).toBeNull();
+      await updateManagedLmcDraft({ db: getAppDatabase().db }, { actorUserId: userId, tenantId, expectedRevision: 1, requestId: randomUUID(), draft: draftFor(second.email) });
+      expect(await second.link()).toEqual({ tenantId, status: "onboarded" });
+    });
+
+    it("is finished when the offer already named the client, whatever email they used", async () => {
+      const { pay, link, id } = await buyer();
+      const tenantId = await client(`${randomUUID()}@example.invalid`);
+      await admin.db.update(commercialCustomers).set({ tenantId }).where(eq(commercialCustomers.id, id));
+      expect(await pay()).toEqual(processed);
+      expect(await link()).toEqual({ tenantId, status: "onboarded" });
+    });
+
+    it("is left for the operator when it could be either of two clients", async () => {
+      const { email, pay, link } = await buyer();
+      await client(email);
+      await client(email);
+      expect(await pay()).toEqual(processed);
+      expect(await link()).toEqual({ tenantId: null, status: "paid_awaiting_onboarding" });
+      // A third one saved later is no clearer.
+      await client(email);
+      expect(await link()).toEqual({ tenantId: null, status: "paid_awaiting_onboarding" });
+    });
+
+    it("is left for the operator while the previous provider can still charge them", async () => {
+      const { email, pay, link } = await buyer();
+      const tenantId = await client(email);
+      const polar = { source: "polar", billingKey: `polar:${tenantId}`, subscriptionId: `polar_${tenantId}`, subscriptionState: "active" };
+      await admin.db.insert(billingAccounts).values({ businessId: tenantId, ...polar }).onConflictDoUpdate({ target: billingAccounts.businessId, set: polar });
+      expect(await pay()).toEqual(processed);
+      expect(await link()).toEqual({ tenantId: null, status: "paid_awaiting_onboarding" });
+    });
   });
 
   it("sets aside events that have nothing to do with our offers, and still fails on a broken one of ours", async () => {

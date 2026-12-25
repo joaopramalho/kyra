@@ -13,6 +13,7 @@ import { claimNumberProvisioning, completeNumberProvisioning, failNumberProvisio
 import { createWebhookSender, processWebhookDelivery, pruneApiHistory, type WebhookSender } from "@lobbystack/domain";
 import type { CallRouting } from "@lobbystack/domain";
 import type { DomainContext } from "@lobbystack/domain";
+import { advanceAgentEvaluation, type AgentEvaluationCaller, type AgentEvaluationJudge } from "@lobbystack/domain";
 import type { SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
@@ -65,6 +66,10 @@ export type WorkerDependencies = {
   liveRecordings?: LiveRecordingSource;
   /** Writes the one-line call summary. Without it, calls keep the transcript heuristic. */
   callSummarizer?: CallSummarizer;
+  /** Phones a client's receptionist as a simulated customer. Without it, test runs say it isn't set up. */
+  testCaller?: AgentEvaluationCaller;
+  /** Grades test calls. Without it, they keep only the checks our records can prove. */
+  callJudge?: AgentEvaluationJudge;
   /** Sends one signed webhook. Defaults to the SSRF-guarded HTTPS sender. */
   webhookSender?: WebhookSender;
   /** Founder check-in sender. Without it, onboarding follow-up jobs are skipped. */
@@ -136,8 +141,9 @@ async function recordWorkflowEvent(
   // when there is no work. Persist failures, but do not turn every scheduler
   // tick or retention continuation into another durable product event. Delayed
   // event-driven jobs remain observable because `scheduled` is not used here.
-  // Live-update pings accompany nearly every change, so they are left out too.
-  if (name === "workflow.started" && (job.recurring === true || job.type === "realtime.publish" || job.payload.productEventRetentionContinuation === true)) return;
+  // Live-update pings accompany nearly every change, and test runs check back every
+  // few seconds, so they are left out too.
+  if (name === "workflow.started" && (job.recurring === true || job.type === "realtime.publish" || job.type === "agentEvaluation.advance" || job.payload.productEventRetentionContinuation === true)) return;
   try {
     await recordProductEvent(dependencies.domain, {
       name,
@@ -892,6 +898,13 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
       if (!deliveryId || !Number.isSafeInteger(attempt) || attempt < 1) return { status: "skipped" };
       const result = await processWebhookDelivery(dependencies.domain, { businessId: businessIdOrThrow(job), deliveryId, attempt, send: dependencies.webhookSender ?? defaultWebhookSender() });
       return { status: result.outcome === "succeeded" || result.outcome === "retry_scheduled" || result.outcome === "failed" ? "completed" : "skipped", entityId: `${deliveryId}:${attempt}:${result.outcome}` };
+    }
+    case "agentEvaluation.advance": {
+      const runId = String(job.payload.runId ?? "");
+      const tick = Number(job.payload.tick ?? 0);
+      if (!runId || !Number.isSafeInteger(tick)) return { status: "skipped" };
+      const outcome = await advanceAgentEvaluation(dependencies.domain, { caller: dependencies.testCaller, judge: dependencies.callJudge }, { businessId: businessIdOrThrow(job), runId, tick });
+      return { status: outcome === "skipped" ? "skipped" : "completed", entityId: runId };
     }
     case "api.retention": {
       const businessId = businessIdOrThrow(job);

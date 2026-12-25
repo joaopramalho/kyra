@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, scrubPublishedOutboxContent, withDispatcherTransaction } from "@lobbystack/db";
-import { createCallSummarizer } from "@lobbystack/agent-core";
+import { createCallJudge, createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
 import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, loadScheduleNeeds, pruneOperationalHistory, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, requeueStrandedNotifications, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
 import { ResendTransactionalEmailProvider, SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
+import { ElevenLabsTestCaller } from "@lobbystack/providers/elevenlabs/testCaller";
 import { GoogleCalendarProvider } from "@lobbystack/providers/google/calendar";
 import { PolarBillingProvider } from "@lobbystack/providers/polar/polarBilling";
 import { createStorageProvider } from "@lobbystack/providers/storage/provider";
@@ -177,6 +178,7 @@ async function main(): Promise<void> {
   const findTransferLeg = createTransferLookup(twilio);
   const liveCalls = createLiveCallHandler({
     ...(findTransferLeg ? { findTransferLeg } : {}),
+    textingReady: Boolean(twilio),
     domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) },
     onProviderFailure: async ({ businessId, authenticationFailure }) => { await recordOperationalIncident({ db: dispatcherDatabase.db }, { businessId, service: "provider:openai", provider: "openai", severity: "critical", category: authenticationFailure ? "provider_auth_failure" : "provider_outage", description: authenticationFailure ? "OpenAI rejected authorization while starting a live call." : "OpenAI failed to start a live call session.", fingerprintKey: "openai" }); },
     onProviderSuccess: async ({ businessId }) => {
@@ -194,6 +196,8 @@ async function main(): Promise<void> {
   const calendar = createCalendarProvider();
   const productAnalytics = createProductAnalytics();
   const callSummarizer = createCallSummarizer();
+  const callJudge = createCallJudge();
+  const elevenLabsKey = process.env.ELEVENLABS_API_KEY?.trim();
   if (embeddings) {
     const embeddingQueue = queues.get("bulk");
     if (embeddingQueue) {
@@ -227,6 +231,8 @@ async function main(): Promise<void> {
     ...(crawler ? { crawler } : {}),
     ...(productAnalytics ? { productAnalytics } : {}),
     ...(callSummarizer ? { callSummarizer } : {}),
+    ...(callJudge ? { callJudge } : {}),
+    ...(elevenLabsKey ? { testCaller: new ElevenLabsTestCaller({ apiKey: elevenLabsKey }) } : {}),
     ...(liveRecordings ? { liveRecordings } : {}),
     ...(email ? { email } : {}),
     ...(onboardingFollowupSender ? { onboardingFollowupSender } : {}),

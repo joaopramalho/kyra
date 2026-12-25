@@ -46,7 +46,14 @@ export type AgentToolContext = {
   intakeOnly?: boolean;
   /** Restricts an orchestration pass to business-information lookups with no side effects. */
   toolPolicy?: "full" | "information";
+  /** The runtime can really send texts. Off unless set, so the agent never promises one that won't arrive. */
+  textingReady?: boolean;
 };
+
+/** Texting needs a provider in this runtime and a number the operator allowed to text. */
+export function canTextCustomers(context: Pick<AgentToolContext, "snapshot" | "textingReady">): boolean {
+  return Boolean(context.textingReady && context.snapshot.contactChannels.smsNumber);
+}
 
 // Other callers book too, so an availability answer is only reused briefly.
 const AVAILABILITY_CACHE_MS = 60_000;
@@ -95,6 +102,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
   const timezone = snapshot.timezone;
   const bookingMode = context.intakeOnly ? "off" : normalizeBookingMode(snapshot.bookingMode);
   const channel = context.channel;
+  const canText = canTextCustomers(context);
   const record = <T extends { ok: boolean }>(work: Promise<T>, action: CommittedAction): Promise<T> =>
     context.actions ? context.actions.run(work, (result) => (result.ok ? action : undefined)) : work;
   const tools: ToolSet = {
@@ -235,14 +243,14 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
       },
     });
     tools.bookAppointment = tool({
-      description: "Book an appointment at an exact time findAvailability returned after the caller confirms it. Include only configured intake information the caller provided or confirmed. The backend rejects missing required fields; if it does, ask only for those fields and retry. Never claim success unless ok is true. On phone calls, SMS consent must be asked separately.",
+      description: "Book an appointment at an exact time findAvailability returned after the caller confirms it. Always include the job address and any other job details the caller gave, even when they aren't required. Never invent them. The backend rejects missing required fields; if it does, ask only for those fields and retry. Never claim success unless ok is true." + (canText ? " On phone calls, SMS consent must be asked separately." : ""),
       inputSchema: z.object({
         serviceName: z.string(),
         startsAt: z.string().describe("The exact startsAt value returned by findAvailability."),
         contactName: z.string().optional(),
         contactPhone: phone.optional().describe("Only set if caller explicitly chose a different callback number; otherwise use trusted Caller ID."),
-        smsConsentGranted: z.boolean().describe("True only if the caller agreed to receive a confirmation and reminder text."),
-        serviceLocation: z.object({ line1: z.string().optional(), unit: z.string().optional(), city: z.string().optional(), region: z.string().optional(), postalCode: z.string().optional(), country: z.string().optional(), instructions: z.string().optional() }).optional().describe("New or corrected job-location fields. Supply only details the caller provided or confirmed; previously supplied fields are retained for this call."),
+        ...(canText ? { smsConsentGranted: z.boolean().describe("True only if the caller agreed to receive a confirmation and reminder text.") } : {}),
+        serviceLocation: z.object({ line1: z.string().optional(), unit: z.string().optional(), city: z.string().optional(), region: z.string().optional(), postalCode: z.string().optional(), country: z.string().optional().describe("Two-letter code. Work it out from the city, state or ZIP code; don't ask the caller."), instructions: z.string().optional() }).optional().describe("New or corrected job-location fields. Supply only details the caller provided or confirmed; previously supplied fields are retained for this call."),
         intakeAnswers: z.record(z.string(), z.string()).optional().describe("Configured service intake answers already provided by the caller, such as issueDescription or equipmentDetails."),
       }),
       execute: async (input) => {
@@ -268,12 +276,15 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           logOperational("voice.booking.failed", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), reasonCode: "business_did_ambiguous", durationMs: Date.now() - startedAt });
           return { ok: false, reason: "That number is the business line, not a caller callback number. Clarify whether to use the number they are calling from or ask for another number." };
         }
-        if (input.serviceLocation && (!addressState.line1 || !addressState.city || !addressState.country)) {
+        // Also when the address came with an earlier attempt: booking without it would lose it silently.
+        if (Object.values(addressState).some((value) => value?.trim()) && (!addressState.line1 || !addressState.city || !addressState.country)) {
           const missingFields = (["line1", "city", "country"] as const).filter((field) => !addressState[field]);
           return { ok: false, reasonCode: "missing_required_fields", reason: `The job address is incomplete. Ask only for ${missingFields.join(", ")}.`, missingFields };
         }
         const serviceLocation = addressState.line1 && addressState.city && addressState.country ? addressState as ServiceAddress : undefined;
-        const attemptKey = JSON.stringify([input.serviceName.trim().toLowerCase(), input.startsAt, selected, input.contactName ?? "", input.smsConsentGranted, serviceLocation ?? null, input.intakeAnswers ?? null]);
+        // The model may still pass this from an older turn; without texting there is nothing to consent to.
+        const smsConsentGranted = canText && input.smsConsentGranted === true;
+        const attemptKey = JSON.stringify([input.serviceName.trim().toLowerCase(), input.startsAt, selected, input.contactName ?? "", smsConsentGranted, serviceLocation ?? null, input.intakeAnswers ?? null]);
         const previousAttempt = bookingAttempts.get(attemptKey);
         if (previousAttempt) {
           logOperational("voice.booking.duplicate_suppressed", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), reasonCode: "unchanged_input" });
@@ -287,13 +298,13 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           timezone,
           contactPhone: selected,
           channel,
-          smsConsentGranted: input.smsConsentGranted,
+          smsConsentGranted,
           intake: { ...(serviceLocation ? { serviceLocation } : {}), ...(input.intakeAnswers ? { answers: input.intakeAnswers } : {}) },
           ...(input.contactName ? { contactName: input.contactName } : {}),
           ...(context.callId ? { callId: context.callId } : {}),
           ...(context.sessionId ? { sessionId: context.sessionId } : {}),
         }), { kind: "booked", serviceName: input.serviceName, startsAt: input.startsAt }).then((result) => {
-          logOperational("voice.booking.result", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), reasonCode: result.ok ? "committed" : "not_committed", durationMs: Date.now() - startedAt });
+          logOperational("voice.booking.result", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), reasonCode: result.ok ? "committed" : "not_committed", address: serviceLocation ? "included" : "none", durationMs: Date.now() - startedAt });
           return result;
         });
         bookingAttempts.set(attemptKey, attempt);
@@ -360,7 +371,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
       input.appointmentId ?? "",
     ]);
     tools.lookupAppointmentForChange = tool({
-      description: "Find a confirmed appointment using the caller's incoming number plus facts, or use the customer's full name with the appointment date/time or service if the booking used another number. It returns an internal ID only for one unique match. An alternate-number match must be verified with the code sent to the phone saved on that booking before discussing details or making changes.",
+      description: "Find a confirmed appointment using the caller's incoming number plus facts, or use the customer's full name with the appointment date/time or service if the booking used another number. It returns an internal ID only for one unique match. " + (canText ? "An alternate-number match must be verified with the code sent to the phone saved on that booking before discussing details or making changes." : "An alternate-number match can't be changed on this call: take a message for the team instead."),
       inputSchema: z.object({
         callerName: z.string().optional(),
         appointmentStartsAt: z.string().optional().describe("Date or date and time as the caller described it."),
@@ -404,6 +415,9 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
         try {
           const result = await verifyCallerForChange(domain, { businessId, callerPhone, timezone, action: input.action, ...(input.appointmentId ? { appointmentId: input.appointmentId } : {}), ...(input.callerName ? { callerName: input.callerName } : {}), ...(input.appointmentStartsAt ? { appointmentStartsAt: input.appointmentStartsAt } : {}), ...(input.serviceName ? { serviceName: input.serviceName } : {}) });
           logOperational("voice.appointment_change.verification", { operation: "verify_appointment_change", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: result.verified ? "verified" : "verification_required", reasonCode: "status" in result ? result.status : "verification_failed", durationMs: Date.now() - startedAt });
+          if (!canText && "requiresOtp" in result && result.requiresOtp) {
+            return { ok: false, verified: false, reasonCode: "team_must_verify", reason: "The team has to verify this caller. Offer to take a message about the change; don't mention a code or a text." };
+          }
           return result;
         } catch {
           logOperational("voice.appointment_change.verification_failed", { operation: "verify_appointment_change", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: "system_error", reasonCode: "database_or_service_error", durationMs: Date.now() - startedAt });
@@ -411,7 +425,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
         }
       },
     });
-    tools.sendAppointmentChangeOtp = tool({
+    if (canText) tools.sendAppointmentChangeOtp = tool({
       description: "Text the caller a one-time code when verifyAppointmentForChange says a code is required.",
       inputSchema: z.object({ verificationId: z.string() }),
       execute: async ({ verificationId }) => {
@@ -427,7 +441,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
         }
       },
     });
-    tools.verifyAppointmentChangeOtp = tool({
+    if (canText) tools.verifyAppointmentChangeOtp = tool({
       description: "Check the one-time code the caller reads back.",
       inputSchema: z.object({ verificationId: z.string(), code: z.string() }),
       execute: async ({ verificationId, code }) => {

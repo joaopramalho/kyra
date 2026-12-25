@@ -12,3 +12,4 @@ export { EmailChannel, VoiceChannel, type LmcEmailModel, type LmcModelPrompt, ty
 export { createLmcEmailResponder } from "./emailResponder";
 
 export { createLmcEmailModel } from "./emailModel";
+export { createCallJudge, type CallJudge } from "./callJudge";

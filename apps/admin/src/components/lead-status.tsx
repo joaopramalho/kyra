@@ -15,6 +15,7 @@ const tones: Record<LeadStatus, StatusTone> = {
   won: "won",
   lost: "quiet",
   blocked: "danger",
+  removed: "quiet",
 };
 const icons: Record<LeadSource, typeof Phone> = { call: Phone, sms: MessageSquare, web_chat: Globe, email: Mail };
 

@@ -433,12 +433,29 @@ export const leadOutcomes = pgTable(
     contactId: uuid("contact_id").primaryKey(),
     businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
     tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
-    outcome: varchar("outcome", { length: 16 }).$type<"won" | "lost">().notNull(),
+    outcome: varchar("outcome", { length: 16 }).$type<"won" | "lost" | "removed">().notNull(),
     decidedByUserId: uuid("decided_by_user_id").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
     index("lead_outcomes_business_idx").on(table.businessId),
+    foreignKey({ columns: [table.businessId, table.contactId], foreignColumns: [contacts.businessId, contacts.id] }).onDelete("cascade"),
+  ],
+);
+
+/** What the team wants to remember about a customer. Kept apart so saving a caller never depends on it. */
+export const contactNotes = pgTable(
+  "contact_notes",
+  {
+    contactId: uuid("contact_id").primaryKey(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    body: text("body").notNull(),
+    updatedByUserId: uuid("updated_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    index("contact_notes_business_idx").on(table.businessId),
     foreignKey({ columns: [table.businessId, table.contactId], foreignColumns: [contacts.businessId, contacts.id] }).onDelete("cascade"),
   ],
 );
@@ -695,6 +712,59 @@ export const appointments = pgTable(
     index("appointments_business_created_idx").on(table.businessId, table.createdAt),
     uniqueIndex("appointments_calendar_external_unique").on(table.businessId, table.calendarExternalId),
     uniqueIndex("appointments_call_idempotency_unique").on(table.businessId, table.originCallId, table.idempotencyKey).where(sql`${table.originCallId} is not null and ${table.idempotencyKey} is not null`),
+  ],
+);
+
+/** Test calls the operator places against a client's receptionist. Only platform administrators see them. */
+export const agentEvaluationRuns = pgTable(
+  "agent_evaluation_runs",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    status: varchar("status", { length: 16 }).default("running").notNull(),
+    errorCode: varchar("error_code", { length: 64 }),
+    toNumber: varchar("to_number", { length: 32 }).notNull(),
+    createdByUserId: uuid("created_by_user_id").references(() => users.id, { onDelete: "set null" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).defaultNow().notNull(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex("agent_evaluation_runs_business_id_id_key").on(table.businessId, table.id),
+    index("agent_evaluation_runs_created_idx").on(table.createdAt.desc()),
+    uniqueIndex("agent_evaluation_runs_active_unique").on(table.businessId).where(sql`${table.status} = 'running'`),
+  ],
+);
+
+export const agentEvaluationCalls = pgTable(
+  "agent_evaluation_calls",
+  {
+    id: uuid("id").defaultRandom().primaryKey(),
+    runId: uuid("run_id").notNull(),
+    businessId: uuid("business_id").notNull().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    position: integer("position").notNull(),
+    scenarioId: varchar("scenario_id", { length: 64 }).notNull(),
+    status: varchar("status", { length: 16 }).default("queued").notNull(),
+    errorCode: varchar("error_code", { length: 64 }),
+    providerConversationId: varchar("provider_conversation_id", { length: 128 }),
+    callerNumber: varchar("caller_number", { length: 32 }),
+    callId: uuid("call_id").references(() => calls.id, { onDelete: "set null" }),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    durationSeconds: integer("duration_seconds"),
+    providerCredits: integer("provider_credits"),
+    verdict: varchar("verdict", { length: 16 }),
+    reason: text("reason"),
+    checks: jsonb("checks").$type<Array<{ id: string; passed: boolean }>>().default([]).notNull(),
+    transcript: jsonb("transcript").$type<Array<{ speaker: "caller" | "receptionist"; text: string; at: number | null }>>().default([]).notNull(),
+  },
+  (table) => [
+    uniqueIndex("agent_evaluation_calls_run_id_position_key").on(table.runId, table.position),
+    index("agent_evaluation_calls_run_idx").on(table.businessId, table.runId),
+    index("agent_evaluation_calls_call_idx").on(table.callId).where(sql`${table.callId} is not null`),
+    foreignKey({ columns: [table.businessId, table.runId], foreignColumns: [agentEvaluationRuns.businessId, agentEvaluationRuns.id] }).onDelete("cascade"),
   ],
 );
 

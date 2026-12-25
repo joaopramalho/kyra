@@ -1,7 +1,3 @@
-export function polarSubscriptionBlocksStripe(input: { source: string; subscriptionId: string | null; status: string | null }): boolean {
-  return input.source === "polar" && Boolean(input.subscriptionId) && !["canceled", "incomplete_expired"].includes(input.status ?? "");
-}
-
 export function commercialBillingBlocksPolar(input: { onboardingStatus: string; hasOpenOffer: boolean; hasChargeableSubscription: boolean }): boolean {
   return input.onboardingStatus !== "awaiting_payment" || input.hasOpenOffer || input.hasChargeableSubscription;
 }

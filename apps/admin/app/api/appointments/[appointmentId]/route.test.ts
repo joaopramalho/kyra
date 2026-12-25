@@ -46,8 +46,8 @@ describe("canceling and moving an appointment from the dashboard", () => {
     expect(mocks.cancel).toHaveBeenCalledWith(expect.anything(), target);
   });
 
-  it("reads the typed time in the appointment's timezone", async () => {
-    expect((await change({ action: "reschedule", localStartsAt: "2029-07-01T09:00" })).status).toBe(200);
+  it("moves an upcoming appointment to the chosen time", async () => {
+    expect((await change({ action: "reschedule", startsAt: "2029-07-01T13:00:00.000Z" })).status).toBe(200);
     expect(mocks.reschedule).toHaveBeenCalledWith(expect.anything(), { ...target, startsAt: "2029-07-01T13:00:00.000Z" });
   });
 
@@ -58,15 +58,17 @@ describe("canceling and moving an appointment from the dashboard", () => {
   });
 
   it("refuses a past time, a canceled appointment and an unknown action", async () => {
-    expect((await change({ action: "reschedule", localStartsAt: "2020-07-01T09:00" })).status).toBe(400);
+    expect((await change({ action: "reschedule", startsAt: "2020-07-01T13:00:00.000Z" })).status).toBe(400);
     expect((await change({ action: "delete" })).status).toBe(400);
+    // Without an offset the time could mean any timezone.
+    expect((await change({ action: "reschedule", startsAt: "2029-07-01T09:00" })).status).toBe(400);
     mocks.appointmentStatus = "canceled";
-    expect((await change({ action: "reschedule", localStartsAt: "2029-07-01T09:00" })).status).toBe(409);
+    expect((await change({ action: "reschedule", startsAt: "2029-07-01T13:00:00.000Z" })).status).toBe(409);
     expect(mocks.reschedule).not.toHaveBeenCalled();
   });
 
   it("reports a taken time as a conflict", async () => {
     mocks.reschedule.mockRejectedValueOnce(new Error("That appointment time is no longer available."));
-    expect((await change({ action: "reschedule", localStartsAt: "2029-07-01T09:00" })).status).toBe(409);
+    expect((await change({ action: "reschedule", startsAt: "2029-07-01T13:00:00.000Z" })).status).toBe(409);
   });
 });

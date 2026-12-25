@@ -175,6 +175,14 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
   probed.push("POST /api/webhooks/openai/live");
   await options(webhookPath);
 
+  // Browser test calls stay off here, as they do wherever GPT-Live isn't configured.
+  for (const path of ["/api/voice/live/session", "/api/voice/live/session/end"]) {
+    const testCall = await request(path, cookieA, a.tenantId, "POST", {}, { sdp: "v=0", widgetId: "lobbystack-dashboard-test-call" });
+    check(testCall.status === 404, `PILOT_VOICE_TEST_CALL_DISABLED:${path}:${testCall.status}`);
+    await testCall.arrayBuffer();
+    probed.push(`POST ${path}`);
+  }
+
   // Both tenants must have the voice capability enabled so this probes data
   // isolation rather than merely observing the capability's 404 boundary.
   await db.admin.db.update(businesses).set({ lmcVoiceEnabled: true }).where(eq(businesses.id, b.tenantId));
@@ -217,6 +225,36 @@ export async function probePilotVoiceContext(context: HttpAuditContext) {
       check(headB.status === 200 && await headB.text() === "", `PILOT_VOICE_APPOINTMENT_HEAD_B:${headB.status}`);
       probed.push("HEAD /api/appointments");
       await options("/api/appointments");
+
+      const openingsPath = "/api/appointments/openings";
+      const day = appointmentStartsAt.toISOString().slice(0, 10);
+      const bookable = await request(openingsPath, cookieA, a.tenantId);
+      const bookableText = await bookable.text();
+      check(bookable.status === 200 && !bookableText.includes(serviceB!.id), `PILOT_VOICE_OPENINGS_SERVICES:${bookable.status}`);
+      for (const [target, id] of [["appointmentId", appointmentA.id], ["serviceId", serviceA!.id]] as const) {
+        const foreign = await request(`${openingsPath}?date=${day}&${target}=${id}`, cookieB, b.tenantId);
+        const text = await foreign.text();
+        check(foreign.status === 404 || (foreign.status === 200 && (JSON.parse(text) as { openings?: unknown[] }).openings?.length === 0), `PILOT_VOICE_OPENINGS_CROSS_TENANT:${target}:${foreign.status}`);
+      }
+      const forgedOpenings = await request(`${openingsPath}?businessId=${a.tenantId}`, cookieB, b.tenantId);
+      check(forgedOpenings.status === 404, `PILOT_VOICE_OPENINGS_FORGED:${forgedOpenings.status}`);
+      await forgedOpenings.arrayBuffer();
+      probed.push(`GET ${openingsPath}`);
+      const headOpenings = await request(openingsPath, cookieA, a.tenantId, "HEAD");
+      check(headOpenings.status === 200 && await headOpenings.text() === "", `PILOT_VOICE_OPENINGS_HEAD:${headOpenings.status}`);
+      probed.push(`HEAD ${openingsPath}`);
+      await options(openingsPath);
+
+      const newVisit = { serviceId: serviceA!.id, startsAt: appointmentStartsAt.toISOString(), timezone: "UTC", contactName: "Foreign caller", contactPhone: "+13055550188" };
+      const foreignCreate = await request("/api/appointments", cookieB, b.tenantId, "POST", {}, newVisit);
+      check([400, 404, 409].includes(foreignCreate.status), `PILOT_VOICE_APPOINTMENT_FOREIGN_CREATE:${foreignCreate.status}`);
+      await foreignCreate.arrayBuffer();
+      const forgedCreate = await request(`/api/appointments?businessId=${a.tenantId}`, cookieB, b.tenantId, "POST", {}, newVisit);
+      check(forgedCreate.status === 404, `PILOT_VOICE_APPOINTMENT_FORGED_CREATE:${forgedCreate.status}`);
+      await forgedCreate.arrayBuffer();
+      const strays = await db.admin.db.select({ id: contacts.id }).from(contacts).where(eq(contacts.phone, newVisit.contactPhone));
+      check(strays.length === 0, `PILOT_VOICE_APPOINTMENT_FOREIGN_CREATE_KEPT:${strays.length}`);
+      probed.push("POST /api/appointments");
 
       const appointmentPath = `/api/appointments/${appointmentA.id}`;
       const foreignUpdate = await request(appointmentPath, cookieB, b.tenantId, "PATCH", {}, { serviceLocation: { line1: "12 Main Street", city: "Austin", postalCode: "78701", country: "US" } });

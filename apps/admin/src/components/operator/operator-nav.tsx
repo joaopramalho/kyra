@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useTranslation } from "react-i18next";
-import { Banknote, Building2, LayoutDashboard } from "lucide-react";
+import { Banknote, Building2, LayoutDashboard, PhoneCall } from "lucide-react";
 
 const pages = [
   { href: "/internal", label: "overview", icon: LayoutDashboard },
   { href: "/internal/clients", label: "clients", icon: Building2 },
+  { href: "/internal/evaluations", label: "evaluations", icon: PhoneCall },
   { href: "/internal/commercial", label: "billing", icon: Banknote },
 ] as const;
 

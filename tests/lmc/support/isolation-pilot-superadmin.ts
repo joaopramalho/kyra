@@ -73,6 +73,7 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, method: "POST" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/voice", path: `/api/internal/superadmin/clients/${a.tenantId}/voice`, method: "PATCH" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "PUT" },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "POST" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "PATCH" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, method: "DELETE" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/limits", path: `/api/internal/superadmin/clients/${a.tenantId}/limits`, method: "PUT" },
@@ -80,6 +81,10 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
       { pattern: "/api/internal/superadmin/clients/[tenantId]/checklist", path: `/api/internal/superadmin/clients/${a.tenantId}/checklist`, method: "PATCH" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/economics", path: `/api/internal/superadmin/clients/${a.tenantId}/economics`, method: "PATCH" },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/economics/cost-events", path: `/api/internal/superadmin/clients/${a.tenantId}/economics/cost-events`, method: "PATCH" },
+      { pattern: "/api/internal/superadmin/evaluations", path: "/api/internal/superadmin/evaluations", method: "GET" },
+      { pattern: "/api/internal/superadmin/evaluations", path: "/api/internal/superadmin/evaluations", method: "HEAD" },
+      { pattern: "/api/internal/superadmin/evaluations", path: "/api/internal/superadmin/evaluations", method: "POST" },
+      { pattern: "/api/internal/superadmin/evaluations", path: "/api/internal/superadmin/evaluations", method: "DELETE" },
     ] as const;
     for (const target of managedDenials) {
       const response = await request(target.path, cookieB, b.tenantId, target.method, {
@@ -93,11 +98,12 @@ export async function probePilotSuperAdminContext(context: HttpAuditContext) {
 
     for (const target of [
       { pattern: "/api/internal/superadmin/operations", path: "/api/internal/superadmin/operations", allow: ["OPTIONS", "PATCH"] },
+      { pattern: "/api/internal/superadmin/evaluations", path: "/api/internal/superadmin/evaluations", allow: ["DELETE", "GET", "HEAD", "OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/draft", path: `/api/internal/superadmin/clients/${a.tenantId}/draft`, allow: ["GET", "HEAD", "OPTIONS", "PUT"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/invite", path: `/api/internal/superadmin/clients/${a.tenantId}/invite`, allow: ["OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/activation", path: `/api/internal/superadmin/clients/${a.tenantId}/activation`, allow: ["GET", "HEAD", "OPTIONS", "POST"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/voice", path: `/api/internal/superadmin/clients/${a.tenantId}/voice`, allow: ["OPTIONS", "PATCH"] },
-      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, allow: ["DELETE", "OPTIONS", "PATCH", "PUT"] },
+      { pattern: "/api/internal/superadmin/clients/[tenantId]/phones", path: `/api/internal/superadmin/clients/${a.tenantId}/phones`, allow: ["DELETE", "OPTIONS", "PATCH", "POST", "PUT"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/limits", path: `/api/internal/superadmin/clients/${a.tenantId}/limits`, allow: ["OPTIONS", "PUT"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/capabilities", path: `/api/internal/superadmin/clients/${a.tenantId}/capabilities`, allow: ["OPTIONS", "PATCH"] },
       { pattern: "/api/internal/superadmin/clients/[tenantId]/checklist", path: `/api/internal/superadmin/clients/${a.tenantId}/checklist`, allow: ["OPTIONS", "PATCH"] },

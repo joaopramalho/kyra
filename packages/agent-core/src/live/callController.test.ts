@@ -29,7 +29,7 @@ vi.mock("openai/resources/live/sideband/ws", () => ({
 }));
 
 import { ActionLedger } from "../actions";
-import { detectsExplicitCallerHangup, LiveCallController, LiveCallStartupError, type LiveCallSummary, type LiveCallTurn } from "./callController";
+import { LiveCallController, LiveCallStartupError, type LiveCallSummary, type LiveCallTurn } from "./callController";
 
 function createController(options: {
   silenceTimeoutMs?: number;
@@ -83,46 +83,6 @@ beforeEach(() => { sockets.length = 0; behavior.autoAudio = true; behavior.openF
 afterEach(() => { vi.useRealTimers(); });
 
 describe("LiveCallController startup and media", () => {
-  it.each([
-    "Can you please hang up?",
-    "Please hang up.",
-    "I want to end this call.",
-    "Please disconnect.",
-    "You can end the call now.",
-    "Hello, um, I called by mistake. Can you please hang up",
-    "Goodbye",
-    "That's all",
-    "Okay, goodbye",
-    "That's all I need, thank you",
-    "Have a great day",
-    "We are all set, thanks",
-    "Tchau",
-    "Até logo",
-    "Tá bom, até logo",
-    "Tudo certo, era só isso. Muito obrigado",
-    "Era só isso, obrigado",
-    "Muito obrigada, pode desligar a chamada agora",
-    "Adiós",
-  ])("detects explicit caller hangup: %s", (text) => {
-    expect(detectsExplicitCallerHangup(text)).toBe(true);
-  });
-
-  it.each([
-    "Don't hang up.",
-    "I'm not ready to hang up.",
-    "What happens if I hang up?",
-    "Can you hang up on someone else?",
-    "What does hang up mean?",
-    "Obrigado",
-    "Não desligue, ainda preciso de ajuda",
-    "No cuelgues, necesito ayuda",
-    "Thank you",
-    "I don't want to say goodbye",
-    "Not ready to hang up",
-  ])("does not treat ambiguous or negative wording as a hangup: %s", (text) => {
-    expect(detectsExplicitCallerHangup(text)).toBe(false);
-  });
-
   it("hangs up a SIP call after a Portuguese caller farewell and logs its reason", async () => {
     const state = await setup({ channel: "voice" });
     const log = vi.spyOn(console, "info").mockImplementation(() => undefined);
@@ -183,6 +143,60 @@ describe("LiveCallController startup and media", () => {
     expect(await startupResult).toBeInstanceOf(LiveCallStartupError);
     expect(state.onStarted).not.toHaveBeenCalled();
     expect(state.closed).toEqual([]);
+  });
+
+  describe("a browser call, whose audio connects only after startup", () => {
+    const greetings = (state: ReturnType<typeof createController>) => state.socket.sent.filter((event) => (event as { event_id?: string }).event_id?.startsWith("kyra_initial_greeting"));
+
+    async function connectBrowser() {
+      behavior.autoAudio = false;
+      vi.useFakeTimers();
+      const state = createController({ channel: "web_voice" });
+      // Nothing has been heard yet: waiting for audio here would block the browser's connection.
+      await state.start;
+      return state;
+    }
+
+    it("starts without waiting for the greeting's audio", async () => {
+      const state = await connectBrowser();
+      expect(greetings(state)).toEqual([expect.objectContaining({ type: "session.commentary.append", content: "Thanks for calling Northside Plumbing." })]);
+      expect(state.onStarted).not.toHaveBeenCalled();
+      state.socket.emit("session.output_audio.delta", { start_ms: 0, end_ms: 200 });
+      expect(state.onStarted).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["OpenAI accepts it", "session.commentary.appended", { client_event_id: "kyra_initial_greeting" }],
+      ["the receptionist is speaking", "session.output_audio.delta", { start_ms: 0, end_ms: 200 }],
+      ["the caller spoke first", "session.input_transcript.delta", { delta: "Hello, are you open today?", start_ms: 0, end_ms: 900 }],
+    ])("greets only once when %s", async (_name, event, payload) => {
+      const state = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(1_000);
+      state.socket.emit(event, payload);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(greetings(state)).toHaveLength(1);
+    });
+
+    it("greets again when the first greeting was lost, and stops once one is accepted", async () => {
+      const state = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(greetings(state)).toHaveLength(2);
+      state.socket.emit("session.commentary.appended", { client_event_id: "kyra_initial_greeting_2" });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(greetings(state)).toHaveLength(2);
+    });
+
+    it("stops greeting after three tries, and when the call ends", async () => {
+      const silent = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(greetings(silent)).toHaveLength(3);
+
+      const ended = await connectBrowser();
+      ended.socket.emit("session.closed", { reason: "close_requested" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(greetings(ended)).toHaveLength(1);
+      expect(ended.closed).toHaveLength(1);
+    });
   });
 
   it("answers a delegation with the agent's reply", async () => {
@@ -933,6 +947,69 @@ describe("keeping real callers on the line", () => {
     state.socket.emit("session.input_transcript.delta", { delta: "That's it.", start_ms: 8_700, end_ms: 9_300 });
     await vi.advanceTimersByTimeAsync(8_000);
     expect(state.onHangup).toHaveBeenCalledTimes(ends ? 1 : 0);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  const hears = (state: Awaited<ReturnType<typeof setup>>, speaker: "input" | "output", delta: string, at: number) =>
+    state.socket.emit(`session.${speaker}_transcript.delta`, { delta, start_ms: at, end_ms: at + 500 });
+
+  it("ends the call when its own goodbye is followed by quiet, however the caller said theirs", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    hears(state, "input", "Alrighty, catch you on the flip side.", 5_000);
+    hears(state, "output", "Thanks for calling. Have a great day!", 6_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    hears(state, "input", "Okay.", 9_000);
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(state.onHangup).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(200);
+    expect(state.onHangup).toHaveBeenCalledExactlyOnceWith("caller_finished");
+    expect(state.socket.sent).not.toContainEqual(expect.objectContaining({ event_id: "caller_farewell_live_1" }));
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it.each([
+    ["the caller has one more thing", "Oh wait, how much is the visit?", "It is ninety-nine dollars."],
+    ["the caller starts explaining", "The unit is on the roof", undefined],
+  ])("stays on the line after its goodbye when %s", async (_case, caller, reply) => {
+    const state = await setup();
+    vi.useFakeTimers();
+    hears(state, "input", "Thanks for the help.", 5_000);
+    hears(state, "output", "You're welcome. Have a great day!", 6_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    hears(state, "input", caller, 9_000);
+    if (reply) hears(state, "output", reply, 10_500);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(state.onHangup).not.toHaveBeenCalled();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("waits for work in progress before ending on its own goodbye", async () => {
+    const state = await setup();
+    vi.useFakeTimers();
+    let finish!: (value: never) => void;
+    state.generate.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    say(state, "note", "Put a note that the gate is gray.", 5_000);
+    hears(state, "output", "Will do. Have a great day!", 6_000);
+    await vi.advanceTimersByTimeAsync(7_000);
+    expect(state.onHangup).not.toHaveBeenCalled();
+    finish({ text: "I added the note.", steps: [] } as never);
+    await vi.advanceTimersByTimeAsync(5_100);
+    expect(state.onHangup).toHaveBeenCalledOnce();
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it.each([
+    ["Tchau tchau.", "Obrigado pela ligação. Tchau!"],
+    ["Gracias, adiós.", "Gracias por llamar. ¡Adiós!"],
+    ["Okay, bye bye.", "Of course. Take care!"],
+  ])("answers %s in the same language when the model stays quiet", async (goodbye, line) => {
+    const state = await setup();
+    vi.useFakeTimers();
+    hears(state, "input", goodbye, 5_000);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(state.socket.sent).toContainEqual(expect.objectContaining({ event_id: "caller_farewell_live_1", content: line }));
+    expect(state.onHangup).toHaveBeenCalledOnce();
     state.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });

@@ -97,6 +97,24 @@ export async function unassignManagedPhoneNumber(context: Context, input: { acto
   } catch (error) { return normalizeConflict(error); }
 }
 
+/** Hands a number to another client in one step, so it's never left without one. Its call and text settings go with it. */
+export async function moveManagedPhoneNumber(context: Context, input: { actorUserId: string; tenantId: string; toTenantId: string; phoneNumberId: string; requestId: string }) {
+  if (input.toTenantId === input.tenantId) throw Object.assign(new Error("Choose a different client."), { status: 400, code: "invalid_request" });
+  try {
+    return await withAdmin(context, { ...input, tenantId: input.toTenantId }, async (tx) => {
+      const owned = await tx.execute<{ e164: string; sid: string | null; voice: boolean; sms: boolean }>(sql`
+        select e164,provider_phone_id as sid,voice_enabled as voice,sms_enabled as sms from app.superadmin_phone_numbers(${input.tenantId}::uuid)
+        where id=${input.phoneNumberId}::uuid and business_id=${input.tenantId}::uuid and status='active'
+      `);
+      const number = owned.rows[0];
+      if (!number?.sid) throw Object.assign(new Error("Active assigned phone number not found."), { status: 404, code: "not_found" });
+      await tx.execute(sql`select app.superadmin_unassign_phone_number(${input.tenantId}::uuid,${input.phoneNumberId}::uuid,${input.requestId}::uuid)`);
+      await tx.execute(sql`select id from app.superadmin_assign_phone_number(${input.toTenantId}::uuid,${number.e164},${number.sid},${number.voice},${number.sms},false,${input.requestId}::uuid)`);
+      return { tenantId: input.toTenantId, phoneNumberId: input.phoneNumberId, e164: number.e164 };
+    });
+  } catch (error) { return normalizeConflict(error); }
+}
+
 export async function updateManagedPhoneCapabilities(context: Context, input: {
   actorUserId: string; tenantId: string; phoneNumberId: string;
   voiceEnabled: boolean; smsEnabled: boolean; requestId: string;

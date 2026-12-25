@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { and, eq, like } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
-import { appointments, businesses, contacts, createDatabaseClient, notifications, operatorNotificationDeliveries, outboxMessages, services, staff, users } from "@lobbystack/db";
+import { appointments, businesses, contacts, createDatabaseClient, notifications, operatorNotificationDeliveries, outboxMessages, phoneNumbers, services, staff, users } from "@lobbystack/db";
 import { claimNotificationDelivery, claimOperatorNotificationDelivery, isOperatorNotificationDeliveryUnsettled, markOperatorNotificationSent, resolveNotificationDelivery } from "./notifications";
 import { requeueStrandedNotifications } from "./notificationSweep";
 
@@ -81,7 +81,23 @@ describe.skipIf(!testUrl)("notification recovery", () => {
     expect(await requeueStrandedNotifications(context, { businessId })).toBe(2);
     expect(await requeued()).toEqual([upcoming, past].sort());
     for (const notificationId of [upcoming, past]) expect(await claimNotificationDelivery(context, { businessId, notificationId })).toBe(true);
-    expect(await resolveNotificationDelivery(context, { businessId, notificationId: upcoming })).toMatchObject({ kind: "ready" });
+    expect(await resolveNotificationDelivery(context, { businessId, notificationId: upcoming })).toMatchObject({ kind: "ready", delivery: { channel: "email", body: expect.not.stringContaining("STOP") } });
     expect(await resolveNotificationDelivery(context, { businessId, notificationId: past })).toEqual({ kind: "skipped", notificationId: past });
+  });
+
+  it("tells customers how to stop appointment texts, and only sends them with consent", async () => {
+    const [contact] = await admin!.db.insert(contacts).values({ businessId, phone: "+14165550198", smsConsentStatus: "subscribed" }).returning();
+    const [person] = await admin!.db.insert(staff).values({ businessId, name: "Tech", timezone: "UTC" }).returning();
+    const [service] = await admin!.db.insert(services).values({ businessId, name: "Repair", slug: "repair", durationMinutes: 30 }).returning();
+    await admin!.db.insert(phoneNumbers).values({ businessId, e164: `+1888${String(Date.now()).slice(-7)}` });
+    const startsAt = new Date(Date.now() + 86_400_000);
+    const [appointment] = await admin!.db.insert(appointments).values({ businessId, contactId: contact!.id, staffId: person!.id, serviceId: service!.id, startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), timezone: "UTC", status: "confirmed", sourceChannel: "voice" }).returning();
+    for (const kind of ["booking_confirmation", "appointment_reminder"]) {
+      const [row] = await admin!.db.insert(notifications).values({ businessId, channel: "sms", kind, relatedId: appointment!.id, scheduledFor: minutesAgo(1), status: "pending" }).returning();
+      expect(await resolveNotificationDelivery(context, { businessId, notificationId: row!.id })).toMatchObject({ kind: "ready", delivery: { channel: "sms", body: expect.stringMatching(/Sweep fixture.* Reply STOP to opt out\.$/) } });
+      await admin!.db.update(contacts).set({ smsConsentStatus: "opted_out" }).where(eq(contacts.id, contact!.id));
+      expect(await resolveNotificationDelivery(context, { businessId, notificationId: row!.id })).toMatchObject({ kind: "skipped" });
+      await admin!.db.update(contacts).set({ smsConsentStatus: "subscribed" }).where(eq(contacts.id, contact!.id));
+    }
   });
 });

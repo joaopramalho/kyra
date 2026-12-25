@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, stripeWebhookEvents, withBusinessTransaction } from "@lobbystack/db";
+import { linkPaidCustomerByEmail } from "@lobbystack/domain";
 import { StripeBillingProvider } from "@lobbystack/providers";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { commercialStripeMode } from "@/lib/commercial-checkout-attempt";
@@ -112,6 +113,7 @@ async function handleEvent(event: { id: string; type: string; created: number; d
             updatedAt: new Date(),
           }).where(eq(commercialCustomers.id, customerRecordId));
           await tx.update(commercialOffers).set({ status: "paid", checkoutSessionId: sessionId, checkoutFailedAt: null, checkoutUrl: null, updatedAt: new Date() }).where(eq(commercialOffers.id, offer.id));
+          await linkPaidCustomerByEmail(tx, { customerId: customerRecordId });
         }
         const subscriptionId = stripeId(object.subscription);
         if (subscriptionId) await tx.insert(commercialSubscriptions).values({

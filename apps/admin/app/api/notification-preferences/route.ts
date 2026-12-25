@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 
 import { users } from "@lobbystack/db";
 import { defaultOperatorNotificationEventPreferences, getNotificationPreferences, operatorNotificationEventKeys, setNotificationPreferences, type OperatorNotificationEventPreferences } from "@lobbystack/domain";
-import { asApiResponse, businessIdFromRequest, readJson, requireApiSession } from "@/lib/api-helpers";
+import { asApiResponse, readJson, requireOperatorBusiness } from "@/lib/api-helpers";
 import { getAuthDatabase } from "@/lib/auth";
 import { createDomainContext } from "@/lib/domain-context";
 
@@ -11,9 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const session = await requireApiSession(request);
-    const businessId = businessIdFromRequest(request);
-    if (!businessId) return NextResponse.json({ error: "A businessId is required." }, { status: 400 });
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "business_profile" });
     const user = (await getAuthDatabase().db.select({ phone: users.phone, phoneVerifiedAt: users.phoneVerifiedAt }).from(users).where(eq(users.id, session.user.id)).limit(1))[0];
     return NextResponse.json(await getNotificationPreferences(createDomainContext(), { userId: session.user.id, businessId, phoneVerified: Boolean(user?.phone && user.phoneVerifiedAt) }));
   } catch (error) { return asApiResponse(error); }
@@ -21,10 +19,9 @@ export async function GET(request: Request) {
 
 export async function PUT(request: Request) {
   try {
-    const session = await requireApiSession(request);
-    const businessId = businessIdFromRequest(request);
+    const { session, businessId } = await requireOperatorBusiness(request, { pilotCapability: "business_profile" });
     const body = await readJson(request) as Record<string, unknown>;
-    if (!businessId || typeof body.emailEnabled !== "boolean" || typeof body.smsEnabled !== "boolean") return NextResponse.json({ error: "Valid notification preferences are required." }, { status: 400 });
+    if (typeof body.emailEnabled !== "boolean" || typeof body.smsEnabled !== "boolean") return NextResponse.json({ error: "Valid notification preferences are required." }, { status: 400 });
     const defaults = defaultOperatorNotificationEventPreferences();
     const rawEvents = typeof body.eventPreferences === "object" && body.eventPreferences !== null ? body.eventPreferences as Record<string, unknown> : {};
     const eventPreferences = Object.fromEntries(operatorNotificationEventKeys.map((key) => {

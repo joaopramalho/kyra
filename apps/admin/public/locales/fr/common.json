@@ -61,6 +61,12 @@
     "trigger": "Appel test",
     "title": "Tester votre réceptionniste IA",
     "description": "Démarrez un appel en direct dans le navigateur avec votre réceptionniste configurée.",
+    "confirm": {
+      "title": "Lancer un appel test ?",
+      "description": "C’est un vrai appel avec l’IA : il coûte de l’argent tant que vous parlez. Le temps compte dans vos minutes d’appel du mois, et tout rendez-vous pris est réel.",
+      "cancel": "Annuler",
+      "start": "Lancer l’appel"
+    },
     "connecting": "Connexion...",
     "hangUp": "Raccrocher",
     "status": {
@@ -92,6 +98,7 @@
       "browserNoWebRtc": "Ce navigateur ne prend pas en charge les appels vocaux en direct.",
       "businessNotFound": "Nous ne trouvons pas cet espace de travail. Passez à un espace actif et réessayez.",
       "rateLimited": "Trop d’appels test ont été lancés. Veuillez réessayer bientôt.",
+      "limitReached": "Les minutes d’appel du mois sont épuisées.",
       "unavailable": "Votre réceptionniste IA est indisponible pour le moment.",
       "generic": "Une erreur est survenue au démarrage de l’appel."
     }
@@ -140,10 +147,8 @@
     "editAddressHint": "Où votre équipe doit-elle se rendre pour {{name}} ?",
     "reschedule": "Déplacer",
     "rescheduleHint": "Choisissez une nouvelle heure pour {{name}}. Heures en {{timezone}}. Le client n'est pas prévenu automatiquement.",
-    "newTime": "Nouvelle date et heure",
     "saveTime": "Enregistrer l'heure",
     "rescheduled": "Rendez-vous déplacé",
-    "timeUnavailable": "Cette heure n'est pas libre. Choisissez une heure libre pendant vos heures d'ouverture.",
     "rescheduleFailed": "Le rendez-vous n'a pas été déplacé. Réessayez.",
     "cancel": "Annuler",
     "cancelTitle": "Annuler ce rendez-vous ?",
@@ -151,7 +156,28 @@
     "cancelConfirm": "Annuler le rendez-vous",
     "keep": "Le garder",
     "canceled": "Rendez-vous annulé",
-    "cancelFailed": "Le rendez-vous n'a pas été annulé. Réessayez."
+    "cancelFailed": "Le rendez-vous n'a pas été annulé. Réessayez.",
+    "new": "Nouveau rendez-vous",
+    "newHint": "Réservez une intervention que vous avez prise vous-même. Elle s'ajoute à votre calendrier et cette heure n'est plus proposée aux appelants.",
+    "create": "Réserver",
+    "created": "Rendez-vous réservé",
+    "createFailed": "Le rendez-vous n'a pas été réservé. Réessayez.",
+    "service": "Service",
+    "customerName": "Nom du client",
+    "customerPhone": "Téléphone du client",
+    "problem": "Quel est le problème ?",
+    "problemOptional": "Quel est le problème ? (facultatif)",
+    "noServices": "Ajoutez d'abord un service pour définir la durée du rendez-vous.",
+    "servicesFailed": "Vos services n'ont pas pu être chargés. Fermez cette fenêtre et réessayez.",
+    "missingDetails": "Ce service demande plus de détails, comme l'adresse ou le problème.",
+    "invalidPhone": "Entrez un numéro de téléphone valide, avec l'indicatif régional.",
+    "date": "Date",
+    "openTimes": "Heures libres",
+    "openTimesFailed": "Les heures libres n'ont pas pu être chargées. Essayez une autre date.",
+    "noOpenTimes": "Rien de libre le {{day}}. Essayez une autre date.",
+    "calendarNotReady": "Votre calendrier n'a pas été mis à jour récemment, donc nous ne savons pas quelles heures sont libres. Vérifiez la connexion du calendrier.",
+    "timeTaken": "Quelqu'un vient de prendre cette heure. Choisissez-en une autre.",
+    "openMap": "Ouvrir {{address}} dans Maps"
   },
   "abandonIntent": {
     "title": "Avant de partir",
@@ -192,5 +218,11 @@
     "bestTime": "Meilleur moment pour rappeler : {{time}}",
     "unknownCaller": "Appelant inconnu",
     "failed": "Impossible de marquer comme fait. Réessayez."
+  },
+  "export": {
+    "action": "Exporter",
+    "working": "Exportation…",
+    "empty": "Il n'y a encore rien à exporter.",
+    "failed": "L'exportation n'a pas abouti. Réessayez."
   }
 }

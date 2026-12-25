@@ -22,7 +22,7 @@ export function createAssistantResponder(domain: DomainContext, environment: Nod
         plan.emergency ? "A fixed safety message was already sent to this customer. Don't repeat it. Quickly confirm their name, address and a callback number so the on-call technician can reach them." : "",
       ].filter(Boolean).join(" ");
       const actions = new ActionLedger(snapshot.timezone);
-      const agent = createReceptionistAgent({ model, context: { actions, domain, snapshot, channel: "sms", callerPhone: plan.callerPhone, conversationId: plan.conversationId }, extraInstructions: extra });
+      const agent = createReceptionistAgent({ model, context: { actions, domain, snapshot, channel: "sms", textingReady: true, callerPhone: plan.callerPhone, conversationId: plan.conversationId }, extraInstructions: extra });
       const result = await agent.generate({ messages: plan.history });
       // Never leave a saved booking unconfirmed behind the generic reply.
       return result.text.trim() || describeActions(actions.all(), snapshot.timezone, plan.language) || SMS_FALLBACK[plan.language];

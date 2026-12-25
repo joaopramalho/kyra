@@ -107,3 +107,25 @@ export function computeAvailability(input: AvailabilityInput): Array<Availabilit
         requestedEndUtc.toJSDate().toISOString(),
     }));
 }
+
+const OPENING_STEP_MINUTES = 30;
+
+// Start times to try on a local date, inside business hours, nearest to the
+// caller's preferred time first.
+export function candidateStartTimes(input: { date: string; timezone: string; hours: HoursWindow[]; durationMinutes: number; preferredMinutes?: number; now?: Date }): string[] {
+  const day = DateTime.fromISO(`${input.date}T00:00:00`, { zone: input.timezone });
+  if (!day.isValid) return [];
+  const weekday = day.weekday % 7;
+  const now = input.now ?? new Date();
+  const minutes: number[] = [];
+  for (const window of input.hours.filter((item) => item.dayOfWeek === weekday)) {
+    for (let start = window.openMinutes; start + input.durationMinutes <= window.closeMinutes; start += OPENING_STEP_MINUTES) minutes.push(start);
+  }
+  const preferred = input.preferredMinutes;
+  return minutes
+    .sort((left, right) => preferred === undefined ? left - right : Math.abs(left - preferred) - Math.abs(right - preferred) || left - right)
+    // Set the wall-clock time; adding minutes to midnight drifts an hour on DST days.
+    .map((value) => day.set({ hour: Math.floor(value / 60), minute: value % 60 }))
+    .filter((start) => start.toJSDate() > now)
+    .map((start) => start.toUTC().toISO()!);
+}

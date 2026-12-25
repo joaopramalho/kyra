@@ -35,6 +35,8 @@ Dashboard test calls, the website widget, prospect demos, and the landing site d
 3. creates the GPT-Live session, records the call, and asks the worker to attach
 4. returns OpenAI's answer so the browser connects its audio
 
+The worker replies to step 3 as soon as its sideband is open. The browser has no audio until step 4, so waiting for the greeting there, as a phone call does, would fail every browser call. The worker sends the greeting right away and sends it again, up to three times, until OpenAI accepts it or someone speaks.
+
 The browser can only close the session. It can't change instructions or answer delegations. Prospect demos don't count against minutes, and their agent can only answer questions and take messages.
 
 ## What the worker does during a call
@@ -148,3 +150,12 @@ The existing direct SIP path preserves native full-duplex audio, low latency and
 5. Repeat the handoff from independent calls with several direct English and Portuguese phrasings. Match `live.transfer.intent_detected`, `live.transfer.policy_evaluated`, reservation and REFER response by call and session ID. Confirm the child leg rings in the Twilio console, answer it and verify two-way audio. Check the app labels the outcome unconfirmed when the only app evidence is REFER acceptance. On test destinations that are busy or unanswered, check the child-leg outcome separately and record what happened to the original caller.
 6. Using a test tenant whose transfer is disabled or restricted by hours, ask for a person. Confirm that policy is evaluated before the receptionist explains unavailability and offers to take a message. Accept the offer and verify an actual saved message. Repeat with a negated request and an airport-transfer question. Neither should initiate a handoff.
 7. If regression requires rollback, use the prior successful worker and admin revisions together, or revert the PR and redeploy after authorization. No database downgrade is needed. Retain and inspect any `submitted`, `timed_out` or `outcome_unknown` records against Twilio child legs. These statuses are evidence of prior attempts, so do not replay them after rollback.
+
+## Test calls (evaluator)
+
+`/internal/evaluations` lets a platform administrator phone a client's receptionist with a simulated customer. The scenarios are in `packages/shared/src/agentEvaluation.ts`.
+
+- The admin saves a run and queues `agentEvaluation.advance`. The worker places one call at a time, checks back every 10 seconds, grades the finished call, and queues its next step. It claims a call before it dials and never dials the same one twice.
+- ElevenLabs plays the customer. The worker needs `ELEVENLABS_API_KEY`. The ElevenLabs account needs an agent named exactly `LMC test caller` (it takes the `scenario` and `language_name` dynamic variables and allows the language and maximum duration overrides) and an imported Twilio number other than the client's.
+- Our own records decide what they can prove: that the call was answered, booked once, saved the address, and was ended by the receptionist. A text model grades the rest. A failed record check always fails the call.
+- These are real calls. They cost money, use the client's minutes, and send the usual booking emails. Bookings are cancelled after grading. The test contact stays.

@@ -17,7 +17,7 @@ import {
   type HTMLAttributes,
 } from "react";
 import { useTranslation } from "react-i18next";
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { BlocksIcon } from "@/components/ui/blocks";
 import { ChartColumnIncreasingIcon } from "@/components/ui/chart-column-increasing";
 import { Activity, BadgeDollarSign, Bot, CalendarDaysIcon, CreditCard, DollarSign, Ellipsis, Mail, Store } from "lucide-react";
@@ -50,11 +50,13 @@ import {
 import { LiveUpgradePlanProvider } from "./live-upgrade-plan-provider";
 import { BillingPastDueBanner, type BillingPermissions } from "./billing-past-due-banner";
 import { WorkspaceSearchButton, WorkspaceSearchProvider } from "./workspace-search";
+import { DashboardTestCallWidget } from "./dashboard-test-call-widget";
 import { DashboardUtilityBar } from "./dashboard-utility-bar";
 import { DashboardSetupGuideCard } from "./dashboard-setup-guide-card";
 import { NavUser } from "./nav-user";
 import { UpgradePlanDialogProvider, useOpenUpgradePlanDialog } from "./upgrade-plan-dialog-context";
 import { loadRouteNamespaces } from "@/i18n";
+import { dashboardSummaryQuery } from "@/lib/dashboard-summary";
 import { resolveLocale } from "@/lib/locale";
 import { routeNamespaces } from "@/lib/route-namespaces";
 import { localizePublicPath } from "@/lib/locale-path";
@@ -62,6 +64,8 @@ import { PilotDashboardContext, type SectionLink } from "@/lib/pilot-dashboard-c
 
 type Business = {
   businessId: string;
+  slug?: string;
+  role?: string;
   name: string;
   active: boolean;
 };
@@ -121,9 +125,8 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   const pathname = usePathname();
   const view = useSearchParams()?.get("view");
   const contentScrollRef = useRef<HTMLDivElement>(null);
-  const { data } = useQuery<{ capabilities?: { voice: boolean; email: boolean }; actionRequired?: unknown[] }>({
-    queryKey: ["dashboard", pilotBusinessId], queryFn: skipToken,
-  });
+  // Reads what Home and the phone status load; it never asks for it itself.
+  const { data } = useQuery({ ...dashboardSummaryQuery({ pilotMode, businessId: pilotBusinessId }), enabled: false });
   const openTasks = data?.actionRequired?.length ?? 0;
   const showEmail = isLmcEmailLeadsEnabled() && (data?.capabilities?.email ?? pilotEmailEnabled);
   const showVoice = data?.capabilities?.voice ?? pilotCapabilities.includes("voice");
@@ -163,6 +166,7 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
         >
           <MobileHeader presence={presence ? <ReceptionistPresence businessId={pilotBusinessId!} compact /> : null} />
           {!pilotMode && <DashboardUtilityBar />}
+          {pilotMode && showVoice && <PilotTestCall />}
           <Main id="dashboard-main-content" tabIndex={-1} className="flex flex-1 flex-col">
             <PilotDashboardContext.Provider value={{ businessId: pilotBusinessId, emailSettingsEnabled, userName: user.name, sections }}>
               {children}
@@ -177,6 +181,15 @@ export function DashboardShell({ children, user, pilotMode = false, pilotCapabil
   return pilotMode
     ? <UpgradePlanDialogProvider onOpen={() => undefined}>{searchable}</UpgradePlanDialogProvider>
     : <LiveUpgradePlanProvider>{searchable}</LiveUpgradePlanProvider>;
+}
+
+/** Home and the receptionist page have their own test buttons; this holds the call they start. */
+function PilotTestCall() {
+  const businesses = useQuery({ queryKey: ["businesses"], queryFn: getBusinesses });
+  const business = selectActiveBusiness(businesses.data?.businesses);
+  // The same people the server lets start one.
+  if (!business?.slug || !["business_owner", "business_admin"].includes(business.role ?? "")) return null;
+  return <DashboardTestCallWidget businessId={business.businessId} businessSlug={business.slug} showTrigger={false} />;
 }
 
 function BillingBanner() {
@@ -220,6 +233,7 @@ function useNavigationGroups(pilotMode: boolean, pilotCapabilities: readonly Pil
       ...(pilotHas("business_profile") ? [{ label: t("settings:sections.businessProfile"), href: "/settings/business" }] : []),
       ...(pilotHas("integrations") ? [{ label: t("settings:sections.integrations"), href: "/integrations" }] : []),
       ...(showEmail && pilotHas("email_settings") ? [{ label: t("nav:items.emailSettings"), href: "/settings/email" }] : []),
+      ...(pilotHas("business_profile") ? [{ label: t("settings:sections.notifications"), href: "/settings/notifications" }] : []),
     ],
   } : {
     receptionist: (["basicSettings", "services", "knowledge", "rules"] as const).map((key) => ({

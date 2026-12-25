@@ -895,11 +895,16 @@
       },
       "emergency": {
         "title": "Urgence signalée",
-        "description": "Quand un client mentionne du gaz, des étincelles, de la fumée ou un égout. Les alertes par texto sont activées par défaut pour celle-ci, si vous avez accepté les alertes SMS."
+        "description": "Quand un client mentionne du gaz, des étincelles, de la fumée ou un égout.",
+        "smsDefault": "Les alertes par texto sont activées par défaut pour celle-ci, si vous avez accepté les alertes SMS."
       },
       "ownerBrief": {
         "title": "Résumé quotidien",
         "description": "Le résumé de 18 h de Lead My Company, quand l'automatisation du niveau 3 est activée."
+      },
+      "appointment": {
+        "title": "Rendez-vous nouveau ou modifié",
+        "description": "Quand un client prend, déplace ou annule un rendez-vous."
       }
     },
     "systemIssues": {
@@ -911,7 +916,13 @@
       "cancel": "Annuler",
       "accept": "J'accepte, activer les SMS"
     },
-    "loadFailed": "Impossible de charger vos réglages de notification"
+    "loadFailed": "Impossible de charger vos réglages de notification",
+    "dailySummary": {
+      "title": "Résumé quotidien",
+      "label": "Courriel du matin",
+      "description": "Les appels et rendez-vous pris la veille, qui attend un rappel et les rendez-vous du jour avec leurs adresses.",
+      "time": "Envoyer à"
+    }
   },
   "secretReveal": {
     "copy": "Copier",

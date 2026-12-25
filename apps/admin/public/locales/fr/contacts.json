@@ -36,7 +36,7 @@
       "updateFailed": "Impossible de mettre à jour l'état de blocage.",
       "deleteContact": "Supprimer le prospect",
       "deleteTitle": "Supprimer ce prospect ?",
-      "deleteDescription": "Cette personne sera définitivement retirée de votre liste.",
+      "deleteDescription": "Cette personne quittera votre liste. Ses appels, messages et rendez-vous passés restent dans votre historique, et ce qui est réservé le reste. Si elle vous recontacte, elle reviendra dans la liste.",
       "deleteConfirm": "Supprimer le prospect",
       "deleteCancel": "Annuler",
       "deleteFailed": "Le prospect n'a pas été supprimé. Réessayez.",
@@ -190,7 +190,8 @@
     "booked": "Rendez-vous pris",
     "won": "Gagné",
     "lost": "Perdu",
-    "blocked": "Bloqué"
+    "blocked": "Bloqué",
+    "removed": "Supprimé"
   },
   "source": {
     "call": "Appel téléphonique",
@@ -218,6 +219,7 @@
     "question": "Avez-vous obtenu le contrat ?",
     "markWon": "Marquer comme gagné",
     "markLost": "Marquer comme perdu",
+    "restore": "Remettre dans la liste",
     "reopen": "Rouvrir le prospect",
     "failed": "L'enregistrement a échoué. Réessayez."
   },
@@ -231,5 +233,29 @@
     "confirm": "Tout ce qui concerne {{person}} sera regroupé en un seul prospect. Cette action est irréversible, alors fusionnez seulement si vous en êtes sûr.",
     "done": "Un seul prospect désormais",
     "failed": "La fusion a échoué. Réessayez."
+  },
+  "edit": {
+    "action": "Modifier",
+    "title": "Modifier les coordonnées",
+    "description": "Corrigez ce que votre réceptionniste a mal entendu ou ajoutez une note pour votre équipe. Les clients ne voient jamais les notes.",
+    "name": "Nom",
+    "email": "Courriel",
+    "notes": "Notes",
+    "notesPlaceholder": "Portail gris, chien dans la cour",
+    "save": "Enregistrer",
+    "saving": "Enregistrement…",
+    "saved": "Coordonnées enregistrées",
+    "failed": "Vos modifications n'ont pas été enregistrées. Vérifiez l'adresse courriel et réessayez."
+  },
+  "export": {
+    "fileName": "prospects",
+    "name": "Nom",
+    "phone": "Téléphone",
+    "email": "Courriel",
+    "status": "Statut",
+    "calls": "Appels",
+    "visits": "Rendez-vous",
+    "firstContact": "Premier contact",
+    "lastContact": "Dernier contact"
   }
 }

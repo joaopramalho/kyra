@@ -29,7 +29,8 @@ import { bookAppointment, cancelAppointmentInTransaction, findAvailability, resc
 import { replaceBusinessHoursInTransaction } from "../catalog";
 import type { DomainContext } from "../context";
 import { createKnowledgeSnippetInTransaction } from "../knowledge";
-import { bookingFailureReason, candidateStartTimes } from "../receptionistActions";
+import { candidateStartTimes } from "../../availability";
+import { bookingFailureReason } from "../receptionistActions";
 import { updateBusinessInTransaction } from "../tenancy";
 import { conflict, invalidRequest, notFound, PublicApiError } from "./errors";
 import {
