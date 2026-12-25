@@ -111,7 +111,7 @@ export async function POST(request: Request) {
           const language = body.locale === "fr" || (!body.locale && (session.config.localeOverride === "fr" || session.defaultLocale === "fr")) ? "French" : "English";
           const agent = createReceptionistAgent({
             model: model!,
-            context: { domain: context, snapshot: activeSnapshot, channel: "web_chat", conversationId },
+            context: { domain: context, snapshot: activeSnapshot, channel: "web_chat", conversationId, textingReady: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN) },
             extraInstructions: `Reply in ${language} unless the visitor clearly asks to switch languages.`,
           });
           writer.write({ type: "text-start", id: assistantMessageId });

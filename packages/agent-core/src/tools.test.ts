@@ -1,8 +1,8 @@
 import { demoSnapshot, type BookingMode, type BusinessContextSnapshot } from "@lobbystack/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn(), rescheduleForCaller: vi.fn(), cancelForCaller: vi.fn() }));
-vi.mock("@lobbystack/domain", () => ({ rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
+const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn(), rescheduleForCaller: vi.fn(), cancelForCaller: vi.fn(), verifyCallerForChange: vi.fn() }));
+vi.mock("@lobbystack/domain", () => ({ verifyCallerForChange: domainMocks.verifyCallerForChange, rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
 
 import { ActionLedger } from "./actions";
 import { createReceptionistTools, type AgentToolContext } from "./tools";
@@ -38,6 +38,27 @@ describe("createReceptionistTools", () => {
     const execute = tools.bookAppointment!.execute! as (input: object, options: object) => Promise<unknown>;
     await expect(execute({ serviceName: "HVAC maintenance", startsAt: "2030-01-01T15:00:00.000Z", smsConsentGranted: false }, { toolCallId: "1", messages: [] })).resolves.toMatchObject({ ok: true });
     expect(domainMocks.bookForCaller).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ contactPhone: "+14165550100", smsConsentGranted: false }));
+  });
+
+  it("offers texts only when the runtime and the business can really send them", async () => {
+    domainMocks.bookForCaller.mockResolvedValue({ ok: true, appointmentId: "apt_1" });
+    const smsConsent = async (context: Partial<AgentToolContext>) => {
+      const tools = createReceptionistTools({ domain: { db: {} as never }, channel: "voice", callerPhone: "+14165550100", snapshot: demoSnapshot, ...context });
+      await offerSlot(tools);
+      const execute = tools.bookAppointment!.execute! as (input: object, options: object) => Promise<unknown>;
+      await execute({ serviceName: "HVAC maintenance", startsAt: offeredStartsAt, smsConsentGranted: true }, { toolCallId: "sms", messages: [] });
+      return { granted: domainMocks.bookForCaller.mock.lastCall![1].smsConsentGranted, codes: "sendAppointmentChangeOtp" in tools };
+    };
+    await expect(smsConsent({ textingReady: true })).resolves.toEqual({ granted: true, codes: true });
+    await expect(smsConsent({})).resolves.toEqual({ granted: false, codes: false });
+    await expect(smsConsent({ textingReady: true, snapshot: { ...demoSnapshot, contactChannels: { phoneNumber: "+14165550000" } } })).resolves.toEqual({ granted: false, codes: false });
+  });
+
+  it("sends a caller who needs a code to the team when codes can't be texted", async () => {
+    domainMocks.verifyCallerForChange.mockResolvedValue({ ok: true, verified: false, requiresOtp: true, verificationId: "v1", status: "otp_required" });
+    const verify = async (textingReady: boolean) => await (createReceptionistTools({ domain: { db: {} as never }, channel: "voice", callerPhone: "+14165550100", snapshot: demoSnapshot, textingReady }).verifyAppointmentForChange!.execute! as (input: object, options: object) => Promise<unknown>)({ action: "cancel" }, { toolCallId: "verify", messages: [] });
+    await expect(verify(true)).resolves.toMatchObject({ requiresOtp: true });
+    await expect(verify(false)).resolves.toMatchObject({ ok: false, verified: false, reasonCode: "team_must_verify" });
   });
 
   it("records a committed booking once, and nothing for a refused one", async () => {

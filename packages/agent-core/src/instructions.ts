@@ -24,7 +24,7 @@ const BOOKING_GUIDANCE: Record<BookingMode, string> = {
 
 // Instructions for the text agent that does the work. On voice it runs behind
 // GPT-Live, so its reply is spoken to the caller by the live model.
-export function buildAgentInstructions(snapshot: BusinessContextSnapshot, channel: AgentChannel, options: { intakeOnly?: boolean; hasTrustedCallerId?: boolean } = {}): string {
+export function buildAgentInstructions(snapshot: BusinessContextSnapshot, channel: AgentChannel, options: { intakeOnly?: boolean; hasTrustedCallerId?: boolean; canText?: boolean } = {}): string {
   const now = DateTime.now().setZone(snapshot.timezone);
   const bookingMode = normalizeBookingMode(snapshot.bookingMode);
   const voice = channel === "voice" || channel === "web_voice";
@@ -52,7 +52,10 @@ export function buildAgentInstructions(snapshot: BusinessContextSnapshot, channe
       ? "This is an information-only reasoning pass. The application separately checks availability, identity, consent and booking authorization. Never claim a time is available or that an appointment was booked, changed or cancelled."
       : "",
     channel === "voice" && bookingMode === "instant"
-      ? `Use the trusted Caller ID as the default callback number${options.hasTrustedCallerId ? "; it is already available, so do not ask the caller to repeat it" : " only when valid; if unavailable, ask once for a callback number"}. Caller ID is not SMS consent or identity verification. Ask SMS consent separately: \"Can I text the number you're calling from with the confirmation and reminder?\" Pass the answer as smsConsentGranted.`
+      ? `Use the trusted Caller ID as the default callback number${options.hasTrustedCallerId ? "; it is already available, so do not ask the caller to repeat it" : " only when valid; if unavailable, ask once for a callback number"}. Caller ID is not ${options.canText ? "SMS consent or " : ""}identity verification.${options.canText ? " Ask SMS consent separately: \"Can I text the number you're calling from with the confirmation and reminder?\" Pass the answer as smsConsentGranted." : ""}`
+      : "",
+    !options.canText && !texting && !emailing
+      ? "This business can't send texts. Never offer, promise or mention a text message, confirmation text or reminder. After a booking, say the confirmed service, day and time out loud instead."
       : "",
     voice && options.hasTrustedCallerId ? "A trusted caller number is already available to booking tools. Do not request digits unless the caller explicitly wants another callback number." : "",
     "Work out relative dates yourself (\"tomorrow\", \"next Tuesday\") from the current date below; never ask the caller for a calendar date they already described. Treat \"morning\" as 09:00 and \"afternoon\" as 13:00.",

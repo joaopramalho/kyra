@@ -177,6 +177,7 @@ async function main(): Promise<void> {
   const findTransferLeg = createTransferLookup(twilio);
   const liveCalls = createLiveCallHandler({
     ...(findTransferLeg ? { findTransferLeg } : {}),
+    textingReady: Boolean(twilio),
     domain: { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) },
     onProviderFailure: async ({ businessId, authenticationFailure }) => { await recordOperationalIncident({ db: dispatcherDatabase.db }, { businessId, service: "provider:openai", provider: "openai", severity: "critical", category: authenticationFailure ? "provider_auth_failure" : "provider_outage", description: authenticationFailure ? "OpenAI rejected authorization while starting a live call." : "OpenAI failed to start a live call session.", fingerprintKey: "openai" }); },
     onProviderSuccess: async ({ businessId }) => {

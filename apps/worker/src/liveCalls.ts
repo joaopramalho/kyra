@@ -172,7 +172,7 @@ function logError(sessionId: string, operation: string) {
  * and creates or accepts the OpenAI session, then calls this endpoint so the
  * worker holds the sideband for the rest of the call.
  */
-export function createLiveCallHandler(input: { domain: DomainContext; findTransferLeg?: ReturnType<typeof createTransferLookup>; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
+export function createLiveCallHandler(input: { domain: DomainContext; /** Whether this worker can send texts, so callers are only offered one that will arrive. */ textingReady?: boolean; findTransferLeg?: ReturnType<typeof createTransferLookup>; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
   const active = new Map<string, { request: AttachRequest; controller: LiveCallController }>();
   // Sessions whose attach is still loading, so an overlapping duplicate attach
   // doesn't open a second sideband that would answer the same delegations.
@@ -299,6 +299,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         callControl,
         ...(callerPhone ? { callerPhone } : {}),
         ...(request.intakeOnly ? { intakeOnly: true } : {}),
+        ...(input.textingReady ? { textingReady: true } : {}),
       },
     });
 
