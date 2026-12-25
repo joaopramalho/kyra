@@ -14,9 +14,9 @@ const uri = ajv("fast-uri") as {
 const landing = createRequire(
   new URL("../apps/landing/package.json", import.meta.url),
 );
-const react = createRequire(landing.resolve("@astrojs/react"));
+const astro = createRequire(landing.resolve("astro/package.json"));
 const devalue = (await import(
-  pathToFileURL(react.resolve("devalue")).href
+  pathToFileURL(astro.resolve("devalue")).href
 )) as {
   stringify: (input: unknown) => string;
   parse: (input: string) => unknown;

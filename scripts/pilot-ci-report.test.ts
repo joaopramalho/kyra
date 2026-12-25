@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatVitestFailures, summarizeVitestFailures } from "./pilot-ci-report";
+import { describeServerLog, formatVitestFailures, summarizeVitestFailures } from "./pilot-ci-report";
 
 describe("pilot CI failure summaries", () => {
   it("returns bounded test identifiers without failure message content", () => {
@@ -84,4 +84,10 @@ describe("pilot CI failure summaries", () => {
     expect(result[0]?.tests[0]).toMatchObject({ failureCode: "LMC_ACCEPTANCE_HOOK_TIMEOUT" });
     expect(JSON.stringify(result)).not.toContain("private fixture data");
   });
+});
+
+it("describes a server log by counts, never by its text", () => {
+  const described = describeServerLog("✓ Ready in 2s\n⚠ Server is approaching the used memory threshold, restarting...\n✓ Ready in 1s\nsecret@example.invalid");
+  expect(described).toEqual({ memoryRestarts: 1, outOfMemory: 0, fatalErrors: 0, compileErrors: 0, serverStarts: 2 });
+  expect(JSON.stringify(described)).not.toContain("secret");
 });

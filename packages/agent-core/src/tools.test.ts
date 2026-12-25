@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn(), rescheduleForCaller: vi.fn(), cancelForCaller: vi.fn() }));
 vi.mock("@lobbystack/domain", () => ({ rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
 
+import { ActionLedger } from "./actions";
 import { createReceptionistTools, type AgentToolContext } from "./tools";
 
 function toolNames(overrides: Partial<AgentToolContext> & { bookingMode?: BookingMode; snapshot?: Partial<BusinessContextSnapshot> } = {}): string[] {
@@ -37,6 +38,21 @@ describe("createReceptionistTools", () => {
     const execute = tools.bookAppointment!.execute! as (input: object, options: object) => Promise<unknown>;
     await expect(execute({ serviceName: "HVAC maintenance", startsAt: "2030-01-01T15:00:00.000Z", smsConsentGranted: false }, { toolCallId: "1", messages: [] })).resolves.toMatchObject({ ok: true });
     expect(domainMocks.bookForCaller).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ contactPhone: "+14165550100", smsConsentGranted: false }));
+  });
+
+  it("records a committed booking once, and nothing for a refused one", async () => {
+    domainMocks.bookForCaller.mockResolvedValueOnce({ ok: false, reason: "The booking could not be completed." }).mockResolvedValue({ ok: true, appointmentId: "apt_1" });
+    const actions = new ActionLedger("America/New_York");
+    const tools = createReceptionistTools({ domain: { db: {} as never }, channel: "voice", callerPhone: "+14165550100", snapshot: demoSnapshot, actions });
+    await offerSlot(tools);
+    const execute = tools.bookAppointment!.execute! as (input: object, options: object) => Promise<unknown>;
+    const input = { serviceName: "HVAC maintenance", startsAt: offeredStartsAt, smsConsentGranted: false };
+    await execute(input, { toolCallId: "refused", messages: [] });
+    expect(actions.all()).toEqual([]);
+    await offerSlot(tools);
+    await execute(input, { toolCallId: "booked", messages: [] });
+    await execute(input, { toolCallId: "repeated", messages: [] });
+    expect(actions.all()).toEqual([{ kind: "booked", serviceName: "HVAC maintenance", startsAt: offeredStartsAt }]);
   });
 
   it("retains address fields across corrected attempts and suppresses an unchanged failed booking", async () => {

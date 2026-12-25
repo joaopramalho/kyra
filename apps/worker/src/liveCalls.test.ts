@@ -26,6 +26,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@lobbystack/agent-core", () => ({
+  ActionLedger: class {},
   createAgentModel: () => ({}),
   createReceptionistAgent: mocks.createAgent,
   LiveCallStartupError: mocks.StartupError,

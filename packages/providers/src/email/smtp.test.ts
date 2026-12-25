@@ -47,12 +47,15 @@ describe("SMTP delivery", () => {
     const provider = new SmtpEmailProvider({ host: "localhost", port: 1025, secure: false, username: "", password: "", from: "no-reply@example.test" }, { sendMail } as never);
     await provider.sendTemplate({ template: "verify_email", to: "recipient@example.test", subject: "Verify", variables: { code: "123456" } });
     expect(sendMail.mock.calls[0]?.[0].text).toBe("Your Lead My Company email verification code is: 123456. It expires in 10 minutes.");
-    expect(sendMail.mock.calls[0]?.[0].html).toContain('<svg xmlns="http://www.w3.org/2000/svg"');
+    // Gmail drops inline SVG, so the brand is written out.
+    expect(sendMail.mock.calls[0]?.[0].html).not.toContain("<svg");
+    expect(sendMail.mock.calls[0]?.[0].html).toContain('src="cid:lmc-logo"');
+    expect(sendMail.mock.calls[0]?.[0].attachments).toEqual([expect.objectContaining({ cid: "lmc-logo", contentType: "image/png" })]);
     expect(sendMail.mock.calls[0]?.[0].html).toContain("Verify your email address");
     expect(sendMail.mock.calls[0]?.[0].html).toContain(">123456</p>");
     await provider.sendTemplate({ template: "verify_email", to: "recipient@example.test", subject: "Verify", variables: { url: "https://example.test/verify" } });
     expect(sendMail.mock.calls[1]?.[0].text).toContain("using this link: https://example.test/verify");
-    expect(sendMail.mock.calls[1]?.[0].html).toBeUndefined();
+    expect(sendMail.mock.calls[1]?.[0].html).toContain('href="https://example.test/verify"');
   });
   it("escapes verification email content before rendering branded HTML", async () => {
     const sendMail = vi.fn().mockResolvedValue({ messageId: "provider-id" });
@@ -62,6 +65,23 @@ describe("SMTP delivery", () => {
     expect(html).toContain("<title>Verify &lt;email&gt;</title>");
     expect(html).toContain(">12&lt;345</p>");
     expect(html).not.toContain(">12<345</p>");
+  });
+  it("renders every transactional template as HTML with the same links as the text", async () => {
+    const sendMail = vi.fn().mockResolvedValue({ messageId: "provider-id" });
+    const provider = new SmtpEmailProvider({ host: "localhost", port: 1025, secure: false, username: "", password: "", from: "no-reply@example.test" }, { sendMail } as never);
+    const send = async (template: Parameters<typeof provider.sendTemplate>[0]["template"], variables: Record<string, string>) => {
+      await provider.sendTemplate({ template, to: "recipient@example.test", subject: "Subject", variables });
+      return sendMail.mock.calls.at(-1)?.[0].html as string | undefined;
+    };
+    expect(await send("invitation", { url: "https://example.test/accept?a=1&b=2" })).toContain('href="https://example.test/accept?a=1&amp;b=2"');
+    expect(await send("password_reset", { code: "654321" })).toContain(">654321</p>");
+    const existing = await send("existing_account", { locale: "fr", signInUrl: "https://example.test/login", resetUrl: "https://example.test/forgot" });
+    expect(existing).toContain('<html lang="fr">');
+    expect(existing).toContain('href="https://example.test/forgot"');
+    const alert = await send("operator_alert", { message: "New lead <script>\nOpen https://example.test/inbox." });
+    expect(alert).toContain("New lead &lt;script&gt;<br />Open <a href=\"https://example.test/inbox\"");
+    expect(await send("feedback_submission", { body: "Love it" })).toContain("Love it");
+    expect(await send("invitation", { url: "javascript:alert(1)" })).toBeUndefined();
   });
   it("uses a stable privacy-safe Message-ID for retries", async () => {
     const sendMail = vi.fn().mockResolvedValue({ messageId: "provider-id" });

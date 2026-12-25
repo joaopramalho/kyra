@@ -13,7 +13,7 @@ vi.mock("@lobbystack/db", async (original) => ({
 
 vi.mock("./productEvents", () => ({ recordProductEvent: mocks.recordProductEvent }));
 
-import { cancelAppointment, cancelAppointmentForCaller, rescheduleAppointmentForCaller } from "./booking";
+import { cancelAppointment, cancelAppointmentForCaller, rescheduleAppointment, rescheduleAppointmentForCaller } from "./booking";
 
 const context = { db: {} as never };
 
@@ -70,6 +70,18 @@ describe("booking appointment change telemetry", () => {
       name: "appointment.cancelled",
       businessId: "biz_1",
       properties: { appointmentId: "apt_3", source: "operator" },
+    }));
+  });
+
+  it("records an operator reschedule with the operator source", async () => {
+    mocks.withBusinessTransaction.mockResolvedValue({ appointmentId: "apt_4" });
+
+    await rescheduleAppointment(context, { userId: "user_1", businessId: "biz_1", appointmentId: "apt_4", startsAt: "2027-01-01T10:00:00Z" });
+
+    expect(mocks.recordProductEvent).toHaveBeenCalledWith(context, expect.objectContaining({
+      name: "appointment.rescheduled",
+      businessId: "biz_1",
+      properties: { appointmentId: "apt_4", source: "operator" },
     }));
   });
 

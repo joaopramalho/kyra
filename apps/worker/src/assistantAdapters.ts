@@ -1,4 +1,4 @@
-import { createAgentModel, createReceptionistAgent } from "@lobbystack/agent-core";
+import { ActionLedger, createAgentModel, createReceptionistAgent, describeActions } from "@lobbystack/agent-core";
 import { getCachedBusinessSnapshot, isTwilioMediaUrl, type DomainContext } from "@lobbystack/domain";
 
 import type { AssistantSmsResponder, CallbackDialer, TwilioMediaClient } from "./assistantJobs";
@@ -21,9 +21,11 @@ export function createAssistantResponder(domain: DomainContext, environment: Nod
         plan.photoRequestsEnabled ? "If photos would help (leaks, damage, equipment labels), ask them to text photos to this number." : "",
         plan.emergency ? "A fixed safety message was already sent to this customer. Don't repeat it. Quickly confirm their name, address and a callback number so the on-call technician can reach them." : "",
       ].filter(Boolean).join(" ");
-      const agent = createReceptionistAgent({ model, context: { domain, snapshot, channel: "sms", callerPhone: plan.callerPhone, conversationId: plan.conversationId }, extraInstructions: extra });
+      const actions = new ActionLedger(snapshot.timezone);
+      const agent = createReceptionistAgent({ model, context: { actions, domain, snapshot, channel: "sms", callerPhone: plan.callerPhone, conversationId: plan.conversationId }, extraInstructions: extra });
       const result = await agent.generate({ messages: plan.history });
-      return result.text.trim() || SMS_FALLBACK[plan.language];
+      // Never leave a saved booking unconfirmed behind the generic reply.
+      return result.text.trim() || describeActions(actions.all(), snapshot.timezone, plan.language) || SMS_FALLBACK[plan.language];
     },
   };
 }

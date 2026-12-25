@@ -10,10 +10,10 @@ describe("LMC public identity", () => {
     expect(source).toContain("title: brand.name");
     expect(source).toContain("description: brand.tagline");
   });
-  it("uses shared identity in landing SEO", () => {
-    const source = read("apps/landing/src/lib/seo.ts");
-    expect(source).toContain("SITE_URL = brand.url");
-    expect(source).toContain("SITE_NAME = brand.name");
+  it("uses shared identity in the public site's metadata", () => {
+    const source = read("apps/landing/pilot/src/layouts/pilot.astro");
+    expect(source).toContain("new URL(canonicalPath, brand.url)");
+    expect(source).toContain('content={brand.name}');
   });
   it("never tells a customer the old product name", () => {
     // A comment, a regular expression or an internal header may still name it. Quoted text may not.

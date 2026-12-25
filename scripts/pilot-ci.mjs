@@ -3,10 +3,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { freemem, tmpdir, totalmem } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { formatVitestFailures, summarizeVitestFailures, verifyVitestReport } from "./pilot-ci-report.mjs";
+import { describeServerLog, formatVitestFailures, summarizeVitestFailures, verifyVitestReport } from "./pilot-ci-report.mjs";
 import { pilotAcceptanceContexts } from "./pilot-ci-contexts.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -42,6 +42,7 @@ if (process.env.GITHUB_ACTIONS === "true") for (const value of Object.values(sec
 const pgEnv = join(privateRoot, "postgres.env");
 writeFileSync(pgEnv, `POSTGRES_DB=lmc_pilot_test\nPOSTGRES_PASSWORD=${secrets.POSTGRES_PASSWORD}\n`, { mode: 0o600, flag: "wx" });
 let server;
+let serverLog;
 let phase = "initialize";
 let index = 0;
 const delay = ms => new Promise(done => setTimeout(done, ms));
@@ -222,7 +223,8 @@ try {
       TRUSTED_CLIENT_IP_HEADER: context.name === "pilot" ? "x-real-ip" : "",
       REDIS_URL: contextRedisUrl, REDIS_TEST_URL: contextRedisUrl, LOBBYSTACK_TEST_REDIS_URL: contextRedisUrl };
     phase = "start-owned-http-" + context.name;
-    const fd = openSync(join(privateRoot, `admin-${context.name}.log`), "wx", 0o600);
+    serverLog = join(privateRoot, `admin-${context.name}.log`);
+    const fd = openSync(serverLog, "wx", 0o600);
     server = spawn(process.execPath, [join(root, "apps/admin/node_modules/next/dist/bin/next"), "dev", "--hostname", "127.0.0.1", "--port", String(appPort)], { cwd: join(root, "apps/admin"), env: contextEnvironment, detached: true, stdio: ["ignore", fd, fd] });
     closeSync(fd);
     await waitForHealth(base, version);
@@ -244,6 +246,11 @@ try {
   summary.failureCode = error instanceof Error && /^PILOT_CI_[A-Z_]+$/.test(error.message) ? error.message : "PILOT_CI_UNCLASSIFIED_FAILURE";
   summary.failedPhase = phase;
   process.exitCode = 1;
+  // Read before cleanup stops the server. Counts and process state only, never log text.
+  if (server && serverLog) {
+    summary.server = { ...describeServerLog(readFileSync(serverLog, "utf8")), exitCode: server.exitCode, signal: server.signalCode, freeMemoryMb: Math.round(freemem() / 1e6), totalMemoryMb: Math.round(totalmem() / 1e6) };
+    console.error("Pilot CI server state: " + JSON.stringify(summary.server));
+  }
   console.error("Pilot CI failed in " + phase + "; raw logs/reports remain private.");
 } finally {
   try {

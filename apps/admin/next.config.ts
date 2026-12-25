@@ -81,7 +81,6 @@ const nextConfig: NextConfig = {
     return [
       { source: "/locales/:path*", headers: immutableAssetCache },
       { source: "/brand/:path*", headers: immutableAssetCache },
-      { source: "/lobbystack-logo.svg", headers: immutableAssetCache },
       { source: "/embed/embed.js", headers: immutableAssetCache },
       { source: "/((?!embed\\.js|embed/).*)", headers: toNextHeaderList(securityHeaders()) },
       { source: "/embed.js", headers: [...embeddable, ...embedLoaderCache] },

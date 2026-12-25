@@ -1,4 +1,3 @@
-import { discoverLandingHttpRoutes } from "./isolation-landing-inventory";
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
@@ -61,7 +60,7 @@ export type AuditRoute = {
   path: string;
   file: string;
   methods: string[];
-  surface?: "admin" | "worker" | "landing";
+  surface?: "admin" | "worker";
 };
 const projectRoot = fileURLToPath(new URL("../../../", import.meta.url));
 const methods = new Set([
@@ -250,6 +249,5 @@ export function discoverApiRoutes(root = projectRoot): AuditRoute[] {
   return [
     ...result.sort((a, b) => a.path.localeCompare(b.path)),
     ...discoverWorkerHttpRoutes(root),
-    ...discoverLandingHttpRoutes(root),
   ];
 }

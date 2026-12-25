@@ -16,6 +16,8 @@ import { tool, type ToolSet } from "ai";
 import { DateTime } from "luxon";
 import { z } from "zod";
 
+import type { ActionLedger, CommittedAction } from "./actions";
+
 /** Where the conversation happens. Phone calls know the caller's number. */
 export type AgentChannel = "voice" | "web_voice" | "web_chat" | "sms" | "email";
 
@@ -38,6 +40,8 @@ export type AgentToolContext = {
   sessionId?: string;
   conversationId?: string;
   callControl?: CallControl;
+  /** Collects what the tools saved, so a lost reply can still be reported. */
+  actions?: ActionLedger;
   /** Prospect demos only answer questions and take messages: no booking, no transfers. */
   intakeOnly?: boolean;
   /** Restricts an orchestration pass to business-information lookups with no side effects. */
@@ -91,6 +95,8 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
   const timezone = snapshot.timezone;
   const bookingMode = context.intakeOnly ? "off" : normalizeBookingMode(snapshot.bookingMode);
   const channel = context.channel;
+  const record = <T extends { ok: boolean }>(work: Promise<T>, action: CommittedAction): Promise<T> =>
+    context.actions ? context.actions.run(work, (result) => (result.ok ? action : undefined)) : work;
   const tools: ToolSet = {
     getBusinessHours: tool({
       description: "Get the business's weekly opening hours, upcoming closures, and whether it is open right now.",
@@ -162,7 +168,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
       }),
       execute: async (input) => {
         const callbackPhone = input.callbackPhone ?? context.callerPhone;
-        return await takeMessageForStaff(domain, {
+        return await record(takeMessageForStaff(domain, {
           businessId,
           message: input.message,
           channel,
@@ -173,7 +179,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           ...(input.requestKind ? { requestKind: input.requestKind } : {}),
           ...(context.callId ? { callId: context.callId } : {}),
           ...(context.conversationId ? { conversationId: context.conversationId } : {}),
-        });
+        }), { kind: "message" });
       },
     });
 
@@ -274,7 +280,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           return await previousAttempt;
         }
         logOperational("voice.booking.attempt", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}) });
-        const attempt = bookForCaller(domain, {
+        const attempt = record(bookForCaller(domain, {
           businessId,
           serviceName: input.serviceName,
           startsAt: input.startsAt,
@@ -286,7 +292,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           ...(input.contactName ? { contactName: input.contactName } : {}),
           ...(context.callId ? { callId: context.callId } : {}),
           ...(context.sessionId ? { sessionId: context.sessionId } : {}),
-        }).then((result) => {
+        }), { kind: "booked", serviceName: input.serviceName, startsAt: input.startsAt }).then((result) => {
           logOperational("voice.booking.result", { operation: "book_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), reasonCode: result.ok ? "committed" : "not_committed", durationMs: Date.now() - startedAt });
           return result;
         });
@@ -320,7 +326,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
         const callbackPhone = input.callbackPhone ?? context.callerPhone;
         if (!callbackPhone) return { ok: false, reason: "Ask for a callback number first." };
         const message = [`Appointment request: ${input.serviceName}`, `Preferred time: ${input.preferredTime}`, input.notes ? `Notes: ${input.notes}` : ""].filter(Boolean).join("\n");
-        return await takeMessageForStaff(domain, {
+        return await record(takeMessageForStaff(domain, {
           businessId,
           message,
           channel,
@@ -328,7 +334,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           callerName: input.callerName,
           ...(context.callId ? { callId: context.callId } : {}),
           ...(context.conversationId ? { conversationId: context.conversationId } : {}),
-        });
+        }), { kind: "requested", serviceName: input.serviceName });
       },
     });
   }
@@ -445,7 +451,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
           const startedAt = Date.now();
           const attemptNumber = ++cancelAttempt;
           try {
-            const result = await cancelForCaller(domain, { businessId, callerPhone, ...input });
+            const result = await record(cancelForCaller(domain, { businessId, callerPhone, ...input }), { kind: "canceled" });
             if (result.ok) forgetScheduleAnswers();
             logOperational("voice.appointment_change.cancellation", { operation: "cancel_appointment", businessId, ...(context.callId ? { callId: context.callId } : {}), ...(context.sessionId ? { sessionId: context.sessionId } : {}), attemptNumber, outcome: result.ok ? "committed" : "not_committed", reasonCode: result.ok ? "committed" : "verification_or_confirmation_required", durationMs: Date.now() - startedAt });
             return result;
@@ -468,7 +474,7 @@ export function createReceptionistTools(context: AgentToolContext): ToolSet {
             return { ok: false, reason: "Choose an exact time returned by findAvailability before rescheduling." };
           }
           try {
-            const result = await rescheduleForCaller(domain, { businessId, callerPhone, ...input });
+            const result = await record(rescheduleForCaller(domain, { businessId, callerPhone, ...input }), { kind: "rescheduled", startsAt: input.startsAt });
             const slotTaken = "reasonCode" in result && result.reasonCode === "slot_unavailable";
             if (result.ok || slotTaken) forgetScheduleAnswers();
             if (slotTaken) offeredTimes.delete(input.startsAt);
