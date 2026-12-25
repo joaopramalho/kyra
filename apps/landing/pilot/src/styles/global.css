@@ -1,0 +1,48 @@
+/* Preflight and the few site-wide rules. Page styles live beside their markup. */
+@import "tailwindcss" source(none);
+
+@theme inline {
+  --font-sans: var(--font-geist), sans-serif;
+}
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@layer base {
+  * {
+    border-color: var(--border);
+    outline-color: color-mix(in oklab, var(--signal-soft) 50%, transparent);
+  }
+
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-sans);
+    interpolate-size: allow-keywords;
+  }
+
+  a,
+  button,
+  summary {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p,
+  li {
+    text-wrap: pretty;
+  }
+
+  :target {
+    scroll-margin-block: 6rem;
+  }
+}
+
+.skip-link {
+  @apply fixed top-3 left-3 z-[100] -translate-y-16 rounded-full px-4 py-2 text-sm font-medium shadow-sm transition-transform focus-visible:translate-y-0 focus-visible:outline-none;
+}

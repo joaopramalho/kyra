@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 
 // Public files served with `immutable` caching and requested through
 // `versionedAssetUrl`. Their cache key must change whenever their bytes change.
-const VERSIONED_PUBLIC_PATHS = ["locales", "brand", "lobbystack-logo.svg"] as const;
+const VERSIONED_PUBLIC_PATHS = ["locales", "brand"] as const;
 
 function listFiles(path: string): string[] {
   if (!existsSync(path)) return [];

@@ -92,3 +92,15 @@ export function verifyVitestReport(report, { root, expectedFiles, allowEmpty = f
   if (assertions !== report.numTotalTests) fail("PILOT_CI_INCONSISTENT_COUNTERS");
   return { tests: assertions, passed: assertions, skipped: 0, failed: 0, files };
 }
+
+/** Why the test server stopped answering, as counts that are safe to publish. */
+export function describeServerLog(text) {
+  const count = pattern => (text.match(pattern) ?? []).length;
+  return {
+    memoryRestarts: count(/approaching the used memory threshold/g),
+    outOfMemory: count(/heap out of memory|Reached heap limit/g),
+    fatalErrors: count(/FATAL ERROR|uncaughtException|unhandledRejection/g),
+    compileErrors: count(/Module not found|Failed to compile/g),
+    serverStarts: count(/Ready in /g),
+  };
+}
