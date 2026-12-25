@@ -15,27 +15,24 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
 import { Surface } from "@/components/ui/surface";
-import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { requestJson, saveErrorMessage } from "@/lib/request-json";
 import { cn } from "@/lib/utils";
 
 const ENDPOINT = "/api/internal/superadmin/evaluations";
 const POLL_MS = 5_000;
 
-type Client = { id: string; name: string; phone: string | null; callable: boolean };
+type Client = { id: string; name: string };
 type Run = Omit<AgentEvaluationRunSummary, "createdAt" | "finishedAt"> & { createdAt: string; finishedAt: string | null };
 type Call = Omit<AgentEvaluationCallDetail, "startedAt"> & { startedAt: string | null };
 type Results = { runs: Run[]; calls: Call[]; selectedRunId: string | null };
 
 const tones: Record<string, StatusTone> = { passed: "success", failed: "danger", unclear: "attention", calling: "open", error: "danger" };
 const core = EVALUATION_SCENARIOS.filter((scenario) => scenario.core).map(({ id }) => id);
-// A call that can ring a real person has to be ticked on purpose.
-const safe = EVALUATION_SCENARIOS.filter((scenario) => !scenario.ringsPerson).map(({ id }) => id);
+const all = EVALUATION_SCENARIOS.map(({ id }) => id);
 
 export function AgentEvaluations({ clients }: { clients: Client[] }) {
   const { t, i18n } = useTranslation("internal");
-  const callable = clients.filter((client) => client.callable);
-  const [clientId, setClientId] = useState(callable[0]?.id ?? "");
+  const [clientId, setClientId] = useState(clients[0]?.id ?? "");
   const [selected, setSelected] = useState<string[]>(core);
   const [runId, setRunId] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -69,18 +66,18 @@ export function AgentEvaluations({ clients }: { clients: Client[] }) {
   return (
     <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
       <Surface className="flex flex-col gap-5 p-5">
-        {callable.length ? <>
+        {clients.length ? <>
           <div className="flex flex-col gap-2">
             <label className="text-sm font-medium" htmlFor="evaluation-client">{t("evaluation.client")}</label>
             <NativeSelect className="w-full" id="evaluation-client" onChange={(event) => setClientId(event.target.value)} value={clientId}>
-              {callable.map((client) => <NativeSelectOption key={client.id} value={client.id}>{client.name} · {formatPhoneNumberDisplay(client.phone!, i18n.language)}</NativeSelectOption>)}
+              {clients.map((client) => <NativeSelectOption key={client.id} value={client.id}>{client.name}</NativeSelectOption>)}
             </NativeSelect>
           </div>
           <fieldset className="flex flex-col gap-3">
             <legend className="mb-3 text-sm font-medium">{t("evaluation.scenarios")}</legend>
             <div className="flex flex-wrap gap-2">
               <Button onClick={() => setSelected(core)} size="sm" type="button" variant="outline">{t("evaluation.selectCore")}</Button>
-              <Button onClick={() => setSelected(safe)} size="sm" type="button" variant="outline">{t("evaluation.selectAll")}</Button>
+              <Button onClick={() => setSelected(all)} size="sm" type="button" variant="outline">{t("evaluation.selectAll")}</Button>
             </div>
             {EVALUATION_SCENARIOS.map(({ id }) => (
               <label className="flex items-start gap-3 text-sm" htmlFor={`evaluation-${id}`} key={id}>
@@ -172,7 +169,7 @@ function CallResult({ call }: { call: Call }) {
             ))}
           </ul>
         ) : null}
-        {call.durationSeconds !== null ? <p className="text-muted-foreground">{t("evaluation.duration", { minutes: Math.floor(call.durationSeconds / 60), seconds: call.durationSeconds % 60 })}{call.providerCredits !== null ? ` · ${t("evaluation.credits", { count: call.providerCredits })}` : ""}</p> : null}
+        {call.durationSeconds !== null ? <p className="text-muted-foreground">{t("evaluation.duration", { minutes: Math.floor(call.durationSeconds / 60), seconds: call.durationSeconds % 60 })}</p> : null}
         <div className="flex flex-col gap-2">
           <h3 className="font-medium">{t("evaluation.transcript")}</h3>
           {call.transcript.length ? (

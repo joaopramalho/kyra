@@ -15,7 +15,7 @@ export default async function EvaluationsPage() {
   return (
     <div className="flex flex-col gap-8">
       <PageHeader description={translateInternal(locale, "evaluation.description")} title={translateInternal(locale, "evaluation.title")} />
-      <AgentEvaluations clients={clients.map(({ id, name, phone, phoneVoiceEnabled, voiceEnabled }) => ({ id, name, phone, callable: Boolean(phone) && phoneVoiceEnabled && voiceEnabled }))} />
+      <AgentEvaluations clients={clients.map(({ id, name }) => ({ id, name }))} />
     </div>
   );
 }

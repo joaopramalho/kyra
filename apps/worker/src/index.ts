@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { assertDatabaseRole, businesses, createDatabaseClient, databaseHealthCheck, enqueueOutbox, withBusinessTransaction, scrubPublishedOutboxContent, withDispatcherTransaction } from "@lobbystack/db";
-import { createCallJudge, createCallSummarizer } from "@lobbystack/agent-core";
+import { createCallJudge, createNextLinePicker, createCallSummarizer } from "@lobbystack/agent-core";
 import { assertProductionSecrets } from "@lobbystack/config";
 import { claimOperationalAlertDelivery, finishOperationalAlertDelivery, closeAbandonedLiveCalls, listStalledTelephoneCalls, loadCallRouting, loadScheduleNeeds, pruneOperationalHistory, queueOperationalAlertNotifications, reconcileTerminalTelephoneCall, requeueStrandedNotifications, recordOperationalIncident, recordTelephoneProviderStateEvidence, resolveOperationalIncident, scanOperationalAlertTriggers, stopWorkerHeartbeat, writeWorkerHeartbeat, type OnboardingFollowupSender } from "@lobbystack/domain";
 import { createQueue, createRedisConnection, createWorkerOptions, enqueueJob, isKnownJobType, jobQueues, type JobEnvelope, type JobQueue } from "@lobbystack/jobs";
 import { createEmbeddingProvider } from "@lobbystack/providers/ai/embeddingProvider";
 import { FirecrawlProvider } from "@lobbystack/providers/crawling/firecrawl";
 import { ResendTransactionalEmailProvider, SmtpEmailProvider } from "@lobbystack/providers/email/smtp";
-import { ElevenLabsTestCaller } from "@lobbystack/providers/elevenlabs/testCaller";
+import { createOpenAiEvaluationCaller } from "./evaluationCaller";
 import { GoogleCalendarProvider } from "@lobbystack/providers/google/calendar";
 import { PolarBillingProvider } from "@lobbystack/providers/polar/polarBilling";
 import { createStorageProvider } from "@lobbystack/providers/storage/provider";
@@ -197,7 +197,6 @@ async function main(): Promise<void> {
   const productAnalytics = createProductAnalytics();
   const callSummarizer = createCallSummarizer();
   const callJudge = createCallJudge();
-  const elevenLabsKey = process.env.ELEVENLABS_API_KEY?.trim();
   if (embeddings) {
     const embeddingQueue = queues.get("bulk");
     if (embeddingQueue) {
@@ -217,6 +216,7 @@ async function main(): Promise<void> {
   const liveRecordings = createLiveRecordingSource();
   const assistantDomain = { db: database.db, snapshotCache: getWorkerSnapshotCache(), ...(embeddings ? { embeddings } : {}) };
   const assistantResponder = createAssistantResponder(assistantDomain);
+  const testCaller = createOpenAiEvaluationCaller({ domain: assistantDomain, attach: liveCalls.attach, pick: createNextLinePicker() });
   const callbackDialer = createOpenAiSipCallbackDialer();
   const twilioMedia = createTwilioMediaClient();
   if (!callbackDialer) console.info("AI callbacks are off (set CALLBACK_VOICE_PROVIDER=openai_sip). Missed callers get texts instead.");
@@ -232,7 +232,7 @@ async function main(): Promise<void> {
     ...(productAnalytics ? { productAnalytics } : {}),
     ...(callSummarizer ? { callSummarizer } : {}),
     ...(callJudge ? { callJudge } : {}),
-    ...(elevenLabsKey ? { testCaller: new ElevenLabsTestCaller({ apiKey: elevenLabsKey }) } : {}),
+    ...(testCaller ? { testCaller } : {}),
     ...(liveRecordings ? { liveRecordings } : {}),
     ...(email ? { email } : {}),
     ...(onboardingFollowupSender ? { onboardingFollowupSender } : {}),

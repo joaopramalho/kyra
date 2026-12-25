@@ -153,9 +153,12 @@ The existing direct SIP path preserves native full-duplex audio, low latency and
 
 ## Test calls (evaluator)
 
-`/internal/evaluations` lets a platform administrator phone a client's receptionist with a simulated customer. The scenarios are in `packages/shared/src/agentEvaluation.ts`.
+`/internal/evaluations` lets a platform administrator put a client's receptionist through calls with a recorded customer. The scenarios and every line the customer can say are in `packages/shared/src/agentEvaluation.ts`.
 
-- The admin saves a run and queues `agentEvaluation.advance`. The worker places one call at a time, checks back every 10 seconds, grades the finished call, and queues its next step. It claims a call before it dials and never dials the same one twice.
-- ElevenLabs plays the customer. The worker needs `ELEVENLABS_API_KEY`. The ElevenLabs account needs an agent named exactly `LMC test caller` (it takes the `scenario` and `language_name` dynamic variables and allows the language and maximum duration overrides) and an imported Twilio number other than the client's.
-- Our own records decide what they can prove: that the call was answered, booked once, saved the address, and was ended by the receptionist. A text model grades the rest. A failed record check always fails the call.
-- These are real calls. They cost money, use the client's minutes, and send the usual booking emails. Bookings are cancelled after grading. The test contact stays.
+- The admin saves a run and queues `agentEvaluation.advance`. The worker runs one call at a time, checks back every 5 seconds, grades the finished call, and queues its next step. It claims a call before it starts and never repeats one.
+- The customer's voice was made once with ElevenLabs (voice "Mark - Natural Conversations", `eleven_multilingual_v2`) and is stored in `apps/worker/evaluation-audio` as 8 kHz mono μ-law, one file for each line. Nothing is synthesised during a run. When you change a line's text, record it again: `ffmpeg -i line.mp3 -ar 8000 -ac 1 -f mulaw <id>.ulaw`.
+- `RecordedCaller` opens a GPT-Live WebSocket session and plays the lines in real time. A small text model picks the next line from the scenario's list. The receptionist attaches the way it does for a browser call, with the same instructions, tools, and hangup.
+- There is no phone line, so these calls don't test Twilio, SIP, caller ID, or transfers. Check those with a real phone call.
+- Our own records decide what they can prove: that the receptionist answered, booked once, saved the address, and ended the call. A text model grades the rest. A failed record check always fails the call.
+- The calls cost OpenAI time. They don't use the client's minutes and stay out of the lead counts. They do send the usual booking and alert emails, and leave any message taken in the client's inbox. Bookings are cancelled after grading.
+- A run lives in one worker process. If the worker restarts, the call in progress ends as "interrupted" and the run goes on.

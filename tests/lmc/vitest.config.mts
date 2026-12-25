@@ -6,6 +6,7 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 export default defineConfig({
   resolve: { alias: {
     "openai/resources/live/sideband/ws": `${root}/apps/worker/node_modules/openai/resources/live/sideband/ws.mjs`,
+    "openai/resources/live/ws": `${root}/apps/worker/node_modules/openai/resources/live/ws.mjs`,
     "openai": `${root}/apps/worker/node_modules/openai/index.mjs`,
     "ioredis": `${root}/apps/worker/node_modules/ioredis/built/index.js`,
     "@lobbystack/agent-core": `${root}/packages/agent-core/src/index.ts`,

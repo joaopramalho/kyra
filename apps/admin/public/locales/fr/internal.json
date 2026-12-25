@@ -725,9 +725,9 @@
   },
   "evaluation": {
     "title": "Appels de test",
-    "description": "Un client simulé appelle la réception du client, et chaque appel est évalué.",
+    "description": "Un client enregistré parle à la réceptionniste, et chaque appel est évalué.",
     "client": "Client",
-    "noClients": "Aucun client n’a encore de numéro qui répond aux appels.",
+    "noClients": "Il n’y a pas encore de clients.",
     "scenarios": "Appels à passer",
     "selectAll": "Tout sélectionner",
     "selectCore": "Sélectionner l’essentiel",
@@ -736,7 +736,7 @@
     "start_other": "Lancer {{count}} appels",
     "started": "Appels de test lancés.",
     "confirmTitle": "Lancer des appels de test vers {{client}} ?",
-    "confirmBody": "Ce sont de vrais appels, l’un après l’autre, jusqu’à {{minutes}} minutes au total. Ils consomment du temps payant ElevenLabs, Twilio et OpenAI et comptent dans les minutes mensuelles du client. Le client reçoit les e-mails de réservation habituels et un contact de test nommé Alex Morgan. Les réservations sont annulées après chaque appel.",
+    "confirmBody": "Les appels se suivent, pour {{minutes}} minutes au maximum. La voix du client est déjà enregistrée : vous ne payez qu’OpenAI pour la réceptionniste. Ils ne comptent pas dans les minutes de ce client. Le client reçoit les e-mails de réservation et d’alerte habituels et peut voir des messages et un contact de test nommé Alex Morgan. Les réservations sont annulées après chaque appel.",
     "confirm": "Lancer les appels",
     "stop": "Arrêter après cet appel",
     "stopped": "Les appels restants ne seront pas passés.",
@@ -771,20 +771,21 @@
     "checkFailed": "Non",
     "expects": "Attendu : {{text}}",
     "duration": "{{minutes}} min {{seconds}} s",
-    "credits": "{{count}} crédits ElevenLabs",
     "transcript": "Transcription",
     "noTranscript": "Il n’y a pas de transcription pour cet appel.",
     "noGrade": "La conversation n’a pas pu être évaluée. Lisez la transcription pour décider.",
     "caller": "Client",
     "receptionist": "Réception",
     "error": {
-      "not_configured": "Les appels de test ne sont pas configurés. Ajoutez ELEVENLABS_API_KEY au service worker sur Railway.",
-      "invalid_key": "ElevenLabs a refusé la clé API. Vérifiez ELEVENLABS_API_KEY sur le service worker et que la clé autorise Agents.",
-      "no_caller_agent": "Le compte ElevenLabs n’a pas d’agent nommé « LMC test caller ».",
-      "no_phone_number": "ElevenLabs n’a pas de numéro pour appeler. Importez-y un numéro Twilio autre que celui de ce client.",
-      "quota_exceeded": "Le compte ElevenLabs n’a plus de crédits.",
-      "call_refused": "ElevenLabs n’a pas pu passer cet appel.",
-      "unavailable": "ElevenLabs n’a pas répondu. L’appel n’a peut-être pas eu lieu.",
+      "not_configured": "Les appels de test ne sont pas configurés. Vérifiez OPENAI_API_KEY sur le service worker dans Railway.",
+      "recordings_missing": "Le client enregistré est absent de cette version du worker.",
+      "client_not_ready": "La configuration de ce client n’est pas encore publiée : il n’y a pas de réceptionniste à tester.",
+      "provider_refused": "OpenAI a refusé la clé API. Vérifiez OPENAI_API_KEY sur le service worker.",
+      "session_refused": "OpenAI n’a pas accepté l’appel de test.",
+      "session_timeout": "OpenAI n’a pas lancé l’appel à temps.",
+      "receptionist_unavailable": "La réceptionniste n’a pas rejoint l’appel.",
+      "interrupted": "Le service a redémarré pendant cet appel. Relancez-le.",
+      "unavailable": "L’appel n’a pas pu démarrer.",
       "timed_out": "Le résultat de l’appel n’est jamais arrivé.",
       "stalled": "La série s’est interrompue et a été fermée.",
       "unknown_scenario": "Cet appel de test n’existe plus.",
@@ -841,7 +842,7 @@
       },
       "talk_to_person": {
         "title": "Demande une vraie personne",
-        "expects": "Transfère ou prend un message. Le téléphone du client peut sonner"
+        "expects": "Dit que personne n’est joignable et prend un message"
       }
     }
   }

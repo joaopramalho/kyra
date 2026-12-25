@@ -343,7 +343,7 @@ async function loadDailySummary(tx: DatabaseTransaction, input: { businessId: st
   const { businessId, previousDayStart, currentDayStart, nextDayStart } = input;
   const count = sql<number>`count(*)::int`;
   const [[yesterdayCalls], [yesterdayBookings], [waiting], visits] = [
-    await tx.select({ count }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, previousDayStart), lt(calls.startedAt, currentDayStart), sql`${calls.sessionPurpose} is distinct from 'prospect_demo'`)),
+    await tx.select({ count }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, previousDayStart), lt(calls.startedAt, currentDayStart), sql`coalesce(${calls.sessionPurpose}, '') not in ('prospect_demo', 'evaluation')`)),
     await tx.select({ count }).from(appointments).where(and(eq(appointments.businessId, businessId), gte(appointments.createdAt, previousDayStart), lt(appointments.createdAt, currentDayStart))),
     await tx.select({ count }).from(inboxItems).where(and(eq(inboxItems.businessId, businessId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))),
     await tx.select({ startsAt: appointments.startsAt, timezone: appointments.timezone, serviceName: services.name, contactName: contacts.name, contactPhone: contacts.phone, serviceLocation: appointments.serviceLocation })

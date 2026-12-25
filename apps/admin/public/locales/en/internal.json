@@ -725,9 +725,9 @@
   },
   "evaluation": {
     "title": "Test calls",
-    "description": "A simulated customer phones the client’s receptionist, and each call is graded.",
+    "description": "A recorded customer talks to the client’s receptionist, and each call is graded.",
     "client": "Client",
-    "noClients": "No client has a number that answers calls yet.",
+    "noClients": "There are no clients yet.",
     "scenarios": "Calls to make",
     "selectAll": "Select all",
     "selectCore": "Select the essentials",
@@ -736,7 +736,7 @@
     "start_other": "Start {{count}} calls",
     "started": "Test calls started.",
     "confirmTitle": "Start test calls to {{client}}?",
-    "confirmBody": "These are real phone calls, one after another, up to {{minutes}} minutes in total. They use paid ElevenLabs, Twilio and OpenAI time and count toward this client’s monthly minutes. The client gets the usual booking emails and a test contact named Alex Morgan. Bookings are cancelled after each call.",
+    "confirmBody": "The calls run one after another, up to {{minutes}} minutes in total. The customer’s voice is already recorded, so you only pay OpenAI for the receptionist. They don’t count toward this client’s minutes. The client gets the usual booking and alert emails and may see messages and a test contact named Alex Morgan. Bookings are cancelled after each call.",
     "confirm": "Start calls",
     "stop": "Stop after this call",
     "stopped": "The remaining calls won’t be made.",
@@ -771,20 +771,21 @@
     "checkFailed": "No",
     "expects": "Should: {{text}}",
     "duration": "{{minutes}} min {{seconds}} s",
-    "credits": "{{count}} ElevenLabs credits",
     "transcript": "Transcript",
     "noTranscript": "There is no transcript for this call.",
     "noGrade": "The conversation couldn’t be graded. Read the transcript to decide.",
     "caller": "Caller",
     "receptionist": "Receptionist",
     "error": {
-      "not_configured": "Test calls aren’t set up. Add ELEVENLABS_API_KEY to the worker service on Railway.",
-      "invalid_key": "ElevenLabs refused the API key. Check ELEVENLABS_API_KEY on the worker service and that the key may use Agents.",
-      "no_caller_agent": "The ElevenLabs account has no agent named “LMC test caller”.",
-      "no_phone_number": "ElevenLabs has no number to call from. Import a Twilio number there that isn’t this client’s number.",
-      "quota_exceeded": "The ElevenLabs account is out of credits.",
-      "call_refused": "ElevenLabs couldn’t place this call.",
-      "unavailable": "ElevenLabs didn’t answer. The call may not have been made.",
+      "not_configured": "Test calls aren’t set up. Check OPENAI_API_KEY on the worker service on Railway.",
+      "recordings_missing": "The recorded customer is missing from this version of the worker.",
+      "client_not_ready": "This client’s setup isn’t published yet, so there is no receptionist to test.",
+      "provider_refused": "OpenAI refused the API key. Check OPENAI_API_KEY on the worker service.",
+      "session_refused": "OpenAI didn’t accept the test call.",
+      "session_timeout": "OpenAI didn’t start the call in time.",
+      "receptionist_unavailable": "The receptionist didn’t join the call.",
+      "interrupted": "The service restarted during this call. Run it again.",
+      "unavailable": "The call couldn’t be started.",
       "timed_out": "The call result never arrived.",
       "stalled": "The run stopped partway and was closed.",
       "unknown_scenario": "This test call no longer exists.",
@@ -841,7 +842,7 @@
       },
       "talk_to_person": {
         "title": "Asks for a real person",
-        "expects": "Transfers or takes a message. This may ring the client’s phone"
+        "expects": "Says nobody can be connected and takes a message"
       }
     }
   }

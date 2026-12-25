@@ -10,25 +10,24 @@ import { AgentEvaluations } from "./agent-evaluations";
 import { OperatorTranslations } from "./test-translations";
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-const run = { id: "run", businessId: "a", status: "completed", errorCode: null, toNumber: "+17865550100", createdAt: "2030-01-01T00:00:00Z", finishedAt: "2030-01-01T00:05:00Z", total: 2, finished: 2, passed: 1, failed: 1 };
-const call = { id: "1", scenarioId: "goodbye", status: "completed", errorCode: null, callId: null, startedAt: null, durationSeconds: 61, providerCredits: 420, verdict: "failed", reason: "It stayed on the line.", checks: [{ id: "answered", passed: true }, { id: "receptionist_hung_up", passed: false }], transcript: [{ speaker: "caller", text: "bye bye", at: 58 }] };
+const run = { id: "run", businessId: "a", status: "completed", errorCode: null, createdAt: "2030-01-01T00:00:00Z", finishedAt: "2030-01-01T00:05:00Z", total: 2, finished: 2, passed: 1, failed: 1 };
+const call = { id: "1", scenarioId: "goodbye", status: "completed", errorCode: null, callId: null, startedAt: null, durationSeconds: 61, verdict: "failed", reason: "It stayed on the line.", checks: [{ id: "answered", passed: true }, { id: "receptionist_hung_up", passed: false }], transcript: [{ speaker: "caller", text: "bye bye", at: 58 }] };
 
 function show(results: unknown) {
   const requests = vi.fn(async (_url: string, init?: RequestInit) => Response.json(init?.method === "POST" ? { runId: "new" } : results));
   vi.stubGlobal("fetch", requests);
   render(<OperatorTranslations><QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <AgentEvaluations clients={[{ id: "a", name: "Sunny Air", phone: "+17865550100", callable: true }, { id: "b", name: "No phone", phone: null, callable: false }]} />
+    <AgentEvaluations clients={[{ id: "a", name: "Sunny Air" }, { id: "b", name: "Bay Plumbing" }]} />
   </QueryClientProvider></OperatorTranslations>);
   return requests;
 }
 
-it("warns about the cost before placing real calls", async () => {
+it("warns about the cost before starting calls", async () => {
   const requests = show({ runs: [], calls: [], selectedRunId: null });
   await screen.findByText("No test calls yet.");
-  expect(screen.queryByRole("option", { name: /No phone/ })).toBeNull();
+  expect(screen.getByRole("option", { name: "Bay Plumbing" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Select all" }));
-  // This one can ring somebody, so "all" leaves it alone.
-  expect(screen.getByRole("checkbox", { name: /Asks for a real person/ }).getAttribute("aria-checked")).toBe("false");
+  expect(screen.getAllByRole("checkbox").every((box) => box.getAttribute("aria-checked") === "true")).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: "Select the essentials" }));
   fireEvent.click(screen.getByRole("button", { name: "Start 4 calls" }));
   const dialog = await screen.findByRole("alertdialog");
@@ -41,11 +40,11 @@ it("warns about the cost before placing real calls", async () => {
 });
 
 it("shows every call with its grade, checks and transcript", async () => {
-  show({ runs: [run], calls: [call, { ...call, id: "2", scenarioId: "silence", status: "error", errorCode: "call_refused", verdict: null, reason: null, checks: [], transcript: [] }], selectedRunId: "run" });
+  show({ runs: [run], calls: [call, { ...call, id: "2", scenarioId: "silence", status: "error", errorCode: "session_refused", verdict: null, reason: null, checks: [], transcript: [] }], selectedRunId: "run" });
   expect(await screen.findByText("It stayed on the line.")).toBeTruthy();
   expect(screen.getByText("The receptionist hung up by itself")).toBeTruthy();
   expect(screen.getByText("bye bye")).toBeTruthy();
-  expect(screen.getByText("ElevenLabs couldn’t place this call.")).toBeTruthy();
+  expect(screen.getByText("OpenAI didn’t accept the test call.")).toBeTruthy();
 });
 
 it("names every scenario in both languages", () => {

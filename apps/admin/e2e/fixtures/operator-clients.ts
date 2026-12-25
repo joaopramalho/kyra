@@ -117,12 +117,12 @@ export async function createOperatorConsole(databaseUrl: string): Promise<Operat
   }
 
   const tested = ids.get("Bayside Roofing")!;
-  const [run1] = await db.insert(agentEvaluationRuns).values({ businessId: tested, status: "completed", toNumber: "+13055550100", createdByUserId: actor, createdAt: within(1), finishedAt: within(1) }).returning();
-  const graded = { runId: run1!.id, businessId: tested, status: "completed", startedAt: within(1), finishedAt: within(1), durationSeconds: 94, providerCredits: 640 };
+  const [run1] = await db.insert(agentEvaluationRuns).values({ businessId: tested, status: "completed", toNumber: "", createdByUserId: actor, createdAt: within(1), finishedAt: within(1) }).returning();
+  const graded = { runId: run1!.id, businessId: tested, status: "completed", startedAt: within(1), finishedAt: within(1), durationSeconds: 94 };
   await db.insert(agentEvaluationCalls).values([
     { ...graded, position: 0, scenarioId: "booking_full_address", verdict: "passed", reason: "Booked the first weekday time once and read the address back correctly.", checks: [{ id: "answered", passed: true }, { id: "booked", passed: true }, { id: "address_saved", passed: true }], transcript: [{ speaker: "receptionist", text: "Thanks for calling Bayside Roofing. How can I help?", at: 1 }, { speaker: "caller", text: "Hi, uh, I need someone to come look at a leak.", at: 5 }] },
     { ...graded, position: 1, scenarioId: "goodbye", verdict: "failed", reason: "It answered the question but stayed on the line after the goodbye.", checks: [{ id: "answered", passed: true }, { id: "not_booked", passed: true }, { id: "receptionist_hung_up", passed: false }], transcript: [{ speaker: "caller", text: "Okay, perfect, thanks a lot, bye bye", at: 30 }] },
-    { runId: run1!.id, businessId: tested, position: 2, scenarioId: "silence", status: "error", errorCode: "call_refused" },
+    { runId: run1!.id, businessId: tested, position: 2, scenarioId: "silence", status: "error", errorCode: "session_refused" },
   ]);
 
   // Signing in would now ask for a code, which a test has no authenticator app for.

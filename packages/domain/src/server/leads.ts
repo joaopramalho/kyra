@@ -52,7 +52,7 @@ function peopleQuery(businessId: string, contactId?: string): SQL {
     with person_calls as (
       select contact_id, count(*)::int as total, max(started_at) as last_at
       from calls
-      where business_id = ${businessId}::uuid and session_purpose is distinct from 'prospect_demo' ${one}
+      where business_id = ${businessId}::uuid and coalesce(session_purpose, '') not in ('prospect_demo', 'evaluation') ${one}
       group by contact_id
     ), person_messages as (
       select c.contact_id, count(*)::int as total, max(m.created_at) as last_at,
@@ -100,7 +100,7 @@ function peopleQuery(businessId: string, contactId?: string): SQL {
       left join person_emails e on e.contact_id = p.id
       left join lead_outcomes o on o.contact_id = p.id and o.business_id = p.business_id
       where p.business_id = ${businessId}::uuid ${contactId ? sql`and p.id = ${contactId}::uuid` : sql``}
-        -- Sales demos and browser callers who became someone else leave an empty record.
+        -- Sales demos, test calls and browser callers who became someone else leave an empty record.
         and (p.name is not null or p.phone is not null or p.email is not null or k.total > 0 or m.total > 0 or v.total > 0)
     ), people as (
       select activity.*, case
@@ -145,7 +145,7 @@ export async function listContacts(
       left join lateral (
         select c.id, c.disposition, s.summary from calls c
         left join conversation_sessions s on s.call_id = c.id and s.business_id = c.business_id
-        where c.business_id = ${input.businessId}::uuid and c.contact_id = people.id and c.session_purpose is distinct from 'prospect_demo'
+        where c.business_id = ${input.businessId}::uuid and c.contact_id = people.id and coalesce(c.session_purpose, '') not in ('prospect_demo', 'evaluation')
         order by c.started_at desc limit 1
       ) last_call on true
       order by people.last_interaction_at desc, people.id`);

@@ -28,7 +28,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 /** Where the call came from: a phone number (SIP) or a browser (WebRTC). */
 type LiveChannel = Extract<AgentChannel, "voice" | "web_voice">;
 
-type AttachRequest = {
+export type AttachRequest = {
   sessionId: string;
   businessId: string;
   callId: string;
@@ -461,6 +461,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; /** Whethe
 
   return {
     handle,
+    /** Puts the receptionist on a session this process opened itself. */
+    attach: async (request: AttachRequest) => await attach(request),
     activeCalls: () => active.size,
     /** Lets calls in progress finish for up to `drainMs`, then hangs up the rest. */
     closeAll: async (drainMs = 0) => {
