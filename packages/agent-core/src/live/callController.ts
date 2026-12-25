@@ -113,6 +113,10 @@ const SIDEBAND_RECONNECT = { maxRetries: 3, initialDelay: 250, maxDelay: 1_000 }
 const SIDEBAND_RECONNECT_BUDGET_MS = 5_000;
 const GREETING_AUDIO_TIMEOUT_MS = 4_000;
 const GREETING_EVENT_ID = "kyra_initial_greeting";
+// A browser connects its audio only after it gets our answer. OpenAI doesn't say
+// whether it keeps a greeting sent before that, so send it again if none is confirmed.
+const BROWSER_GREETING_RETRY_MS = 3_000;
+const BROWSER_GREETING_ATTEMPTS = 3;
 // GPT-Live exposes ordered audio deltas, not a response-complete event. This
 // bounded drain heuristic is not proof that a human heard every audio sample.
 const FINAL_AUDIO_IDLE_MS = 500;
@@ -250,6 +254,7 @@ export class LiveCallController {
   private readonly latency = new LiveLatencyTracker();
   private ready = false;
   private greetingSent = false;
+  private greetingRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private mediaStartedNotified = false;
   private startupFailure: LiveCallStartupError | undefined;
   private startupFailureReject: ((error: LiveCallStartupError) => void) | undefined;
@@ -354,7 +359,10 @@ export class LiveCallController {
     try {
       await Promise.race([this.waitForSidebandOpen(socket), startupFailure]);
       console.info(JSON.stringify({ event: "live.sideband.open", sessionId: this.options.sessionId }));
-      await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
+      // The browser has no audio until this startup finishes, so waiting for the
+      // greeting here would block every browser call. A phone call already has audio.
+      if (this.options.channel === "web_voice") this.greetBrowserCaller(socket);
+      else await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
       // The session can close in the same instant its first audio arrives.
       if (this.startupFailure) throw this.startupFailure;
       this.ready = true;
@@ -416,6 +424,42 @@ export class LiveCallController {
     }
   }
 
+  /** Greets as soon as the browser's audio connects, without holding up the call that connects it. */
+  private greetBrowserCaller(socket: SidebandWS): void {
+    const greeting = this.options.greeting?.trim();
+    if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
+    const stop = () => {
+      clearTimeout(this.greetingRetryTimer);
+      (socket as unknown as SidebandAudioEvents).off("session.output_audio.delta", stop);
+      (socket as unknown as GreetingAckEvents).off("session.commentary.appended", onAccepted);
+    };
+    const onAccepted = (event: { client_event_id?: string }) => {
+      if (!event.client_event_id?.startsWith(GREETING_EVENT_ID)) return;
+      this.logHangup("live.greeting.context_accepted", { eventId: event.client_event_id });
+      stop();
+    };
+    const send = (attempt: number) => {
+      // Someone who has already spoken gets an answer, not a late greeting.
+      if (this.finished || this.hangupState !== "active" || this.callerInputs.length > 0) return stop();
+      if (attempt > BROWSER_GREETING_ATTEMPTS) {
+        this.logHangup("live.greeting.unconfirmed", { attempts: BROWSER_GREETING_ATTEMPTS });
+        return stop();
+      }
+      const eventId = attempt === 1 ? GREETING_EVENT_ID : `${GREETING_EVENT_ID}_${attempt}`;
+      this.greetingRetryTimer = setTimeout(() => send(attempt + 1), BROWSER_GREETING_RETRY_MS);
+      try {
+        this.sendCommentary(greeting, eventId, "greeting");
+      } catch (error) {
+        // The side connection may be reattaching; the next attempt covers it.
+        this.logHangup("live.greeting.send_failed", { eventId, errorCode: safeProviderCode(error) });
+      }
+    };
+    (socket as unknown as SidebandAudioEvents).on("session.output_audio.delta", stop);
+    (socket as unknown as GreetingAckEvents).on("session.commentary.appended", onAccepted);
+    this.greetingSent = true;
+    send(1);
+  }
+
   private async waitForGreetingAudio(socket: SidebandWS, startupFailure: Promise<never>): Promise<void> {
     const greeting = this.options.greeting?.trim();
     if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
@@ -470,6 +514,7 @@ export class LiveCallController {
     this.finished = true;
     this.clearTranscriptWaiters();
     this.abort.abort();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.callerIntentTimer);
@@ -1279,6 +1324,7 @@ export class LiveCallController {
     clearTimeout(this.hangupConfirmationTimer);
     clearTimeout(this.hangupRecoveryTimer);
     this.clearTranscriptWaiters();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.finalAudioIdleTimer);

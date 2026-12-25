@@ -35,6 +35,8 @@ Dashboard test calls, the website widget, prospect demos, and the landing site d
 3. creates the GPT-Live session, records the call, and asks the worker to attach
 4. returns OpenAI's answer so the browser connects its audio
 
+The worker replies to step 3 as soon as its sideband is open. The browser has no audio until step 4, so waiting for the greeting there, as a phone call does, would fail every browser call. The worker sends the greeting right away and sends it again, up to three times, until OpenAI accepts it or someone speaks.
+
 The browser can only close the session. It can't change instructions or answer delegations. Prospect demos don't count against minutes, and their agent can only answer questions and take messages.
 
 ## What the worker does during a call

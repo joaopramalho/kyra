@@ -145,6 +145,60 @@ describe("LiveCallController startup and media", () => {
     expect(state.closed).toEqual([]);
   });
 
+  describe("a browser call, whose audio connects only after startup", () => {
+    const greetings = (state: ReturnType<typeof createController>) => state.socket.sent.filter((event) => (event as { event_id?: string }).event_id?.startsWith("kyra_initial_greeting"));
+
+    async function connectBrowser() {
+      behavior.autoAudio = false;
+      vi.useFakeTimers();
+      const state = createController({ channel: "web_voice" });
+      // Nothing has been heard yet: waiting for audio here would block the browser's connection.
+      await state.start;
+      return state;
+    }
+
+    it("starts without waiting for the greeting's audio", async () => {
+      const state = await connectBrowser();
+      expect(greetings(state)).toEqual([expect.objectContaining({ type: "session.commentary.append", content: "Thanks for calling Northside Plumbing." })]);
+      expect(state.onStarted).not.toHaveBeenCalled();
+      state.socket.emit("session.output_audio.delta", { start_ms: 0, end_ms: 200 });
+      expect(state.onStarted).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ["OpenAI accepts it", "session.commentary.appended", { client_event_id: "kyra_initial_greeting" }],
+      ["the receptionist is speaking", "session.output_audio.delta", { start_ms: 0, end_ms: 200 }],
+      ["the caller spoke first", "session.input_transcript.delta", { delta: "Hello, are you open today?", start_ms: 0, end_ms: 900 }],
+    ])("greets only once when %s", async (_name, event, payload) => {
+      const state = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(1_000);
+      state.socket.emit(event, payload);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(greetings(state)).toHaveLength(1);
+    });
+
+    it("greets again when the first greeting was lost, and stops once one is accepted", async () => {
+      const state = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(greetings(state)).toHaveLength(2);
+      state.socket.emit("session.commentary.appended", { client_event_id: "kyra_initial_greeting_2" });
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(greetings(state)).toHaveLength(2);
+    });
+
+    it("stops greeting after three tries, and when the call ends", async () => {
+      const silent = await connectBrowser();
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(greetings(silent)).toHaveLength(3);
+
+      const ended = await connectBrowser();
+      ended.socket.emit("session.closed", { reason: "close_requested" });
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(greetings(ended)).toHaveLength(1);
+      expect(ended.closed).toHaveLength(1);
+    });
+  });
+
   it("answers a delegation with the agent's reply", async () => {
     const { socket, generate } = await setup();
     socket.emit("session.input_transcript.delta", { delta: "Are you open today?", start_ms: 800, end_ms: 1_000 });
