@@ -243,5 +243,9 @@ export async function advanceAgentEvaluation(
       .where(and(eq(agentEvaluationCalls.id, item.id), eq(agentEvaluationCalls.status, "calling"))).returning({ id: agentEvaluationCalls.id });
     if (saved) await removeTestBookings(tx, businessId, run.createdByUserId, facts);
   });
+  console.info(JSON.stringify({
+    event: "evaluation.call_graded", businessId, callId: item.callId, scenario: item.scenarioId, status: outcome.status, verdict: outcome.verdict ?? null,
+    failedChecks: (outcome.checks ?? []).filter((check) => !check.passed).map((check) => check.id),
+  }));
   return await next(1_000);
 }

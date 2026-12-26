@@ -6,6 +6,7 @@ import { detectEmergency, guessLanguage, looksPortuguese, voiceSafetyNotice, typ
 
 import type { ReceptionistAgent } from "../agent";
 import type { CallTransferOutcome } from "../tools";
+import { claimsBooking } from "./bookingClaim";
 import { closingLine, isCallerClosing, isClosingTalk, soundsLikeGoodbye } from "./callerGoodbye";
 import { isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
@@ -88,6 +89,8 @@ export type LiveCallControllerOptions = {
   onEmergency?: (event: { kind: EmergencyKind; callerText: string }) => void;
   /** The text agent keeps failing. Resolves true once a callback request is saved for the team. */
   onAgentUnavailable?: () => Promise<boolean>;
+  /** The call ended with the caller believing in an appointment that was never saved. */
+  onUnsavedBooking?: () => void;
   /** The same ledger the agent's tools write to. */
   actions?: ActionLedger;
   onClose?: (summary: LiveCallSummary) => void;
@@ -131,6 +134,9 @@ const CALLER_INTENT_TERMINAL_QUIET_MS = 600;
 const AUDIO_BURST_GAP_MS = 1_200;
 // Late words arrive in fragments, so save the corrected turn once they settle.
 const TURN_UPDATE_QUIET_MS = 500;
+/** A pause this long after "you're booked" means the sentence is over. */
+const BOOKING_CLAIM_QUIET_MS = 400;
+const MAX_BOOKING_RESCUES = 3;
 const OUTPUT_EVIDENCE_GRACE_MS = 1_500;
 const FICTIONAL_SPEAKER = /(?:^|[\r\n]|[.!?]\s+)\s*(?:caller|assistant|receptionist|cliente|assistente)\s*:/i;
 const NON_SPEECH_TRANSCRIPT = /^\s*(?:\[|\()(?:noise|silence|inaudible|unintelligible|music|background noise|blank audio|ruído|silêncio|música)(?:\]|\))\s*$/i;
@@ -265,6 +271,11 @@ export class LiveCallController {
   private finalQuestionTimer: ReturnType<typeof setTimeout> | undefined;
   private callerIntentTimer: ReturnType<typeof setTimeout> | undefined;
   private callerFarewellFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private bookingClaimTimer: ReturnType<typeof setTimeout> | undefined;
+  private bookingRescues = 0;
+  private readonly rescuedOutputs = new WeakSet<Turn>();
+  /** The caller was told they are booked, nothing is saved, and they haven't been told otherwise. */
+  private unsavedBookingClaim = false;
   private goodbyeSilenceTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupConfirmationTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -835,6 +846,7 @@ export class LiveCallController {
       this.emitFinishedTurns(false);
       if (this.hangupState !== "active") return;
       this.hangUpIfGoodbyeGoesQuiet();
+      this.watchForUnsavedBooking(output);
       if (!output.discarded && FICTIONAL_SPEAKER.test(output.text)) {
         output.discarded = true;
         this.reportUnexpectedSpeech("speaker_label_in_output", startMs);
@@ -1142,6 +1154,71 @@ export class LiveCallController {
     this.options.onDelegation?.(timing);
   }
 
+  /**
+   * The voice model can say "you're booked" without ever asking for the booking.
+   * After times were looked up, a claim with nothing saved behind it is acted on
+   * here, so the caller doesn't leave with an appointment that doesn't exist.
+   */
+  private watchForUnsavedBooking(output: Turn): void {
+    if (!this.options.actions || this.rescuedOutputs.has(output) || !claimsBooking(output.text)) return;
+    clearTimeout(this.bookingClaimTimer);
+    this.bookingClaimTimer = setTimeout(() => void this.rescueUnsavedBooking(output), BOOKING_CLAIM_QUIET_MS);
+  }
+
+  private async rescueUnsavedBooking(output: Turn): Promise<void> {
+    const { actions } = this.options;
+    const input = this.callerInputs.at(-1);
+    const tools = new Set(this.delegations.flatMap((item) => item.tools));
+    // Someone calling about an existing appointment may rightly hear that it is confirmed.
+    if (!actions || !input || !tools.has("findAvailability") || tools.has("lookupAppointmentForChange")) return;
+    if (actions.all().some((action) => action.kind !== "message") || this.pendingAgentTurn) return;
+    if (this.finished || this.hangupState !== "active" || this.bookingRescues >= MAX_BOOKING_RESCUES) return;
+    this.bookingRescues += 1;
+    this.rescuedOutputs.add(output);
+    this.unsavedBookingClaim = true;
+    const rescueId = `booking_rescue_${this.bookingRescues}`;
+    const generation = this.callerGeneration;
+    this.logHangup("live.booking_claim.unsaved", { attempt: this.bookingRescues });
+    // A late delegation for the same words must not book a second time.
+    input.consumed = true;
+    input.consumedAtOffsetMs = this.latestMediaOffsetMs;
+    const agentTurn = new AbortController();
+    this.pendingAgentTurn = agentTurn;
+    let answer: string;
+    try {
+      const result = await this.runAgent([
+        this.delegationPrompt(input),
+        "The voice model just told the caller the appointment is booked, but nothing is saved. If the caller accepted a specific offered time and gave every required detail, check that time and book it now, then confirm it. Otherwise don't book: say it isn't booked yet and ask for the one thing that is missing.",
+      ].join("\n\n"), AbortSignal.any([this.abort.signal, agentTurn.signal]), rescueId, guessLanguage(input.text));
+      answer = result.text.trim().slice(0, MAX_ANSWER_CHARS) || this.unannouncedActions() || UNCONFIRMED_ACTION_ANSWER;
+    } catch (error) {
+      if (agentTurn.signal.aborted || this.abort.signal.aborted) {
+        void this.announceDroppedActions(rescueId);
+        return;
+      }
+      this.logHangup("live.booking_claim.rescue_failed", { errorCode: safeProviderCode(error) });
+      answer = this.unannouncedActions() ?? UNCONFIRMED_ACTION_ANSWER;
+    } finally {
+      if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
+    }
+    if (this.finished || this.hangupState !== "active" || generation !== this.callerGeneration) {
+      void this.announceDroppedActions(rescueId);
+      return;
+    }
+    this.logHangup("live.booking_claim.resolved", { booked: actions.all().some((action) => action.kind !== "message") });
+    this.unsavedBookingClaim = false;
+    this.sendCommentary(answer, rescueId, "booking_rescue");
+    actions.markAnnounced();
+  }
+
+  private async reportUnsavedBooking(): Promise<void> {
+    // A save that was still running when the caller left counts.
+    await this.options.actions?.idle();
+    if (this.options.actions?.all().some((action) => action.kind !== "message")) return;
+    this.logHangup("live.booking_claim.left_unsaved", {});
+    this.options.onUnsavedBooking?.();
+  }
+
   private unannouncedActions(): string | undefined {
     const ledger = this.options.actions;
     const pending = ledger?.unannounced() ?? [];
@@ -1333,7 +1410,9 @@ export class LiveCallController {
     clearTimeout(this.callerIntentTimer);
     clearTimeout(this.callerFarewellFallbackTimer);
     clearTimeout(this.goodbyeSilenceTimer);
+    clearTimeout(this.bookingClaimTimer);
     this.clearOutputEvidenceTimers();
+    if (this.unsavedBookingClaim) void this.reportUnsavedBooking();
     this.abort.abort();
     this.socket?.close({ code: 1000, reason: "session finished" });
     this.emitTurnUpdates();

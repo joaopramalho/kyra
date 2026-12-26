@@ -40,6 +40,7 @@ function createController(options: {
   onHumanTransfer?: () => Promise<"submitted" | "unavailable">;
   onAgentUnavailable?: () => Promise<boolean>;
   actions?: ActionLedger;
+  onUnsavedBooking?: () => void;
   onEmergency?: (event: { kind: string; callerText: string }) => void;
   generateResult?: {
     text: string;
@@ -1049,6 +1050,64 @@ describe("what the tools saved", () => {
     await vi.waitFor(() => expect(state.generate).toHaveBeenCalledTimes(2));
     expect(state.generate).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: expect.stringContaining(`Already saved in this call, confirmed by the system. Don't do these again:\n- ${confirmation}`) }));
     state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+});
+
+describe("a booking the voice model only claims", () => {
+  const booking = { kind: "booked" as const, startsAt: "2026-12-29T15:00:00.000Z" };
+  const claim = "Great, you're booked for Tuesday at 10.";
+  /** Times were looked up, then the caller accepted one and the voice model never delegated. */
+  async function acceptWithoutDelegating(options: Parameters<typeof setup>[0] = {}, tool = "findAvailability") {
+    const actions = new ActionLedger("America/New_York");
+    const state = await setup({ actions, toolNames: [tool], ...options });
+    vi.useFakeTimers();
+    state.socket.emit("session.input_transcript.delta", { delta: "What times do you have?", start_ms: 800, end_ms: 1_000 });
+    state.socket.emit("session.delegation.created", { delegation: { id: "times" }, offset_ms: 900 });
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state.generate).toHaveBeenCalledOnce();
+    state.socket.emit("session.input_transcript.delta", { delta: "Ten works for me.", start_ms: 9_000, end_ms: 9_500 });
+    return { ...state, actions };
+  }
+  const says = (state: { socket: { emit: (type: string, event: unknown) => unknown } }, delta: string, at: number) =>
+    state.socket.emit("session.output_transcript.delta", { delta, start_ms: at, end_ms: at + 500 });
+
+  it("books it for real and tells the caller, once", async () => {
+    const state = await acceptWithoutDelegating();
+    state.generate.mockImplementation((async () => { await state.actions.run(Promise.resolve(), () => booking); return { text: "You're booked for Tuesday at 10 AM.", steps: [] }; }) as never);
+    says(state, claim, 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state.generate).toHaveBeenCalledTimes(2);
+    expect(state.generate).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: expect.stringContaining("nothing is saved") }));
+    expect(state.socket.sent).toContainEqual(expect.objectContaining({ event_id: "booking_rescue_1", content: "You're booked for Tuesday at 10 AM." }));
+    says(state, " You're booked for Tuesday at 10 AM.", 12_500);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(state.generate).toHaveBeenCalledTimes(2);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+  });
+
+  it("alerts the team when the caller leaves before it is fixed", async () => {
+    const onUnsavedBooking = vi.fn();
+    const state = await acceptWithoutDelegating({ onUnsavedBooking });
+    state.generate.mockImplementation((() => new Promise(() => undefined)) as never);
+    says(state, claim, 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    state.socket.emit("session.closed", { reason: "remote_hangup" });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(onUnsavedBooking).toHaveBeenCalledOnce();
+  });
+
+  it("leaves a confirmed existing appointment and an ordinary offer alone", async () => {
+    const lookup = await acceptWithoutDelegating({}, "lookupAppointmentForChange");
+    says(lookup, "Your appointment is confirmed for Tuesday.", 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(lookup.generate).toHaveBeenCalledOnce();
+    lookup.socket.emit("session.closed", { reason: "remote_hangup" });
+    vi.useRealTimers();
+    const offer = await acceptWithoutDelegating();
+    says(offer, "What address should I use for the visit?", 10_000);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(offer.generate).toHaveBeenCalledOnce();
+    offer.socket.emit("session.closed", { reason: "remote_hangup" });
   });
 });
 

@@ -162,3 +162,9 @@ The existing direct SIP path preserves native full-duplex audio, low latency and
 - Our own records decide what they can prove: that the receptionist answered, booked once, saved the address, and ended the call. A text model grades the rest. A failed record check always fails the call.
 - The calls cost OpenAI time. They don't use the client's minutes and stay out of the lead counts. They do send the usual booking and alert emails, and leave any message taken in the client's inbox. Bookings are cancelled after grading.
 - A run lives in one worker process. If the worker restarts, the call in progress ends as "interrupted" and the run goes on.
+
+The recorded caller has a fictional caller ID, as a phone caller would. The worker logs `evaluation.call_graded` with the verdict and the failed checks, never what was said.
+
+## Bookings the voice model only claims
+
+GPT-Live can say "you're booked" without delegating, so nothing is saved. After times were looked up, `LiveCallController` checks such a claim against the action ledger. With nothing saved, it logs `live.booking_claim.unsaved` and has the text agent book the visit or ask for what is missing. If the call ends first, the team gets an urgent callback request (`live.booking_claim.left_unsaved`). The phrases are in `packages/agent-core/src/live/bookingClaim.ts`.

@@ -17,6 +17,10 @@ const TURN_GAP_MS = 1_300;
 const BREATH_MS = 300;
 /** Asks again what to say when nothing at all has happened for this long. */
 const NUDGE_MS = 12_000;
+/** Looks again this soon after choosing to wait, in case the receptionist was already done. */
+const RECONSIDER_MS = 5_000;
+/** Time for the session to confirm it closed, so the receptionist's side records a normal ending. */
+const CLOSE_MS = 3_000;
 /** How far into the receptionist's reply an interruption starts. */
 const INTERRUPT_AFTER_MS = 1_200;
 /** Time for the receptionist to say goodbye back before the caller hangs up. */
@@ -78,6 +82,7 @@ export class RecordedCaller {
   private wentQuiet = false;
   private decidedAt = 0;
   private picking = false;
+  private waited = false;
   private pickFailures = 0;
 
   constructor(private readonly options: {
@@ -130,7 +135,11 @@ export class RecordedCaller {
     this.ended = true;
     clearInterval(this.timer);
     if (endedBecause !== "receptionist_or_network") try { this.options.socket.send({ type: "session.close" }); } catch { /* Already gone. */ }
-    try { this.options.socket.close(); } catch { /* Already gone. */ }
+    const close = () => { try { this.options.socket.close(); } catch { /* Already gone. */ } };
+    if (this.startedAt && endedBecause !== "receptionist_or_network") {
+      const timer = setTimeout(close, CLOSE_MS);
+      this.options.socket.on("session.closed", () => { clearTimeout(timer); close(); });
+    } else close();
     this.finish({ durationSeconds: this.startedAt ? Math.round((this.now() - this.startedAt) / 1000) : 0, endedBecause, transcript: this.transcript.map((turn) => ({ ...turn, text: turn.text.trim() })).filter((turn) => turn.text) });
   }
 
@@ -210,7 +219,7 @@ export class RecordedCaller {
       return;
     }
     const heardMore = this.receptionistUntil > this.decidedAt;
-    if (this.picking || !heardMore && now < this.decidedAt + NUDGE_MS) return;
+    if (this.picking || !heardMore && now < this.decidedAt + (this.waited ? RECONSIDER_MS : NUDGE_MS)) return;
     if (this.lines >= MAX_LINES) return this.end("caller_failed");
     void this.pickLine(now);
   }
@@ -218,6 +227,7 @@ export class RecordedCaller {
   private async pickLine(now: number): Promise<void> {
     this.picking = true;
     this.decidedAt = now;
+    this.waited = false;
     const heardUntil = this.receptionistUntil;
     try {
       const line = await this.options.pick({
@@ -230,6 +240,7 @@ export class RecordedCaller {
       // The receptionist went on talking meanwhile, so listen to that first.
       if (this.ended || this.receptionistUntil !== heardUntil) return;
       if (line) this.play(line);
+      else this.waited = true;
     } catch {
       this.pickFailures += 1;
       if (this.pickFailures >= 3) this.end("caller_failed");

@@ -19,6 +19,9 @@ function logFailure(businessId: string, scenario: string, error: unknown): void 
   console.error(JSON.stringify({ event: "evaluation.call_failed", businessId, scenario, message: redactOtelExceptionText(cause instanceof Error ? cause.message : String(cause)) }));
 }
 
+/** The number the recorded caller also says out loud. Reserved for fiction, so nobody has it. */
+const CALLER_PHONE = "+13055550188";
+
 /** The recordings sit next to `src`, and next to `dist` in the built image. */
 export function loadEvaluationClips(): Map<EvaluationClipId, Buffer> {
   const folder = ["../evaluation-audio/", "../../evaluation-audio/"].map((path) => fileURLToPath(new URL(path, import.meta.url))).find(existsSync);
@@ -33,7 +36,7 @@ export function loadEvaluationClips(): Map<EvaluationClipId, Buffer> {
 /**
  * Puts a recorded customer through to a client's receptionist. It takes the
  * browser-call path without a browser: same instructions, tools and hangup,
- * but no phone line, so the only cost is OpenAI's.
+ * and a caller ID as on a real call, but no phone line, so the only cost is OpenAI's.
  */
 export function createEvaluationCaller(input: {
   domain: DomainContext;
@@ -57,7 +60,7 @@ export function createEvaluationCaller(input: {
       try {
         const call = await startLiveWebCall(input.domain, { businessId, sessionId, widgetId: "agent-evaluation", billable: false, maxDurationMs: maxSeconds * 1000, sessionPurpose: "evaluation" });
         callId = call.callId;
-        await input.attach({ sessionId, businessId, callId, conversationId: call.conversationId, channel: "web_voice", maxDurationMs: maxSeconds * 1000 });
+        await input.attach({ sessionId, businessId, callId, conversationId: call.conversationId, channel: "web_voice", callerPhone: CALLER_PHONE, maxDurationMs: maxSeconds * 1000 });
       } catch (error) {
         logFailure(businessId, scenario.id, error);
         caller.hangUp("caller_failed");

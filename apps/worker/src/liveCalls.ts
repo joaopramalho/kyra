@@ -273,7 +273,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; /** Whethe
     };
 
     // Saved without the AI, for when it can't take the message itself.
-    const saveFollowUp = async (kind: "emergency" | "unavailable", message: string) => {
+    const saveFollowUp = async (kind: "emergency" | "unavailable" | "unsaved_booking", message: string) => {
       await withRetry(async () => await takeMessageForStaff(input.domain, {
         ...call,
         message,
@@ -353,6 +353,9 @@ export function createLiveCallHandler(input: { domain: DomainContext; /** Whethe
       },
       onEmergency: ({ kind, callerText }) => {
         void saveFollowUp("emergency", `Possible emergency (${kind.replace("_", " ")}). The caller said: "${callerText.slice(0, 300)}"`).catch(logError(request.sessionId, "emergency alert failed"));
+      },
+      onUnsavedBooking: () => {
+        void saveFollowUp("unsaved_booking", "This caller may think they have an appointment, but none was saved. Please call them back to set the time.").catch(logError(request.sessionId, "unsaved booking alert failed"));
       },
       onAgentUnavailable: async () => {
         // Without a number nobody could call back, so don't let the AI promise it.

@@ -29,7 +29,7 @@ function setup(scenarioId: string, pick = vi.fn(async (): Promise<EvaluationClip
     }
   };
   const played = (id: EvaluationClipId) => audio().filter((byte) => byte === ids.indexOf(id) + 1).length;
-  return { caller, pick, sent, emit, say, audio, played };
+  return { caller, pick, sent, emit, say, audio, played, socket };
 }
 
 describe("RecordedCaller", () => {
@@ -75,7 +75,7 @@ describe("RecordedCaller", () => {
     await say("Let me check.", 1_000);
     await vi.advanceTimersByTimeAsync(2_000);
     answer(null);
-    await vi.advanceTimersByTimeAsync(5_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     expect(pick).toHaveBeenCalledTimes(1);
     await say("I have nine o'clock.", 1_000);
     await vi.advanceTimersByTimeAsync(1_500);
@@ -148,5 +148,24 @@ describe("RecordedCaller", () => {
     const started = caller.start();
     listeners.get("error")!(new Error("Could not connect", { cause: new Error("Unexpected server response: 401") }) as never);
     await expect(started).rejects.toMatchObject({ code: "provider_refused" });
+  });
+
+  it("answers soon after waiting for nothing, and lets the session confirm the hangup", async () => {
+    const pick = vi.fn(async (): Promise<EvaluationClipId | null> => "goodbye").mockResolvedValueOnce(null);
+    const { caller, say, emit, socket } = setup("price_question", pick);
+    await caller.start();
+    await say("Hello!", 1_000);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await say("Anything else?", 1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(pick).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(pick).toHaveBeenCalledTimes(2);
+    await say("Goodbye!", 1_000);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await caller.finished).toMatchObject({ endedBecause: "caller_hung_up" });
+    expect(socket.close).not.toHaveBeenCalled();
+    emit("session.closed");
+    expect(socket.close).toHaveBeenCalledOnce();
   });
 });

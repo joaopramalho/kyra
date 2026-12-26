@@ -39,7 +39,7 @@ it("puts the receptionist on an unbilled call and hands back the result once", a
   const { caller, attach, listeners } = setup();
   expect(await caller.placeCall({ businessId: "b", scenario, maxSeconds: 60 })).toEqual({ callId: "call_1" });
   expect(domain.startLiveWebCall).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sessionId: "live_1", billable: false, sessionPurpose: "evaluation" }));
-  expect(attach).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "live_1", callId: "call_1", channel: "web_voice" }));
+  expect(attach).toHaveBeenCalledWith(expect.objectContaining({ sessionId: "live_1", callId: "call_1", channel: "web_voice", callerPhone: "+13055550188" }));
   expect(caller.readCall("call_1")).toEqual({ state: "pending" });
   expect(caller.readCall("another")).toEqual({ state: "lost" });
   listeners.get("session.closed")!({} as never);
