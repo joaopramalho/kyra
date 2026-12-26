@@ -3,7 +3,7 @@ import { reportServerError } from "./error-reporting";
 import { eq } from "drizzle-orm";
 
 import { users, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { accountSuspendedError, isTenantSuspended, requireBusinessMembership, resolveLmcPilotPageAccess } from "@lobbystack/domain";
+import { accountSuspendedError, isLmcPilotSetupRequired, isTenantSuspended, requireBusinessMembership, resolveLmcPilotPageAccess } from "@lobbystack/domain";
 import {
   hasPilotDashboardCapability,
   isPilotMode,
@@ -149,17 +149,22 @@ export async function activeBusinessIdForUser(userId: string): Promise<string | 
   });
 }
 
-/** The signed-in user and the business the request targets, for domain calls that open their own transaction. */
+/**
+ * "calendar_connect" is "integrations" plus the owner of a client that was never
+ * activated: activation needs their calendar, and capabilities start with activation.
+ */
+type PilotCapabilityRequirement = PilotDashboardCapability | "home" | "calendar_connect";
+
 async function requirePilotDashboardCapability(
   session: NonNullable<Session>,
   businessId: string,
-  capability?: PilotDashboardCapability | "home",
+  requested?: PilotCapabilityRequirement,
 ): Promise<void> {
-  if (!capability || !isPilotMode(process.env)) return;
-  const access = await resolveLmcPilotPageAccess(
-    { database: getAppDatabase().db, authDatabase: getDatabase("lobbystack_auth").db },
-    session.user.id,
-  );
+  if (!requested || !isPilotMode(process.env)) return;
+  const context = { database: getAppDatabase().db, authDatabase: getDatabase("lobbystack_auth").db };
+  if (requested === "calendar_connect" && await activeBusinessIdForUser(session.user.id) === businessId && await isLmcPilotSetupRequired(context, session.user.id)) return;
+  const capability = requested === "calendar_connect" ? "integrations" : requested;
+  const access = await resolveLmcPilotPageAccess(context, session.user.id);
   if (
     !access ||
     access.tenantId !== businessId ||
@@ -171,6 +176,7 @@ async function requirePilotDashboardCapability(
   }
 }
 
+/** The signed-in user and the business the request targets, for domain calls that open their own transaction. */
 export async function requireOperatorBusiness(
   request: Request,
   options: { pilotCapability?: PilotDashboardCapability } = {},
@@ -189,7 +195,7 @@ export async function withOperatorTransaction<T>(
   callback: (input: { session: NonNullable<Session>; businessId: string; tx: DatabaseTransaction }) => Promise<T>,
   options: {
     minimumRole?: "viewer" | "scheduler" | "business_admin" | "business_owner";
-    pilotCapability?: PilotDashboardCapability | "home";
+    pilotCapability?: PilotCapabilityRequirement;
   } = {},
 ): Promise<T> {
   const session = await requireApiSession(request);

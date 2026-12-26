@@ -42,7 +42,7 @@ export async function GET(request: Request) {
     if (session.user.id !== verified.userId) return NextResponse.json({ error: "Google OAuth state belongs to another user." }, { status: 403 });
     const authorizationUrl = new URL(request.url);
     authorizationUrl.searchParams.set("businessId", verified.businessId);
-    await withOperatorTransaction(new Request(authorizationUrl, { headers: request.headers, method: "GET" }), async () => undefined, { minimumRole: "business_admin", pilotCapability: "integrations" });
+    await withOperatorTransaction(new Request(authorizationUrl, { headers: request.headers, method: "GET" }), async () => undefined, { minimumRole: "business_admin", pilotCapability: "calendar_connect" });
     // Authenticated dimensions, counted once per request, before consumption or
     // the provider exchange.
     const identityRate = await enforceCalendarOAuthRateLimits(

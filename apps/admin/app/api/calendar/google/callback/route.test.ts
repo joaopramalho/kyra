@@ -106,6 +106,6 @@ it.each(["success", "error"] as const)("returns the pilot callback to integratio
 it("authorizes the tenant integration capability before consuming OAuth state", async () => {
   const state = createCalendarOAuthState({ userId: "user-1", businessId: "business" });
   await GET(callback(state));
-  expect(mocks.authorize).toHaveBeenCalledWith(expect.any(Request), expect.any(Function), { minimumRole: "business_admin", pilotCapability: "integrations" });
+  expect(mocks.authorize).toHaveBeenCalledWith(expect.any(Request), expect.any(Function), { minimumRole: "business_admin", pilotCapability: "calendar_connect" });
   expect(mocks.authorize.mock.invocationCallOrder[0]).toBeLessThan(mocks.consume.mock.invocationCallOrder[0]!);
 });
