@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 
-import { contacts, conversationSessions, conversations, enqueueOutbox, messages, phoneNumbers, providerEvents, smsConsentEvents, withBusinessTransaction, type Database } from "@lobbystack/db";
+import { contacts, conversationSessions, conversations, enqueueOutbox, messages, phoneNumbers, providerEvents, smsConsentEvents, withBusinessTransaction, type Database,type DatabaseTransaction } from "@lobbystack/db";
 import { isTerminalTwilioMessageStatus, mapTwilioStatusToMessageStatus, normalizeTwilioMessageStatus, shouldApplyMessageStatusTransition } from "@lobbystack/shared";
 
 import type { DomainContext } from "./context";
@@ -12,6 +12,7 @@ import { requireBusinessAdmin, requireBusinessMembership } from "../authz";
 import { recordImpliedConsent } from "./assistant/missedCalls";
 import { loadAssistantSettings } from "./assistant/settings";
 import { isTenantCapabilityEnabled } from "./tenant-capabilities";
+import { isTenantSuspended } from "./tenant-billing";
 
 export type InboundSmsMedia = { url: string; contentType: string };
 export const MAX_INBOUND_MEDIA = 10;
@@ -60,6 +61,11 @@ export function classifySmsKeywordReply(input: { body: string; optOutType?: stri
   return null;
 }
 
+/** The whole message, because a suspended client can't open the inbox to read it. */
+export async function alertSuspendedSms(tx: DatabaseTransaction, input: { businessId: string; messageId: string; from: string; body: string; attachments?: number }): Promise<void> {
+  await queueOperatorAlertInTransaction(tx, { businessId: input.businessId, eventKind: "pausedSms", eventKey: `pausedSms:${input.messageId}`, subject: `New text from ${input.from}`, body: `From: ${input.from}\nMessage: ${input.body.trim() || "(no text)"}${input.attachments ? `\nAttachments: ${input.attachments}` : ""}` });
+}
+
 export async function receiveInboundSms(
   context: DomainContext,
   input: { businessId: string; providerMessageId: string; from: string; to: string; body: string; payload: Record<string, unknown>; media?: InboundSmsMedia[] },
@@ -102,6 +108,9 @@ export async function receiveInboundSms(
       await tx.update(contacts).set({ smsConsentStatus: consentUpdate.status, smsConsentSource: consentUpdate.source, smsConsentUpdatedAt: now, updatedAt: now }).where(and(eq(contacts.id, contact.id), eq(contacts.businessId, input.businessId)));
       await tx.insert(smsConsentEvents).values({ businessId: input.businessId, contactId: contact.id, phone: input.from, recipientType: "contact", action: consentUpdate.status === "opted_out" ? "opted_out" : "resubscribed", source: consentUpdate.source });
     }
+    // Before the texting switch: a suspended client is told about the message even with texting off.
+    const suspended = await isTenantSuspended(tx, input.businessId);
+    if (suspended && keywordReply === null && !consentUpdate && !contact.operatorBlockedAt) await alertSuspendedSms(tx, { businessId: input.businessId, messageId: message.id, from: input.from, body: input.body, attachments: media.length });
     if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) {
       await tx.update(providerEvents).set({ status: "processed", updatedAt: new Date() }).where(eq(providerEvents.id, providerEvent.id));
       return { messageId: message.id, duplicate: false };
@@ -115,7 +124,7 @@ export async function receiveInboundSms(
       }
     }
     if (media.length) await enqueueOutbox(tx, { topic: "sms.ingestMedia", businessId: input.businessId, aggregateType: "message", aggregateId: message.id, dedupeKey: `message:${message.id}:media`, payload: { messageId: message.id } });
-    if (!optedOut && keywordReply === null && !consentUpdate) {
+    if (!suspended && !optedOut && keywordReply === null && !consentUpdate) {
       const settings = await loadAssistantSettings(tx, input.businessId);
       const assistantAnswers = settings.smsAiEnabled && conversation.automationState === "ai_active";
       if (assistantAnswers) {

@@ -89,7 +89,7 @@ it("sends a new request every time a client is paused", async () => {
 });
 
 const setup = {
-  readiness: { tenantId: "a", voiceEnabled: false, status: "draft", onboardingStage: "draft", canActivate: false, calendar: null, checks: { draft: true, verifiedOwner: false, calendarAuthorized: false, calendarSelected: false, calendarFresh: false, senderConfigured: true } },
+  readiness: { tenantId: "a", voiceEnabled: false, status: "draft", onboardingStage: "draft", canActivate: false, calendar: null, checks: { paid: true, draft: true, verifiedOwner: false, calendarAuthorized: false, calendarSelected: false, calendarFresh: false, senderConfigured: true } },
   ownerEmail: "o@example.invalid", phoneAssigned: false, limitsConfigured: false, senderEmail: "desk@example.invalid", checklist: { paymentConfirmed: true },
 };
 

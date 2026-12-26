@@ -3,6 +3,7 @@ import { z } from "zod";
 import { listManagedClientBoard, readManagedLmcDraft } from "@lobbystack/domain";
 
 import { ManagedClientForm } from "@/components/managed-client-form";
+import { QuickCheckout } from "@/components/operator/client-billing";
 import { TemplatePicker } from "@/components/operator/template-picker";
 import { PageHeader } from "@/components/page-header";
 import { getAppDatabase } from "@/lib/api-helpers";
@@ -31,6 +32,8 @@ export default async function NewManagedClientPage({ searchParams }: { searchPar
   return (
     <div className="flex flex-col gap-8">
       <PageHeader description={translateInternal(locale, "form.newDescription")} title={translateInternal(locale, "form.newTitle")} />
+      <QuickCheckout />
+      <h2 className="type-section-title">{translateInternal(locale, "billing.fullTitle")}</h2>
       <TemplatePicker clients={options} value={value} />
       <ManagedClientForm approvedSender={getManagedActivationEnvironment().senderEmail} key={value || "blank"} {...(initial ? { initial } : {})} />
     </div>

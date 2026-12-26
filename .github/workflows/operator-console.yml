@@ -43,7 +43,7 @@ jobs:
         export LMC_SIGNING_SECRET="$(openssl rand -hex 32)"
         export RESEND_API_KEY="re_$(openssl rand -hex 12)"
         export RESEND_WEBHOOK_SECRET="whsec_$(openssl rand -base64 24)"
-        bash scripts/e2e-local.sh -- e2e/operator-console.e2e.ts
+        bash scripts/e2e-local.sh -- e2e/operator-console.e2e.ts e2e/client-billing.e2e.ts
     - uses: actions/upload-artifact@v4
       if: ${{ always() }}
       with:

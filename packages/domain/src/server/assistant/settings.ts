@@ -5,6 +5,7 @@ import { isServiceTier, tierAllows, type AssistantFeature, type ServiceTier } fr
 
 import type { DomainContext } from "../context";
 import { requireBusinessAdmin, requireBusinessMembership, requirePlatformAdmin } from "../../authz";
+import { isTenantSuspended } from "../tenant-billing";
 import { queueCallRoutingInTransaction } from "./routing";
 
 export class TierRequiredError extends Error {
@@ -93,6 +94,13 @@ function fromRow(row: typeof assistantSettings.$inferSelect): AssistantSettings 
 
 /** Runs inside the caller's business transaction, so RLS scopes the read. */
 export async function loadAssistantSettings(tx: DatabaseTransaction, businessId: string): Promise<AssistantSettings> {
+  const settings = await readAssistantSettings(tx, businessId);
+  // While the account is suspended nothing is answered or sent for the business; the owner gets every lead instead.
+  return await isTenantSuspended(tx, businessId) ? { ...settings, missedCallTextEnabled: false, smsAiEnabled: false, voiceCallbackEnabled: false } : settings;
+}
+
+/** What the business chose, whatever its account is doing now. */
+async function readAssistantSettings(tx: DatabaseTransaction, businessId: string): Promise<AssistantSettings> {
   const row = (await tx.select().from(assistantSettings).where(eq(assistantSettings.businessId, businessId)).limit(1))[0];
   return row ? fromRow(row) : defaultAssistantSettings(businessId);
 }
@@ -112,7 +120,7 @@ export async function loadBusinessBasics(tx: DatabaseTransaction, businessId: st
 export async function getAssistantSettings(context: DomainContext, input: { userId: string; businessId: string }): Promise<AssistantSettings> {
   return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: "operator" }, async (tx) => {
     await requireBusinessMembership(tx, input);
-    return await loadAssistantSettings(tx, input.businessId);
+    return await readAssistantSettings(tx, input.businessId);
   });
 }
 
@@ -198,7 +206,7 @@ export async function updateAssistantSettings(context: DomainContext, input: { u
   return await withBusinessTransaction(context.db, { userId: input.userId, businessId: input.businessId, actorType: "operator" }, async (tx) => {
     await requireBusinessAdmin(tx, input);
     if (PLATFORM_ONLY_FIELDS.some((field) => patch[field] !== undefined)) await requirePlatformAdmin(tx, input.userId);
-    const current = await loadAssistantSettings(tx, input.businessId);
+    const current = await readAssistantSettings(tx, input.businessId);
     const next = { ...current, ...patch };
     if (next.contactWindowStartMinutes >= next.contactWindowEndMinutes) throw new AssistantInputError("The contact window must start before it ends.");
     const { businessId: _ignored, ...values } = next;

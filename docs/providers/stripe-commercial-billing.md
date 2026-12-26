@@ -1,6 +1,30 @@
 # Commercial billing and affiliate operations
 
-This runbook describes the manually operated Stripe commercial billing flow. It does not grant tenant access or change operational entitlements. Tenant usage billing remains a separate system.
+This runbook describes the manually operated Stripe commercial billing flow. Private offers don't grant tenant access. A checkout sent from a client's page does decide it: see [Billing status](#billing-status). Tenant usage billing remains a separate system.
+
+## Billing status
+
+A platform admin sends a checkout from `/internal/clients/new` (name, email, setup fee, monthly fee) or from a client's **Setup** tab. This creates the prices and a Stripe Payment Link that can be paid once, with `tenant_id` in its metadata, and emails it. The console waits for payment and updates itself.
+
+| `tenant_billing.status` | Meaning |
+| --- | --- |
+| No row | Not billed this way. Nothing is blocked. |
+| `pending` | The checkout is unpaid. The client can't be activated. |
+| `active` | Paid. The client still has to pass the setup checklist before calls are answered. |
+| `suspended` | A monthly payment failed, or the subscription ended. Blocked at once. |
+
+`POST /api/webhooks/stripe` is the only thing that changes the status after a checkout is sent. It verifies the signature, skips event ids it has already handled, then reads the subscription from Stripe and applies what Stripe says now, so late and out-of-order events converge. There is no return page of ours: Stripe shows its own confirmation.
+
+While a client is suspended:
+
+- The dashboard, its API, `/api/v1` and MCP return 402 `account_suspended`. Only `/payment-required`, billing and account routes open.
+- Calls are refused, not forwarded. The caller is saved and emailed to the owner first; if that fails, the webhook returns 503 so the event is delivered again.
+- Texts, website chats, website leads and email leads are saved and emailed in full, whatever the owner's alert preferences. If nobody has accepted the invitation yet, they go to the billing email.
+- A caller who hides their number can only be reported without one.
+
+After a failed payment, the owner gets one email with a link to `/payment-required`, which opens a new Customer Portal session, and Stripe's own invoice link. `invoice.paid` turns the client back on. A canceled subscription needs a new checkout.
+
+The Customer Portal must be configured in Stripe, in test mode and in live mode separately. Register these events: `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `checkout.session.expired`, `invoice.paid`, `invoice.payment_failed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, plus the refund and dispute events below.
 
 ## Custom offers and checkout
 
@@ -53,6 +77,6 @@ Admin operations require the existing superadmin session and MFA gate. Offer, pr
 
 ## Scope and limitations
 
-Plans and offers are USD. Tax treatment, invoicing policy, dunning, chargeback response, and the actual payout transfer remain operator responsibilities. Tenant provisioning and association are manual. This MVP does not provision services, deploy Railway resources, provision Twilio, automate payouts, or suspend services. Subscription MRR is a current active-subscription snapshot, not revenue recognition.
+Plans and offers are USD. Tax treatment, invoicing policy, dunning, chargeback response, and the actual payout transfer remain operator responsibilities. For private offers, tenant provisioning and association are manual, and an unpaid invoice doesn't suspend the client. Nothing here deploys Railway resources, provisions Twilio, or automates payouts. Subscription MRR is a current active-subscription snapshot, not revenue recognition.
 
 Migration `0085_commercial_stripe.sql` is additive and registered in the raw migration list. This audit did not apply it. A rollout still requires a separately planned deployment and migration. Keep the tables and records on application rollback; dropping them would erase billing, webhook-idempotency, audit, and commission history.

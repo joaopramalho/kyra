@@ -16,7 +16,7 @@ export type SmtpConfig = {
   replyTo?: string;
 };
 
-type TemplateName = "existing_account" | "verify_email" | "password_reset" | "invitation" | "operator_alert" | "feedback_submission" | "onboarding_followup";
+type TemplateName = "existing_account" | "verify_email" | "password_reset" | "invitation" | "operator_alert" | "feedback_submission" | "onboarding_followup" | "billing_checkout" | "account_suspended";
 
 export class SmtpEmailProvider {
   private readonly transporter: Transporter;
@@ -175,11 +175,41 @@ function templateHtml(template: TemplateName, subject: string, variables: Record
     case "operator_alert":
     case "feedback_submission":
       return [heading(subject), messageBlock(templateBody(template, variables))];
+    case "billing_checkout":
+      return url ? [
+        heading("Your payment link"),
+        paragraph(`${variables.name ? `Hi ${variables.name}, here` : "Here"} is the link to start your ${brand.name} plan.`),
+        messageBlock(checkoutTerms(variables)),
+        button("Pay securely", url),
+        note("The payment page is run by Stripe. The link works for one payment. If you weren't expecting this email, you can ignore it."),
+        fallbackLink("Or open this link:", url),
+      ] : undefined;
+    case "account_suspended": {
+      const invoiceUrl = webUrl(variables.invoiceUrl);
+      return url ? [
+        heading("Your account is suspended"),
+        paragraph(suspensionReason(variables)),
+        paragraph(suspensionEffect),
+        button("Fix the payment", url),
+        ...(invoiceUrl ? [fallbackLink("You can also pay the open invoice without signing in:", invoiceUrl)] : []),
+        fallbackLink("Or open this link:", url),
+      ] : undefined;
+    }
     // A personal note from the founder reads as one only in plain text.
     case "onboarding_followup":
       return undefined;
   }
 }
+
+const checkoutTerms = (variables: Record<string, string>) => [
+  ...(variables.setup ? [`Setup (one time): ${variables.setup}`] : []),
+  `Monthly plan: ${variables.monthly ?? ""}`,
+  `Due today: ${variables.today ?? ""}, plus any tax`,
+].join("\n");
+const suspensionReason = (variables: Record<string, string>) => variables.reason === "canceled"
+  ? `Your ${brand.name} subscription was canceled, so your account is suspended.`
+  : `Your monthly ${brand.name} payment didn't go through, so your account is suspended. It is unlocked as soon as the payment is made.`;
+const suspensionEffect = "Until then, the receptionist doesn't answer and your dashboard is locked. We'll email you every new lead that comes in, so you can reply yourself.";
 
 function templateBody(template: TemplateName, variables: Record<string, string>): string {
   switch (template) {
@@ -203,6 +233,10 @@ function templateBody(template: TemplateName, variables: Record<string, string>)
       return variables.body ?? `${brand.name} dashboard feedback`;
     case "onboarding_followup":
       return onboardingFollowupBody(variables);
+    case "billing_checkout":
+      return `${variables.name ? `Hi ${variables.name}, here` : "Here"} is the link to start your ${brand.name} plan.\n\n${checkoutTerms(variables)}\n\nPay securely with Stripe: ${variables.url ?? ""}\n\nThe link works for one payment. If you weren't expecting this email, you can ignore it.`;
+    case "account_suspended":
+      return `${suspensionReason(variables)}\n\n${suspensionEffect}\n\nFix the payment: ${variables.url ?? ""}${variables.invoiceUrl ? `\n\nPay the open invoice without signing in: ${variables.invoiceUrl}` : ""}`;
   }
 }
 

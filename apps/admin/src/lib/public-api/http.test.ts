@@ -12,6 +12,7 @@ vi.mock("@lobbystack/domain", async () => ({
   ...(await import("../../../../../packages/domain/src/server/publicApi/errors")),
   ...(await import("../../../../../packages/domain/src/server/publicApi/apiKeys")),
   ...(await import("../../../../../packages/domain/src/server/publicApi/idempotency")),
+  readTenantSuspended: vi.fn(async () => false),
   ...domain,
 }));
 
@@ -29,6 +30,16 @@ function request(path: string, init: RequestInit & { headers?: Record<string, st
 
 describe("v1 request pipeline", () => {
   beforeEach(() => { vi.clearAllMocks(); });
+
+  it("refuses a suspended client's key before running anything", async () => {
+    const handler = vi.fn();
+    const isSuspended = vi.fn(async () => true);
+    const response = await handleApiRequest(request("/contacts", { headers: { authorization: "Bearer lsk_x" } }), "listContacts", handler, { resolveKey: async () => key, rateLimit: allow, isSuspended });
+    expect(response.status).toBe(402);
+    expect(await response.json()).toMatchObject({ error: { code: "account_suspended" } });
+    expect(isSuspended).toHaveBeenCalledWith(businessA);
+    expect(handler).not.toHaveBeenCalled();
+  });
 
   it("rejects a missing key with 401 and the v1 error shape", async () => {
     const response = await handleApiRequest(request("/contacts"), "listContacts", async () => ({ body: {} }), { resolveKey: async () => key, rateLimit: allow });

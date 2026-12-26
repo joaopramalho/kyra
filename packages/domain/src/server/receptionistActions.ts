@@ -245,14 +245,16 @@ const UNANSWERED_REASONS = {
   usage_limit: "The monthly call limit was reached, so the call wasn't answered.",
   concurrent_limit: "As many calls as your plan allows at once were already in progress, so the call wasn't answered.",
   technical_problem: "A technical problem stopped the call from being answered.",
+  account_suspended: "Your account is suspended, so the receptionist didn't answer.",
 } as const;
 
 /** Leaves a record and an alert for a call that LMC turned away or couldn't answer. */
-export async function recordUnansweredCall(context: DomainContext, input: { businessId: string; reason: keyof typeof UNANSWERED_REASONS; from?: string }): Promise<void> {
+export async function recordUnansweredCall(context: DomainContext, input: { businessId: string; reason: keyof typeof UNANSWERED_REASONS; from?: string; dedupeKey?: string }): Promise<void> {
   await takeMessageForStaff(context, {
     businessId: input.businessId,
     channel: "voice",
     message: `Missed call. ${UNANSWERED_REASONS[input.reason]} Please call them back.`,
     ...(input.from ? { callbackPhone: input.from } : {}),
+    ...(input.dedupeKey ? { dedupeKey: input.dedupeKey } : {}),
   });
 }

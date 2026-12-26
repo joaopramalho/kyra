@@ -59,6 +59,23 @@ async function loadAutomationState(context: DomainContext, businessId: string, c
   });
 }
 
+const SUSPENDED_REPLY = "Thanks for your message. We've passed it on to the team. Please leave your name and a phone number or email so they can get back to you.";
+
+/** The business gets the message by email; the visitor gets a fixed answer, not the AI. */
+async function suspendedReply(context: ReturnType<typeof createWorkerDomainContext>, input: { businessId: string; conversationId: string }): Promise<Response> {
+  const id = await appendMessage(context, { ...input, body: SUSPENDED_REPLY, direction: "outbound", channel: "web_chat" });
+  const stream = createUIMessageStream({
+    execute: ({ writer }) => {
+      writer.write({ type: "start", messageId: id });
+      writer.write({ type: "text-start", id });
+      writer.write({ type: "text-delta", id, delta: SUSPENDED_REPLY });
+      writer.write({ type: "text-end", id });
+      writer.write({ type: "finish", finishReason: "stop" });
+    },
+  });
+  return createUIMessageStreamResponse({ stream });
+}
+
 export async function POST(request: Request) {
   try {
     const body = widgetChatRequestSchema.parse(await readJson(request));
@@ -75,14 +92,17 @@ export async function POST(request: Request) {
     await registerWidgetVisitor(context, { businessId: session.businessId, visitorId: body.visitorId, metadata: { userAgent: request.headers.get("user-agent") ?? undefined } });
     const { conversationId } = await getOrCreateWidgetConversation(context, { businessId: session.businessId, widgetVisitorId: body.visitorId });
     const inboundMessageId = await appendMessage(context, { businessId: session.businessId, conversationId, body: body.content, direction: "inbound", channel: "web_chat" });
-    const { queueOperatorAlert } = await import("@lobbystack/domain");
+    const { queueOperatorAlert, readTenantSuspended } = await import("@lobbystack/domain");
+    const suspended = await readTenantSuspended(context, session.businessId);
     await queueOperatorAlert(context, {
       businessId: session.businessId,
       eventKind: "widgetChat",
       eventKey: `widget-chat:${inboundMessageId}`,
       subject: "New website chat message",
-      body: body.content.slice(0, 240) || "A website visitor sent a chat message.",
+      // A suspended client can't open the inbox, so the email carries the whole message.
+      body: (suspended ? body.content : body.content.slice(0, 240)) || "A website visitor sent a chat message.",
     });
+    if (suspended) return await suspendedReply(context, { businessId: session.businessId, conversationId });
     const automationState = await loadAutomationState(context, session.businessId, conversationId);
     const model = automationState === "ai_active" ? createAgentModel() : undefined;
     if (automationState === "ai_active" && !model) {

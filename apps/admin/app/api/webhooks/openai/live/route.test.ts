@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ unwrap: vi.fn(), reject: vi.fn(), accept: vi.fn(), hangup: vi.fn(), execute: vi.fn(), snapshot: vi.fn(), startLivePhoneCall: vi.fn(), finishLiveCall: vi.fn(), attach: vi.fn(), unanswered: vi.fn(async () => undefined) }));
+const mocks = vi.hoisted(() => ({ suspended: vi.fn(), unwrap: vi.fn(), reject: vi.fn(), accept: vi.fn(), hangup: vi.fn(), execute: vi.fn(), snapshot: vi.fn(), startLivePhoneCall: vi.fn(), finishLiveCall: vi.fn(), attach: vi.fn(), unanswered: vi.fn(async () => undefined) }));
 
 vi.mock("@lobbystack/agent-core/live/session", () => ({ buildPhoneSessionConfig: vi.fn() }));
-vi.mock("@lobbystack/domain", () => ({ finishLiveCall: mocks.finishLiveCall, getCachedBusinessSnapshot: mocks.snapshot, recordUnansweredCall: mocks.unanswered, startLivePhoneCall: mocks.startLivePhoneCall }));
+vi.mock("@lobbystack/domain", () => ({ ACCOUNT_SUSPENDED_CODE: "account_suspended", readTenantSuspended: mocks.suspended, finishLiveCall: mocks.finishLiveCall, getCachedBusinessSnapshot: mocks.snapshot, recordUnansweredCall: mocks.unanswered, startLivePhoneCall: mocks.startLivePhoneCall }));
 vi.mock("@/lib/api-helpers", () => ({ getAppDatabase: () => ({ db: { execute: mocks.execute } }) }));
 vi.mock("@/lib/domain-context", () => ({ createWorkerDomainContext: () => ({}) }));
 vi.mock("@/lib/live-prototype", () => ({
@@ -16,6 +16,8 @@ import { POST } from "./route";
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("LIVE_PROTOTYPE_ENABLED", "true");
+  mocks.suspended.mockResolvedValue(false);
+  mocks.unanswered.mockReset();
   mocks.reject.mockResolvedValue(undefined);
   mocks.hangup.mockResolvedValue(undefined);
   mocks.execute.mockResolvedValue({ rows: [{ business_id: null }] });
@@ -65,6 +67,40 @@ describe("POST /api/webhooks/openai/live", () => {
     expect(response.status).toBe(200);
     expect(mocks.reject).toHaveBeenCalledWith("live_refused", { status_code: status });
     expect(mocks.unanswered).toHaveBeenCalledExactlyOnceWith(expect.anything(), { businessId: "business_1", reason, from: "+14165550134" });
+  });
+
+  describe("for a suspended client", () => {
+    const call = () => POST(new Request("https://admin.lobbystack.test/api/webhooks/openai/live", { method: "POST", body: "{}" }));
+    beforeEach(() => {
+      vi.spyOn(console, "info").mockImplementation(() => undefined);
+      vi.spyOn(console, "error").mockImplementation(() => undefined);
+      mocks.execute.mockResolvedValue({ rows: [{ business_id: "business_1" }] });
+      mocks.unwrap.mockResolvedValue({ type: "live.transport.incoming", data: { session_id: "live_suspended", sip_headers: [{ name: "Diversion", value: "<sip:+15815550100@example.com>" }, { name: "From", value: "<sip:+14165550134@example.com>" }] } });
+    });
+
+    it("saves the caller for the owner before turning the call away", async () => {
+      mocks.suspended.mockResolvedValue(true);
+      expect((await call()).status).toBe(200);
+      expect(mocks.unanswered).toHaveBeenCalledExactlyOnceWith(expect.anything(), { businessId: "business_1", reason: "account_suspended", dedupeKey: "suspended-call:live_suspended", from: "+14165550134" });
+      expect(mocks.reject).toHaveBeenCalledWith("live_suspended", { status_code: 486 });
+      expect(mocks.unanswered.mock.invocationCallOrder[0]).toBeLessThan(mocks.reject.mock.invocationCallOrder[0]!);
+      expect(mocks.accept).not.toHaveBeenCalled();
+    });
+
+    it("asks for the event again when the caller couldn't be saved", async () => {
+      mocks.suspended.mockResolvedValue(true);
+      mocks.unanswered.mockRejectedValue(new Error("database down"));
+      expect((await call()).status).toBe(503);
+      expect(mocks.accept).not.toHaveBeenCalled();
+    });
+
+    it("turns the call away when the suspension lands during setup", async () => {
+      mocks.snapshot.mockResolvedValue({ displayName: "Northside" });
+      mocks.startLivePhoneCall.mockRejectedValue(Object.assign(new Error("suspended"), { code: "account_suspended" }));
+      expect((await call()).status).toBe(200);
+      expect(mocks.unanswered).toHaveBeenCalledExactlyOnceWith(expect.anything(), expect.objectContaining({ reason: "account_suspended" }));
+      expect(mocks.accept).not.toHaveBeenCalled();
+    });
   });
 
   it("uses the tenant voice feature gate in pilot mode and leaves disabled calls untouched", async () => {

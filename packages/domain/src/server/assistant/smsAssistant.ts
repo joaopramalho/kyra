@@ -8,6 +8,8 @@ import { queueOperatorAlertInTransaction } from "../notifications";
 import { grantCallbackConsentInTransaction,queueAssistantSmsInTransaction } from "./missedCalls";
 import { loadAssistantSettings } from "./settings";
 import { isTenantCapabilityEnabled } from "../tenant-capabilities";
+import { alertSuspendedSms } from "../sms";
+import { isTenantSuspended } from "../tenant-billing";
 
 // Two bots texting each other, or a customer who never stops: hand over to a person.
 export const MAX_AI_SMS_REPLIES_PER_DAY = 25;
@@ -49,6 +51,12 @@ export async function planAssistantSmsReply(context: DomainContext, input: { bus
     const contact = (await tx.select({ phone: contacts.phone, smsConsentStatus: contacts.smsConsentStatus, operatorBlockedAt: contacts.operatorBlockedAt, preferredLocale: contacts.preferredLocale })
       .from(contacts).where(and(eq(contacts.id, conversation.contactId), eq(contacts.businessId, input.businessId))).limit(1))[0];
     if (!contact?.phone || contact.operatorBlockedAt || contact.smsConsentStatus === "opted_out") return { kind: "none", reason: "opted_out" };
+
+    // The account was suspended after this text came in.
+    if (await isTenantSuspended(tx, input.businessId)) {
+      await alertSuspendedSms(tx, { businessId: input.businessId, messageId: inbound.id, from: contact.phone, body: inbound.body });
+      return { kind: "none", reason: "account_suspended" };
+    }
 
     // Newer inbound texts get their own job; only the latest one is answered.
     const latestInbound = (await tx.select({ id: messages.id }).from(messages).where(and(eq(messages.businessId, input.businessId), eq(messages.conversationId, conversation.id), eq(messages.direction, "inbound"))).orderBy(desc(messages.createdAt)).limit(1))[0];

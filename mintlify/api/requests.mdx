@@ -94,6 +94,7 @@ Errors use one shape:
 | --- | --- | --- |
 | 400 | `invalid_request` | The body, a query parameter or a path is invalid, for example an ID that isn't a UUID. |
 | 401 | `unauthorized` | The key is missing, unknown or revoked. |
+| 402 | `account_suspended` | The account is suspended until its payment is sorted out. |
 | 403 | `insufficient_scope` | The key lacks the scope the endpoint needs. |
 | 404 | `not_found` | The resource doesn't exist in this key's business. |
 | 409 | `conflict` | The request conflicts with current data, such as a duplicate phone number. |

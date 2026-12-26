@@ -74,7 +74,7 @@ test("starts test calls only after showing the cost, and shows how they went", a
   await picture(page, "desktop-evaluation-open");
   await page.getByLabel("Client", { exact: true }).selectOption({ value: operator.ids.get("Bayside Roofing")! });
   await page.getByRole("button", { name: "Start 4 calls" }).click();
-  await expect(page.getByRole("alertdialog")).toContainText("real phone calls");
+  await expect(page.getByRole("alertdialog")).toContainText("you only pay OpenAI");
   await picture(page, "desktop-evaluation-confirm", false);
   await page.getByRole("button", { name: "Start calls" }).click();
   await expect(page.getByText("0 of 4 done")).toBeVisible();

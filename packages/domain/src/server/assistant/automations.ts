@@ -8,6 +8,7 @@ import { queueOperatorAlertInTransaction } from "../notifications";
 import { requireBusinessAdmin, requireBusinessMembership } from "../../authz";
 import { ensureSmsThread, queueAssistantSmsInTransaction } from "./missedCalls";
 import { AssistantInputError, TierRequiredError, loadAssistantSettings, loadBusinessBasics, type AssistantSettings } from "./settings";
+import { isTenantSuspended } from "../tenant-billing";
 
 export const automationKinds = ["quote_followup", "review_request", "win_back", "lead_nudge", "owner_brief", "payment_reminder"] as const;
 export type AutomationKind = (typeof automationKinds)[number];
@@ -192,6 +193,7 @@ async function sendOwnerBrief(tx: DatabaseTransaction, input: { businessId: stri
 export async function runAutomationSweep(context: DomainContext, input: { businessId: string; now?: Date }): Promise<Record<string, number>> {
   const now = input.now ?? new Date();
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
+    if (await isTenantSuspended(tx, input.businessId)) return {};
     const settings = await loadAssistantSettings(tx, input.businessId);
     const business = await loadBusinessBasics(tx, input.businessId);
     const rows = await tx.select({ kind: outreachAutomations.kind, messageTemplate: outreachAutomations.messageTemplate }).from(outreachAutomations).where(and(eq(outreachAutomations.businessId, input.businessId), eq(outreachAutomations.enabled, true)));

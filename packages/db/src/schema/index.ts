@@ -1465,6 +1465,31 @@ export const commercialCommissions = pgTable(
   (table) => [uniqueIndex("commercial_commissions_source_unique").on(table.sourceKey), index("commercial_commissions_affiliate_status_idx").on(table.affiliateProfileId, table.status), index("commercial_commissions_clears_idx").on(table.status, table.clearsAt)],
 );
 
+/** Whether a client has paid. No row means the client predates this and is never blocked. */
+export const tenantBilling = pgTable(
+  "tenant_billing",
+  {
+    businessId: uuid("business_id").primaryKey().references(() => businesses.id, { onDelete: "cascade" }),
+    tenantId: uuid("tenant_id").generatedAlwaysAs(sql`business_id`).notNull(),
+    status: varchar("status", { length: 16 }).$type<"pending" | "active" | "suspended">().default("pending").notNull(),
+    suspendedReason: varchar("suspended_reason", { length: 24 }).$type<"payment_failed" | "canceled">(),
+    recipientName: text("recipient_name").notNull(),
+    recipientEmail: text("recipient_email").notNull(),
+    setupAmountCents: integer("setup_amount_cents").notNull(),
+    monthlyAmountCents: integer("monthly_amount_cents").notNull(),
+    paymentLinkId: text("payment_link_id").unique(),
+    paymentLinkUrl: text("payment_link_url"),
+    offerId: uuid("offer_id").references(() => commercialOffers.id, { onDelete: "set null" }),
+    stripeCustomerId: text("stripe_customer_id"),
+    stripeSubscriptionId: text("stripe_subscription_id").unique(),
+    checkoutSentAt: timestamp("checkout_sent_at", { withTimezone: true }),
+    activatedAt: timestamp("activated_at", { withTimezone: true }),
+    suspendedAt: timestamp("suspended_at", { withTimezone: true }),
+    ...timestamps,
+  },
+  (table) => [index("tenant_billing_offer_idx").on(table.offerId)],
+);
+
 export const stripeWebhookEvents = pgTable(
   "stripe_webhook_events",
   {

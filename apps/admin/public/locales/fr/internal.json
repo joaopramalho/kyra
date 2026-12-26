@@ -315,6 +315,10 @@
       "voice": {
         "title": "Réponse aux appels activée",
         "help": "La réceptionniste répond dès que le client est actif."
+      },
+      "paid": {
+        "title": "Paiement reçu",
+        "help": "Le client paie avec le lien que vous lui avez envoyé."
       }
     },
     "invite": "Envoyer l’invitation",
@@ -844,6 +848,39 @@
         "title": "Demande une vraie personne",
         "expects": "Dit que personne n’est joignable et prend un message"
       }
+    }
+  },
+  "billing": {
+    "title": "Facturation",
+    "quickTitle": "Envoyer un paiement",
+    "quickDescription": "Crée le client et lui envoie un lien Stripe pour les frais de mise en place et le premier mois. Vous pouvez compléter le reste en attendant.",
+    "fullTitle": "Ou tout remplir d’abord",
+    "name": "Nom",
+    "email": "E-mail",
+    "setup": "Mise en place, une fois (USD)",
+    "monthly": "Mensualité (USD)",
+    "send": "Envoyer le paiement",
+    "sending": "Envoi…",
+    "sent": "Lien de paiement envoyé à {{email}}.",
+    "resend": "Renvoyer",
+    "copy": "Copier le lien",
+    "copied": "Lien copié.",
+    "change": "Modifier le montant ou l’e-mail",
+    "replace": "Envoyer un nouveau lien",
+    "terms": "{{setup}} de mise en place et {{monthly}} par mois, envoyé à {{email}}.",
+    "state": {
+      "none": "Non facturé ici",
+      "pending": "En attente de paiement",
+      "active": "Actif",
+      "payment_failed": "Suspendu : paiement refusé",
+      "canceled": "Suspendu : abonnement annulé"
+    },
+    "help": {
+      "none": "Rien n’est bloqué pour ce client. Envoyez un lien de paiement pour commencer à le facturer.",
+      "pending": "Le statut change tout seul quand Stripe confirme le paiement.",
+      "active": "Payé. Si une mensualité échoue, le compte est suspendu immédiatement.",
+      "payment_failed": "La réceptionniste et le tableau de bord sont coupés, et les nouveaux prospects vont au propriétaire par e-mail. Tout reprend dès que le paiement passe.",
+      "canceled": "La réceptionniste et le tableau de bord sont coupés, et les nouveaux prospects vont au propriétaire par e-mail. Envoyez un nouveau lien pour recommencer."
     }
   }
 }

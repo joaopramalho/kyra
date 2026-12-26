@@ -4,6 +4,7 @@ import {
 bearerToken,
 idempotencyRequestHash,
 PublicApiError,
+readTenantSuspended,
 resolveApiKey,
 runIdempotent,
 touchApiKeyLastUsed,
@@ -29,10 +30,13 @@ export type ApiHandlerInput = {
   key: ResolvedApiKey;
 };
 
+export const SUSPENDED_MESSAGE = "This account is suspended until its payment is sorted out.";
+
 export type ApiResult = { status?: number; body: unknown };
 
 type Dependencies = {
   resolveKey?: (key: string) => Promise<ResolvedApiKey | null>;
+  isSuspended?: (businessId: string) => Promise<boolean>;
   rateLimit?: (apiKeyId: string) => Promise<RateLimitDecision>;
   context?: () => DomainContext;
   runIdempotent?: typeof runIdempotent;
@@ -119,6 +123,8 @@ export async function handleApiRequest(request: Request, operationId: ApiOperati
     key = await (dependencies.resolveKey ?? ((value) => resolveApiKey(context, value)))(token);
     if (!key) return (status = 401, apiError(401, "unauthorized", "The API key is invalid or has been revoked.", { headers: { "WWW-Authenticate": "Bearer" } }));
     if (operation.scope && !key.scopes.includes(operation.scope)) return (status = 403, apiError(403, "insufficient_scope", `This API key needs the ${operation.scope} scope.`));
+
+    if (await (dependencies.isSuspended ?? ((businessId) => readTenantSuspended(context, businessId)))(key.businessId)) return (status = 402, apiError(402, "account_suspended", SUSPENDED_MESSAGE));
 
     const limit = await (dependencies.rateLimit ?? enforceApiRateLimit)(key.apiKeyId);
     if (!limit.allowed) {

@@ -11,6 +11,8 @@ export async function requestJson<T>(url: string, init?: RequestInit): Promise<T
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { error?: string; code?: string } | null;
     const error = new Error(payload?.error ?? "Request failed.") as Error & { code?: string; status?: number };
+    // The account was suspended while a dashboard page was open.
+    if (payload?.code === "account_suspended") window.location.assign("/payment-required");
     if (payload?.code) error.code = payload.code;
     error.status = response.status;
     throw error;

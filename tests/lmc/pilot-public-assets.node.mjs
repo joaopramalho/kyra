@@ -132,7 +132,7 @@ test("production-default pilot auth displays and every published static asset en
       check(response.status===404&&body===""&&response.headers.get("cache-control")?.includes("no-store"),`SERVER_ACTION_DENIAL:${method}:${path}:${response.status}`);
     }
     const nonStaticPagePatterns=new Set([
-      "/", "/leads", "/contacts", "/contacts/[contactId]", "/agent/knowledge", "/agent/services", "/setup-required", "/settings/email", "/settings/business", "/settings/notifications",
+      "/", "/leads", "/contacts", "/contacts/[contactId]", "/agent/knowledge", "/agent/services", "/setup-required", "/payment-required", "/settings/email", "/settings/business", "/settings/notifications",
       "/agent", "/agent/basic-settings", "/agent/rules", "/appointments", "/integrations", "/calls", "/calls/[callId]",
       "/internal", "/internal/clients", "/internal/clients/new", "/internal/clients/[tenantId]", "/internal/evaluations",
       "/internal/mfa", "/internal/mfa/setup",

@@ -122,6 +122,8 @@ export type StripeCheckoutInput = {
   cancelUrl: string;
 };
 
+export type StripeSubscriptionState = { id: string; status: string; customerId: string; metadata: Record<string, string>; invoiceUrl: string | null };
+
 export class StripeBillingProvider {
   private readonly stripe: Stripe;
 
@@ -236,6 +238,58 @@ export class StripeBillingProvider {
 
   async retrieveSubscription(subscriptionId: string): Promise<Stripe.Subscription> {
     return await this.stripe.subscriptions.retrieve(subscriptionId);
+  }
+
+  /**
+   * A link for one client's setup fee and monthly plan that stops working after one payment.
+   * What is in `metadata` is copied to the checkout and to the subscription, which is how
+   * the webhook knows whose payment it is.
+   */
+  async createTenantPaymentLink(input: { planName: string; setupAmountCents: number; monthlyAmountCents: number; metadata: Record<string, string>; idempotencyKey: string; confirmation: string }): Promise<{ id: string; url: string }> {
+    stripeCheckoutAmountDue({ ...input, discountAmountCents: 0, currency: "usd" });
+    const monthly = await this.stripe.prices.create({ currency: "usd", unit_amount: input.monthlyAmountCents, recurring: { interval: "month" }, product_data: { name: input.planName }, metadata: input.metadata }, { idempotencyKey: `${input.idempotencyKey}:monthly` });
+    const lines = [{ price: monthly.id, quantity: 1 }];
+    if (input.setupAmountCents > 0) {
+      const setup = await this.stripe.prices.create({ currency: "usd", unit_amount: input.setupAmountCents, product_data: { name: `${input.planName} setup` }, metadata: input.metadata }, { idempotencyKey: `${input.idempotencyKey}:setup` });
+      lines.push({ price: setup.id, quantity: 1 });
+    }
+    const link = await this.stripe.paymentLinks.create({
+      line_items: lines,
+      restrictions: { completed_sessions: { limit: 1 } },
+      metadata: input.metadata,
+      subscription_data: { metadata: input.metadata },
+      // Stripe's own confirmation page. There is no page of ours to come back to, so none can grant access.
+      after_completion: { type: "hosted_confirmation", hosted_confirmation: { custom_message: input.confirmation } },
+    }, { idempotencyKey: `${input.idempotencyKey}:link` });
+    return { id: link.id, url: link.url };
+  }
+
+  /** Closes a link for good. False means it was already paid, or is being paid right now. */
+  async retirePaymentLink(paymentLinkId: string): Promise<boolean> {
+    // Closed first, so no new checkout can start while the ones already open are checked.
+    await this.stripe.paymentLinks.update(paymentLinkId, { active: false });
+    for await (const session of this.stripe.checkout.sessions.list({ payment_link: paymentLinkId, limit: 100 })) {
+      if (session.status === "complete") return false;
+      if (session.status !== "open") continue;
+      try { await this.stripe.checkout.sessions.expire(session.id); }
+      catch (error) {
+        if ((await this.stripe.checkout.sessions.retrieve(session.id)).status === "complete") return false;
+        throw error;
+      }
+    }
+    return true;
+  }
+
+  /** The subscription as it is now, whatever the event that asked for it said. */
+  async retrieveSubscriptionState(subscriptionId: string): Promise<StripeSubscriptionState> {
+    // The caller holds a row lock while this runs, so it must not wait long.
+    const subscription = await this.stripe.subscriptions.retrieve(subscriptionId, { expand: ["latest_invoice"] }, { timeout: 8_000, maxNetworkRetries: 1 });
+    const invoice = subscription.latest_invoice;
+    return {
+      id: subscription.id, status: subscription.status, metadata: subscription.metadata,
+      customerId: typeof subscription.customer === "string" ? subscription.customer : subscription.customer.id,
+      invoiceUrl: invoice && typeof invoice !== "string" && invoice.status === "open" ? invoice.hosted_invoice_url ?? null : null,
+    };
   }
 
   /** Current API versions leave payments out of invoice events. */

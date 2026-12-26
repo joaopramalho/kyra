@@ -2,10 +2,11 @@ import { and, eq, sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { affiliateProfiles, commercialCommissions, commercialCustomers, commercialOffers, commercialPayments, commercialSubscriptions, stripeWebhookEvents, withBusinessTransaction } from "@lobbystack/db";
-import { linkPaidCustomerByEmail } from "@lobbystack/domain";
+import { applyStripeSubscription, linkPaidCustomerByEmail, type StripeTenantEvent } from "@lobbystack/domain";
 import { StripeBillingProvider } from "@lobbystack/providers";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { commercialStripeMode } from "@/lib/commercial-checkout-attempt";
+import { isUuid } from "@lobbystack/shared";
 import { stripeCommercialConfig } from "@/lib/stripe-commercial";
 import { commissionRefundAdjustment, stripeSubscriptionEventIsNewer } from "@/lib/commercial-billing-policy";
 
@@ -59,6 +60,27 @@ async function completeStripeObject(provider: StripeBillingProvider, event: { ty
     // Event times have one-second precision, so a tie says nothing about which came last. Ask Stripe.
     if (current?.created === event.created) event.data.object = { ...await provider.retrieveSubscription(id), [CURRENT_STATE]: true };
   }
+}
+
+/** The subscription a client's access may depend on, when this event is about one. */
+function tenantEvent(event: { type: string; data: { object: unknown } }): StripeTenantEvent | null {
+  const object = asRecord(event.data.object);
+  const about = (kind: StripeTenantEvent["kind"], subscriptionId: string | null, metadata: JsonRecord): StripeTenantEvent | null => {
+    const tenantId = asString(metadata.tenant_id);
+    return subscriptionId ? { kind, subscriptionId, tenantId: tenantId && isUuid(tenantId) ? tenantId : null, paymentLinkId: stripeId(object.payment_link) } : null;
+  };
+  if (event.type === "checkout.session.async_payment_succeeded" || (event.type === "checkout.session.completed" && object.payment_status === "paid")) {
+    return about("checkout_paid", stripeId(object.subscription), asRecord(object.metadata));
+  }
+  if (event.type === "invoice.paid" || event.type === "invoice.payment_failed") {
+    return about(event.type === "invoice.paid" ? "invoice_paid" : "other", invoiceSubscriptionId(object), invoiceSubscriptionMetadata(object));
+  }
+  return event.type.startsWith("customer.subscription.") ? about("other", asString(object.id), asRecord(object.metadata)) : null;
+}
+
+async function alreadyProcessed(eventId: string): Promise<boolean> {
+  const [event] = await withBusinessTransaction(getAppDatabase().db, { actorType: "system" }, async (tx) => await tx.select({ status: stripeWebhookEvents.status }).from(stripeWebhookEvents).where(eq(stripeWebhookEvents.stripeEventId, eventId)).limit(1));
+  return event?.status === "processed";
 }
 
 async function handleEvent(event: { id: string; type: string; created: number; data: { object: unknown } }) {
@@ -279,7 +301,12 @@ export async function POST(request: Request) {
     return new NextResponse("Webhook mode does not match the billing configuration.", { status: 400 });
   }
   try {
-    await completeStripeObject(new StripeBillingProvider(config.secretKey), event as { type: string; created: number; data: { object: unknown } });
+    if (await alreadyProcessed(event.id)) return NextResponse.json({ received: true });
+    const provider = new StripeBillingProvider(config.secretKey);
+    // Access first: a problem further down in the ledger must not keep a paid client locked out, or an unpaid one in.
+    const change = tenantEvent(event);
+    if (change) await applyStripeSubscription({ db: getAppDatabase().db }, change, { appBaseUrl: config.appBaseUrl, loadSubscription: (id) => provider.retrieveSubscriptionState(id) });
+    await completeStripeObject(provider, event as { type: string; created: number; data: { object: unknown } });
     await handleEvent(event);
     return NextResponse.json({ received: true });
   } catch {

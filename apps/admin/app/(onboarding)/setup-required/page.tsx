@@ -1,10 +1,10 @@
-import { isLmcPilotSetupRequired } from "@lobbystack/domain";
+import { isLmcPilotSetupRequired, PAYMENT_REQUIRED_PATH } from "@lobbystack/domain";
 import { isPilotMode } from "@lobbystack/shared";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { getAuthDatabase, getSession } from "@/lib/auth";
-import { activeBusinessIdForUser, getAppDatabase } from "@/lib/api-helpers";
+import { activeBusinessIdForUser, getAppDatabase, suspendedBusinessForUser } from "@/lib/api-helpers";
 import { localizePublicPath } from "@/lib/locale-path";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
 import { BrandMark } from "@/components/brand-mark";
@@ -21,6 +21,7 @@ export default async function SetupRequiredPage() {
   const session = await getSession(new Headers(requestHeaders));
   if (!session) redirect(localizePublicPath("/login", locale));
 
+  if (await suspendedBusinessForUser(session.user.id)) redirect(PAYMENT_REQUIRED_PATH);
   if (!await isLmcPilotSetupRequired({ database: getAppDatabase().db, authDatabase: getAuthDatabase().db }, session.user.id)) notFound();
 
   const linked = Boolean(await activeBusinessIdForUser(session.user.id));

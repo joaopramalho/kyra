@@ -13,6 +13,7 @@ vi.mock("@lobbystack/domain", async (importOriginal) => {
   return {
     ...actual,
     ...rest,
+    readTenantSuspended: vi.fn(async () => false),
     touchApiKeyLastUsed: vi.fn(async () => undefined),
     // An in-memory stand-in for runIdempotent with the same rules: one record
     // per (API key, operation, key); same hash replays, a different hash is rejected.
@@ -134,6 +135,13 @@ afterEach(async () => {
 });
 
 const endpoint = "https://app.example.com/api/mcp";
+
+it("refuses a suspended client's credential", async () => {
+  const suspended = createLobbyStackMcpHttpHandler({ resolveKey: async (secret) => secrets[secret] ?? null, touchKey: async () => undefined, rateLimit, operations, log: () => undefined, isSuspended: async () => true });
+  const response = await suspended(new Request(endpoint, { method: "POST", headers: { authorization: `Bearer ${Object.keys(secrets)[0]}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }) }));
+  expect(response.status).toBe(402);
+  expect(await response.json()).toMatchObject({ error: { code: "account_suspended" } });
+});
 
 async function connect(secret: string, mode: "legacy" | "auto" = "legacy"): Promise<Client> {
   const transport = new StreamableHTTPClientTransport(new URL(endpoint), {

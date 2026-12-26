@@ -10,6 +10,7 @@ import type { DomainContext } from "./context";
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { applyNonAiUsageInTransaction } from "./billing";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
+import { loadSuspendedOwner, suspendedAlert } from "./tenant-billing";
 
 // Caller must hold the appointment row lock, and commit the schedule change in
 // this same transaction. A new delivery ID fences even legacy queued jobs.
@@ -474,12 +475,19 @@ export async function queueOperatorAlertInTransaction(tx: DatabaseTransaction, i
   const recipients = result.rows as Recipient[];
   const sender = await resolveOperatorSmsSender(tx, input.businessId);
   const deliveryIds: string[] = [];
+  // While the account is suspended nobody answers the lead for them, so every alert goes out by email, whatever they chose.
+  const suspended = await loadSuspendedOwner(tx, input.businessId);
+  const { subject, body } = suspended ? suspendedAlert(input) : input;
+  if (suspended && !recipients.some((recipient) => recipient.email.toLowerCase() === suspended.email.toLowerCase())) {
+    // The person who pays may not have a login yet.
+    await enqueueOutbox(tx, { topic: "email.send", businessId: input.businessId, aggregateType: "tenant_billing", aggregateId: input.businessId, dedupeKey: `suspended-alert:${input.businessId}:${input.eventKey}`, payload: { template: "operator_alert", to: suspended.email, subject, variables: { message: body } } });
+  }
   for (const recipient of recipients) {
     const event = { ...defaultOperatorNotificationEventPreferences()[input.eventKind], ...(recipient.preferences?.[input.eventKind] ?? {}) };
       const smsConsent = Boolean(recipient.smsConsentGrantedAt && recipient.smsConsentDisclosureVersion === OPERATOR_SMS_DISCLOSURE_VERSION && (!recipient.smsConsentRevokedAt || recipient.smsConsentGrantedAt > recipient.smsConsentRevokedAt));
-      const channels = [recipient.emailEnabled !== false && event.email ? { channel: "email", destination: recipient.email } : null, recipient.smsEnabled === true && smsConsent && event.sms && recipient.phone && sender ? { channel: "sms", destination: recipient.phone, sender } : null].filter((value): value is { channel: string; destination: string; sender?: string } => Boolean(value));
+      const channels = [suspended || (recipient.emailEnabled !== false && event.email) ? { channel: "email", destination: recipient.email } : null, recipient.smsEnabled === true && smsConsent && event.sms && recipient.phone && sender ? { channel: "sms", destination: recipient.phone, sender } : null].filter((value): value is { channel: string; destination: string; sender?: string } => Boolean(value));
     for (const channel of channels) {
-      const [delivery] = await tx.insert(operatorNotificationDeliveries).values({ businessId: input.businessId, userId: recipient.userId, eventKind: input.eventKind, eventKey: input.eventKey, channel: channel.channel, destination: channel.destination, ...(channel.sender ? { sender: channel.sender } : {}), subject: input.subject, body: input.body, contentExpiresAt: new Date(Date.now() + 30 * 86_400_000) }).onConflictDoNothing().returning({ id: operatorNotificationDeliveries.id });
+      const [delivery] = await tx.insert(operatorNotificationDeliveries).values({ businessId: input.businessId, userId: recipient.userId, eventKind: input.eventKind, eventKey: input.eventKey, channel: channel.channel, destination: channel.destination, ...(channel.sender ? { sender: channel.sender } : {}), subject, body, contentExpiresAt: new Date(Date.now() + 30 * 86_400_000) }).onConflictDoNothing().returning({ id: operatorNotificationDeliveries.id });
       if (!delivery) continue;
       deliveryIds.push(delivery.id);
       await enqueueOutbox(tx, { topic: "notification.dispatch", businessId: input.businessId, aggregateType: "operator_notification_delivery", aggregateId: delivery.id, dedupeKey: `operator-notification:${delivery.id}:dispatch`, payload: { operatorDeliveryId: delivery.id } });

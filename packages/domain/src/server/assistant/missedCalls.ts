@@ -3,13 +3,14 @@ import { randomBytes } from "node:crypto";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 
 import { businessHours, closures, contacts, conversationSessions, conversations, enqueueOutbox, messages, missedCalls, phoneNumbers, smsConsentEvents, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { isWithinContactWindow, missedCallGreeting, renderTextBack, tierAllows, type AssistantLanguage } from "@lobbystack/shared";
+import { isWithinContactWindow, missedCallGreeting, renderTextBack, tierAllows, type AssistantLanguage, visibleCallerNumber } from "@lobbystack/shared";
 
 import type { DomainContext } from "../context";
 import { queueOperatorAlertInTransaction } from "../notifications";
 import { requireBusinessMembership } from "../../authz";
 import { openingState } from "./hours";
 import { loadAssistantSettings, loadBusinessBasics, type AssistantSettings } from "./settings";
+import { isTenantSuspended } from "../tenant-billing";
 
 export const REPEAT_CALL_COOLDOWN_MS = 15 * 60_000;
 // Consent to an AI call is only good for a short while after the missed call.
@@ -123,6 +124,7 @@ export async function recordMissedCall(
 
     if (!settings.missedCallTextEnabled || !isTextableCaller(input.from)) {
       const [row] = await tx.insert(missedCalls).values({ businessId: input.businessId, providerCallId: input.providerCallId, callerPhone: input.from.slice(0, 32), dialledPhone: input.to.slice(0, 32), receivedAt: now, status: "skipped" }).returning({ id: missedCalls.id });
+      if (row && await isTenantSuspended(tx, input.businessId)) await alertSuspendedMissedCall(tx, { businessId: input.businessId, missedCallId: row.id, from: input.from });
       return { greeting, missedCallId: row?.id ?? null, action: "skipped" };
     }
 
@@ -164,6 +166,11 @@ export async function processMissedCall(context: DomainContext, input: { busines
     const row = (await tx.select().from(missedCalls).where(and(eq(missedCalls.id, input.missedCallId), eq(missedCalls.businessId, input.businessId))).for("update").limit(1))[0];
     if (!row || !(row.status === "new" || row.status === "held")) return "skipped";
     if (row.status === "held" && row.textBackDueAt && row.textBackDueAt > now) return "held";
+    if (await isTenantSuspended(tx, input.businessId)) {
+      await tx.update(missedCalls).set({ status: "skipped", updatedAt: now }).where(eq(missedCalls.id, row.id));
+      await alertSuspendedMissedCall(tx, { businessId: input.businessId, missedCallId: row.id, from: row.callerPhone });
+      return "skipped";
+    }
     const settings = await loadAssistantSettings(tx, input.businessId);
     const business = await loadBusinessBasics(tx, input.businessId);
     const thread = await ensureSmsThread(tx, input.businessId, row.callerPhone);
@@ -196,6 +203,12 @@ export async function processMissedCall(context: DomainContext, input: { busines
   });
 }
 
+/** Nobody texts or calls back for a suspended client, so the client has to know who to call. */
+async function alertSuspendedMissedCall(tx: DatabaseTransaction, input: { businessId: string; missedCallId: string; from: string }): Promise<void> {
+  const caller = visibleCallerNumber(input.from) ?? "a hidden number";
+  await queueOperatorAlertInTransaction(tx, { businessId: input.businessId, eventKind: "missedCall", eventKey: `missedCall:${input.missedCallId}:suspended`, subject: `Missed call from ${caller}`, body: `You missed a call from ${caller}. Please call them back.` });
+}
+
 async function sendTextBackInTransaction(tx: DatabaseTransaction, input: { settings: AssistantSettings; businessName: string; defaultLocale: string; missedCallId: string; thread: SmsThread; offerCall: boolean; now: Date }): Promise<"texted" | "awaiting_consent"> {
   const language = languageFor(input.thread, input.defaultLocale);
   const body = renderTextBack({
@@ -218,6 +231,10 @@ export async function sendFallbackTextBack(context: DomainContext, input: { busi
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     const row = (await tx.select().from(missedCalls).where(and(eq(missedCalls.id, input.missedCallId), eq(missedCalls.businessId, input.businessId))).for("update").limit(1))[0];
     if (!row || row.textBackMessageId) return false;
+    if (await isTenantSuspended(tx, input.businessId)) {
+      await alertSuspendedMissedCall(tx, { businessId: input.businessId, missedCallId: row.id, from: row.callerPhone });
+      return false;
+    }
     const settings = await loadAssistantSettings(tx, input.businessId);
     const business = await loadBusinessBasics(tx, input.businessId);
     const thread = await ensureSmsThread(tx, input.businessId, row.callerPhone);

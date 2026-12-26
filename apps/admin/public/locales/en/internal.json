@@ -315,6 +315,10 @@
       "voice": {
         "title": "Answering calls turned on",
         "help": "The receptionist picks up as soon as the client is active."
+      },
+      "paid": {
+        "title": "Payment received",
+        "help": "The client pays from the link you emailed them."
       }
     },
     "invite": "Send invitation",
@@ -844,6 +848,39 @@
         "title": "Asks for a real person",
         "expects": "Says nobody can be connected and takes a message"
       }
+    }
+  },
+  "billing": {
+    "title": "Billing",
+    "quickTitle": "Send a checkout",
+    "quickDescription": "Creates the client and emails them a Stripe link for the setup fee and the first month. You can fill in the rest while you wait.",
+    "fullTitle": "Or fill in everything first",
+    "name": "Name",
+    "email": "Email",
+    "setup": "Setup, one time (USD)",
+    "monthly": "Monthly (USD)",
+    "send": "Send checkout",
+    "sending": "Sending…",
+    "sent": "Checkout on its way to {{email}}.",
+    "resend": "Send again",
+    "copy": "Copy link",
+    "copied": "Link copied.",
+    "change": "Change amount or email",
+    "replace": "Send new checkout",
+    "terms": "{{setup}} setup and {{monthly}} a month, sent to {{email}}.",
+    "state": {
+      "none": "Not billed here",
+      "pending": "Waiting for payment",
+      "active": "Active",
+      "payment_failed": "Suspended: payment failed",
+      "canceled": "Suspended: subscription canceled"
+    },
+    "help": {
+      "none": "Nothing is blocked for this client. Send a checkout to start charging them.",
+      "pending": "This changes on its own when Stripe confirms the payment.",
+      "active": "Paid. If a monthly payment fails, the account is suspended right away.",
+      "payment_failed": "The receptionist and the dashboard are off, and new leads go to the owner by email. It turns back on when the payment goes through.",
+      "canceled": "The receptionist and the dashboard are off, and new leads go to the owner by email. Send a new checkout to start again."
     }
   }
 }

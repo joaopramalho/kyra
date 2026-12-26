@@ -55,5 +55,6 @@ export { recordCallSchedulingProgress, resolveCallOutcome, type CallOutcome } fr
 
 export * from "./liveAttachAdmission";
 export * from "./commercial-customer-link";
+export * from "./tenant-billing";
 export * from "./commercial-pricing";
 export * from "./commercial-referrals";

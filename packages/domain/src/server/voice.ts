@@ -17,6 +17,7 @@ import { buildCallEvents } from "./callEvents";
 import { recordingListState, recordingState, type RecordingState } from "./recordingState";
 import { recordProductEvent } from "./productEvents";
 import { emitWebhookEventInTransaction } from "./publicApi/webhooks";
+import { accountSuspendedError, isTenantSuspended } from "./tenant-billing";
 
 /** Live calls run over either the phone carrier or the browser; only the transport is durable. */
 function voiceChannelForTransport(transport: string): "voice" | "web_voice" {
@@ -111,6 +112,7 @@ export async function startCall(
       const contact = (await tx.select({ operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.id, existing[0].contactId), eq(contacts.businessId, input.businessId))).limit(1))[0];
       return { callId: existing[0].id, conversationId: existing[0].conversationId, contactId: existing[0].contactId, duplicate: true, blocked: Boolean(contact?.operatorBlockedAt), ended: existing[0].endedAt !== null, ...(existing[0].webCallMaxDurationMs !== null ? { webCallMaxDurationMs: existing[0].webCallMaxDurationMs } : {}) };
     }
+    if (await isTenantSuspended(tx, input.businessId)) throw accountSuspendedError();
     // Browser callers have no number, and phone callers may hide theirs.
     const callerNumber = visibleCallerNumber(input.from);
     const findContact = async () => !callerNumber ? [] : await tx.select({ id: contacts.id, operatorBlockedAt: contacts.operatorBlockedAt }).from(contacts).where(and(eq(contacts.businessId, input.businessId), eq(contacts.phone, callerNumber))).limit(1);

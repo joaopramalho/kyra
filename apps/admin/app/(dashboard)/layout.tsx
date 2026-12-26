@@ -9,11 +9,11 @@ import {
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
-import { getActiveOnboardingState, isLmcPilotSetupRequired, resolveLmcPilotPageAccess, resolveOnboardingRoute } from "@lobbystack/domain";
+import { getActiveOnboardingState, isLmcPilotSetupRequired, resolveLmcPilotPageAccess, resolveOnboardingRoute, PAYMENT_REQUIRED_PATH } from "@lobbystack/domain";
 import { RootDocument, appMetadata } from "@/app/root-document";
 import { DashboardShell } from "@/components/dashboard-shell";
 import { getAuthDatabase, getSession } from "@/lib/auth";
-import { getAppDatabase } from "@/lib/api-helpers";
+import { getAppDatabase, suspendedBusinessForUser } from "@/lib/api-helpers";
 import { localizePublicPath } from "@/lib/locale-path";
 import { localeFromRequestHeaders, PATHNAME_HEADER } from "@/lib/locale-request";
 import { routeNamespaces } from "@/lib/route-namespaces";
@@ -28,6 +28,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const session = await getSession(new Headers(requestHeaders));
   if (!session) redirect(localizePublicPath("/login", locale));
   const pilotMode = isPilotMode(process.env);
+  if (await suspendedBusinessForUser(session.user.id)) redirect(PAYMENT_REQUIRED_PATH);
   const pathname = requestHeaders.get(PATHNAME_HEADER) ?? "/";
   if (!isLmcEmailLeadsEnabled() && (pathname === "/leads" || pathname === "/settings/email")) notFound();
   let pilotCapabilities: PilotDashboardCapability[] = [];

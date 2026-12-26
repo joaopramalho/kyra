@@ -5,7 +5,7 @@ import { lmcBusinessSettingsSchema, superAdminClientDraftSchema, type SuperAdmin
 import {
   businessHours, businessInvitations, businesses, calendarConnections, calls, billingAccounts, commercialCustomers, commercialSubscriptions, lmcJobs, enqueueOutbox,
   lmcMessages, lmcSettings, lmcTenantDrafts, operationalIncidents, platformAdminAuditEvents, platformAdminOperations, receptionistProfiles, superadminOnboardingChecklists, tenantCapabilityOverrides, tenantOperationalLimits,
-  services, staff, staffServiceAssignments, withBusinessTransaction, type Database, type DatabaseTransaction,
+  services, staff, staffServiceAssignments, tenantBilling, withBusinessTransaction, type Database, type DatabaseTransaction,
 } from "@lobbystack/db";
 import { defaultAppointmentChangePolicy } from "@lobbystack/shared";
 import { requirePlatformAdmin } from "../authz";
@@ -245,7 +245,18 @@ async function requireFreeSlug<T>(run: () => Promise<T>): Promise<T> {
 }
 
 export async function provisionManagedLmcClient(context: Context, input: { actorUserId: string; idempotencyKey: string; requestId: string; draft: unknown }) {
-  const draft = superAdminClientDraftSchema.parse(input.draft);
+  return await provisionClient(context, input, superAdminClientDraftSchema.parse(input.draft));
+}
+
+/** A client known only by name and email, so a checkout can go out before the details are filled in. It can't be activated until they are. */
+export async function provisionClientForCheckout(context: Context, input: { actorUserId: string; idempotencyKey: string; requestId: string; name: string; email: string; blank: SuperAdminClientDraft; senderEmail: string }) {
+  const base = input.name.normalize("NFKD").toLowerCase().replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+|-+$/g, "").slice(0, 60).replace(/-+$/, "") || "client";
+  // From the key, so a retry asks for the same client.
+  const slug = `${base}-${createHash("sha256").update(input.idempotencyKey).digest("hex").slice(0, 6)}`;
+  return await provisionClient(context, input, { ...input.blank, name: input.name, slug, ownerEmail: input.email, settings: { ...input.blank.settings, ownerEmail: input.email, fromEmail: input.senderEmail } });
+}
+
+async function provisionClient(context: Context, input: { actorUserId: string; idempotencyKey: string; requestId: string }, draft: SuperAdminClientDraft) {
   const hash = requestHash(draft);
   const tenantId = randomUUID();
   return await requireFreeSlug(() => withBusinessTransaction(context.db, { actorType: "system", userId: input.actorUserId, businessId: tenantId }, async (tx) => {
@@ -296,13 +307,16 @@ async function readLiveDraftInTransaction(tx: DatabaseTransaction, tenantId: str
   return { config, draft: parsed.success ? parsed.data : null };
 }
 
+/** Only the console writes this column. One created for a checkout has every field, but the details are still empty. */
+const storedDraft = (value: unknown): SuperAdminClientDraft => superAdminClientDraftSchema.safeParse(value).data ?? value as SuperAdminClientDraft;
+
 /** Changes whenever anything on the details form does, including edits the owner makes in their own dashboard. */
 const draftVersion = (draft: SuperAdminClientDraft) => createHash("sha256").update(JSON.stringify(draft)).digest("hex").slice(0, 32);
 
 async function readManagedLmcDraftInTransaction(tx: DatabaseTransaction, input: { tenantId: string }) {
   const [row] = await tx.select({ draft: lmcTenantDrafts.draft, revision: lmcTenantDrafts.revision, updatedAt: lmcTenantDrafts.updatedAt }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1);
   if (!row) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
-  const draft = superAdminClientDraftSchema.parse(row.draft);
+  const draft = storedDraft(row.draft);
   const live = await readLiveDraftInTransaction(tx, input.tenantId, draft.ownerEmail);
   // The owner can change these in their own dashboard, so show what is live rather than the original draft.
   const shown = live?.draft ?? draft;
@@ -359,7 +373,7 @@ export async function updateManagedLmcDraft(context: Context, input: { actorUser
     const [current] = await tx.select({ revision: lmcTenantDrafts.revision, draft: lmcTenantDrafts.draft }).from(lmcTenantDrafts).where(eq(lmcTenantDrafts.tenantId, input.tenantId)).limit(1).for("update");
     if (!current) throw Object.assign(new Error("CLIENT_DRAFT_NOT_FOUND"), { status: 404, code: "not_found" });
     if (current.revision !== input.expectedRevision) throw Object.assign(new Error("Someone else saved this client while you were editing. Reload the page to see the latest version."), { status: 409, code: "revision_conflict" });
-    const stored = superAdminClientDraftSchema.parse(current.draft);
+    const stored = storedDraft(current.draft);
     const live = await readLiveDraftInTransaction(tx, input.tenantId, stored.ownerEmail);
     if (live && !live.draft) throw Object.assign(new Error("These details can only be changed from the client’s own dashboard."), { status: 409, code: "live_settings_unreadable" });
     const old = live?.draft ?? stored;
@@ -439,6 +453,8 @@ export type ManagedClientReadiness = {
     calendarSelected: boolean;
     calendarFresh: boolean;
     senderConfigured: boolean;
+    /** True as well for a client that isn't billed through a checkout. */
+    paid: boolean;
   };
   calendar: { status: string; account: string; selected: boolean; lastSyncedAt: Date | null; error: string | null } | null;
   canActivate: boolean;
@@ -463,7 +479,9 @@ async function readinessInTransaction(
   const calendarAuthorized = Boolean(calendar?.hasCredentials && calendar.ownerUserId === owner?.userId);
   const calendarSelected = calendarAuthorized && Boolean(calendar?.selectedCalendarId);
   const calendarFresh = calendarSelected && calendar?.status === "connected" && Boolean(calendar.lastSyncedAt && Date.now() - calendar.lastSyncedAt.getTime() <= 24 * 60 * 60 * 1000);
+  const [billing] = await tx.select({ status: tenantBilling.status }).from(tenantBilling).where(eq(tenantBilling.businessId, input.tenantId)).limit(1);
   const checks = {
+    paid: !billing || billing.status === "active",
     draft: parsedDraft.success,
     verifiedOwner: Boolean(owner?.verified),
     calendarAuthorized,

@@ -83,6 +83,19 @@ describe("SMTP delivery", () => {
     expect(await send("feedback_submission", { body: "Love it" })).toContain("Love it");
     expect(await send("invitation", { url: "javascript:alert(1)" })).toBeUndefined();
   });
+  it("sends the payment link and the suspension notice with the same facts in text and HTML", async () => {
+    const sendMail = vi.fn().mockResolvedValue({ messageId: "provider-id" });
+    const provider = new SmtpEmailProvider({ host: "localhost", port: 1025, secure: false, username: "", password: "", from: "no-reply@example.test" }, { sendMail } as never);
+    const send = async (template: "billing_checkout" | "account_suspended", variables: Record<string, string>) => {
+      await provider.sendTemplate({ template, to: "recipient@example.test", subject: "Subject", variables });
+      return sendMail.mock.calls.at(-1)?.[0] as { html: string; text: string };
+    };
+    const checkout = await send("billing_checkout", { name: "Lee <b>", url: "https://buy.stripe.test/x", setup: "$500.00", monthly: "$300.00", today: "$800.00" });
+    for (const body of [checkout.html, checkout.text]) for (const fact of ["https://buy.stripe.test/x", "$500.00", "$300.00", "$800.00"]) expect(body).toContain(fact);
+    expect(checkout.html).toContain("Lee &lt;b&gt;");
+    const suspended = await send("account_suspended", { name: "Sunny Air", reason: "payment_failed", url: "https://app.example.test/payment-required", invoiceUrl: "https://invoice.stripe.test/i" });
+    for (const body of [suspended.html, suspended.text]) for (const fact of ["https://app.example.test/payment-required", "https://invoice.stripe.test/i"]) expect(body).toContain(fact);
+  });
   it("uses a stable privacy-safe Message-ID for retries", async () => {
     const sendMail = vi.fn().mockResolvedValue({ messageId: "provider-id" });
     const provider = new SmtpEmailProvider({ host: "localhost", port: 1025, secure: false, username: "", password: "", from: "no-reply@example.test" }, { sendMail } as never);

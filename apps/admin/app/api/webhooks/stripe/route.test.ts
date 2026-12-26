@@ -56,7 +56,8 @@ describe("Stripe commercial webhook ingress", () => {
   it("persists and acknowledges a verified event transactionally", async () => {
     expect((await POST(request())).status).toBe(200);
     expect(mocks.constructEvent).toHaveBeenCalledWith("{\"event\":true}", "t=1,v1=signature", "whsec_test");
-    expect(mocks.withBusinessTransaction).toHaveBeenCalledTimes(1);
+    // Once to see whether it was handled before, once to handle it.
+    expect(mocks.withBusinessTransaction).toHaveBeenCalledTimes(2);
   });
 
   it("does not reprocess an already completed Stripe event", async () => {
