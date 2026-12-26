@@ -13,7 +13,7 @@ import { LmcHumanReplies } from "../../../packages/domain/src/server/lmc/handoff
 import { LmcEmailWorker } from "../../../packages/domain/src/server/lmc/worker";
 import { classifyLmcJobFailure, type LmcJobFailureDiagnostic } from "../../../packages/domain/src/server/lmc/queue";
 import { upsertBusyBlocks } from "../../../packages/domain/src/server/calendar";
-import { candidateStartTimes } from "../../../packages/domain/src/server/receptionistActions";
+import { candidateStartTimes } from "../../../packages/domain/src/availability";
 import { syncAppointmentCalendar } from "../../../apps/worker/src/calendarJobs";
 import { openLmcTestDatabase } from "./database";
 

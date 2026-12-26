@@ -201,8 +201,8 @@
         "sms": "SMS",
         "dashboard": "Tableau de bord"
       },
-      "all": "Tous les rendez-vous",
-      "serviceWithStaff": "{{service}} avec {{staff}}"
+      "serviceWithStaff": "{{service}} avec {{staff}}",
+      "manage": "Gérer les rendez-vous"
     },
     "status": {
       "on": {

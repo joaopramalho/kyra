@@ -19,7 +19,7 @@ export type PilotDashboardCapability = (typeof pilotDashboardCapabilityIds)[numb
 export function pilotDashboardCapabilityForPath(pathname: string): PilotDashboardCapability | undefined {
   if (pathname === "/leads") return "leads";
   if (pathname === "/settings/email") return "email_settings";
-  if (pathname === "/settings/business") return "business_profile";
+  if (pathname === "/settings/business" || pathname === "/settings/notifications") return "business_profile";
   if (pathname === "/integrations") return "integrations";
   if (pathname === "/agent/services") return "services";
   if (pathname === "/agent/knowledge") return "knowledge";

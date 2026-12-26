@@ -321,12 +321,13 @@ export function LandingNavbar({ locale = "en" }: LandingNavbarProps) {
         >
           <img
             src={versionedAssetUrl("/brand/lmc-logo.svg")}
-            alt="Lead My Company"
-            width={155}
-            height={43}
+            alt=""
+            width={28}
+            height={28}
             decoding="async"
             className="h-7 w-auto"
           />
+          <span className="ml-2 text-sm font-semibold">Lead My Company</span>
         </a>
 
         {/* Desktop Nav */}

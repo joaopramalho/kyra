@@ -5,11 +5,11 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LiveNotificationSettingsSurface } from "./live-notification-settings-surface";
 import { OPERATOR_SMS_DISCLOSURE_TEXT } from "@lobbystack/shared";
-vi.mock("react-i18next", () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+vi.mock("react-i18next", () => ({ useTranslation: () => ({ i18n: { language: "en" }, t: (key: string) => key }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 const clients: QueryClient[] = [];
 afterEach(() => { cleanup(); clients.forEach(client => client.clear()); clients.length = 0; vi.unstubAllGlobals(); });
-function setup(reason: "phone_unverified" | "sender_missing" | null = null, widgetOnly = false) {
+function setup(reason: "phone_unverified" | "sender_missing" | null = null, widgetOnly = false, essentialsOnly = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } }); clients.push(client);
   client.setQueryData(["businesses"], { businesses: [{ businessId: "business-1", active: true }] });
   let preferences = { emailEnabled: true, smsEnabled: false, smsConsent: false, canUseSms: reason === null, smsUnavailableReason: reason, eventPreferences: Object.fromEntries(["voiceMessage", "pausedSms", "widgetChat", "smsFailed", "calendarSync", "transferFailed", "aiReplyFailed", "webhookDisabled"].map(key => [key, { email: true, sms: false }])), dailySummaryEnabled: false, dailySummarySendTime: null };
@@ -19,7 +19,7 @@ function setup(reason: "phone_unverified" | "sender_missing" | null = null, widg
     return Response.json(preferences);
   });
   vi.stubGlobal("fetch", fetchMock);
-  render(<QueryClientProvider client={client}><LiveNotificationSettingsSurface widgetOnly={widgetOnly} /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><LiveNotificationSettingsSurface essentialsOnly={essentialsOnly} widgetOnly={widgetOnly} /></QueryClientProvider>);
   return fetchMock;
 }
 describe("original notification controls", () => {
@@ -34,6 +34,21 @@ describe("original notification controls", () => {
     setup(null, true);
     expect(await screen.findByText("notifications.events.widgetChat.title")).toBeTruthy();
     expect(screen.queryByText("notifications.events.voiceMessage.title")).toBeNull();
+  });
+  it("turns on the daily summary at seven, then moves it", async () => {
+    const fetchMock = setup();
+    const saved = () => fetchMock.mock.calls.filter(([, init]) => init?.method === "PUT").map(([, init]) => JSON.parse(String(init!.body)) as Record<string, unknown>);
+    await userEvent.click(await screen.findByRole("switch", { name: "notifications.dailySummary.label" }));
+    await waitFor(() => expect(saved().at(-1)).toMatchObject({ dailySummaryEnabled: true, dailySummarySendTime: "07:00" }));
+    await userEvent.selectOptions(await screen.findByRole("combobox", { name: "notifications.dailySummary.time" }), "18:00");
+    await waitFor(() => expect(saved().at(-1)).toMatchObject({ dailySummaryEnabled: true, dailySummarySendTime: "18:00" }));
+  });
+  it("shows client workspaces only the alerts they can get", async () => {
+    setup("sender_missing", false, true);
+    expect(await screen.findByText("notifications.events.appointment.title")).toBeTruthy();
+    expect(screen.getByText("notifications.events.calendarSync.title")).toBeTruthy();
+    for (const event of ["ownerBrief", "pausedSms", "missedCall", "webhookDisabled", "smsFailed"]) expect(screen.queryByText(`notifications.events.${event}.title`)).toBeNull();
+    expect(screen.queryByRole("switch", { name: "notifications.sources.sms.title" })).toBeNull();
   });
   it.each(["phone_unverified", "sender_missing"] as const)("disables SMS when %s", async reason => {
     const fetchMock = setup(reason);

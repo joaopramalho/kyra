@@ -23,7 +23,7 @@ export default async function AffiliatePortalPage() {
       <header className="border-b border-border bg-card/80">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <Link aria-label={brand.name} className="flex items-center gap-2.5" href="/affiliate-portal">
-            <Image alt="" aria-hidden className="size-7 dark:invert" height={28} src={versionedAssetUrl(brand.logoPath)} unoptimized width={28} />
+            <Image alt="" aria-hidden className="size-7" height={28} src={versionedAssetUrl(brand.logoPath)} unoptimized width={28} />
             <span className="font-heading text-lg font-semibold tracking-tight">{brand.name}<span className="ml-2 text-sm font-normal text-muted-foreground">Affiliates</span></span>
           </Link>
           <AffiliatePortalControls />

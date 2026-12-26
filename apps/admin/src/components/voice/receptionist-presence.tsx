@@ -4,22 +4,17 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
-import type { PhoneState } from "@/components/home/status-panel";
 import { BrandMark } from "@/components/brand-mark";
 import { VoiceBars } from "@/components/voice/voice-bars";
-import { isTerminalReadError, requestJson } from "@/lib/request-json";
+import { dashboardSummaryQuery } from "@/lib/dashboard-summary";
+import { isTerminalReadError } from "@/lib/request-json";
 import { cn } from "@/lib/utils";
-
-type Presence = { phone?: PhoneState | null; liveCalls?: number };
 
 /** Whether the phone is being answered, on every page. Shares Home's summary. */
 export function ReceptionistPresence({ businessId, compact = false }: { businessId: string; compact?: boolean }) {
   const { t } = useTranslation("nav");
   const { data, isError } = useQuery({
-    queryKey: ["dashboard", businessId],
-    queryFn: ({ signal }) => requestJson<Presence>(`/api/dashboard?${new URLSearchParams({ businessId })}`, { signal: AbortSignal.any([signal, AbortSignal.timeout(8_000)]) }),
-    networkMode: "always",
-    retry: (count, error) => count < 1 && !isTerminalReadError(error),
+    ...dashboardSummaryQuery({ pilotMode: true, businessId }),
     refetchInterval: (query) => isTerminalReadError(query.state.error) ? false : 30_000,
   });
   // A status that stopped updating must not pass for a current one.

@@ -21,8 +21,8 @@ const notes = ["paymentConfirmed", "inboundCallVerified", "appointmentBookingVer
 
 type Invitation = { status: string; expiresAt: Date | string | null; sentAt: Date | string | null };
 
-export function ManagedClientSetup({ readiness, ownerEmail, invitation, phoneAssigned, limitsConfigured, senderEmail, checklist }: {
-  readiness: ManagedClientReadiness; ownerEmail: string; invitation: Invitation; phoneAssigned: boolean; limitsConfigured: boolean; senderEmail: string;
+export function ManagedClientSetup({ readiness, ownerEmail, invitation, phoneAssigned, limitsConfigured, senderEmail, checklist, billed = false }: {
+  readiness: ManagedClientReadiness; ownerEmail: string; invitation: Invitation; phoneAssigned: boolean; limitsConfigured: boolean; senderEmail: string; billed?: boolean;
   checklist: Partial<Record<ManagedOnboardingItem, boolean>>;
 }) {
   const { t } = useTranslation("internal");
@@ -52,6 +52,7 @@ export function ManagedClientSetup({ readiness, ownerEmail, invitation, phoneAss
   const tabLink = (tab: string, label: string) => <Link className={buttonVariants({ variant: "outline", size: "sm" })} href={`/internal/clients/${tenantId}?tab=${tab}`}>{label}</Link>;
 
   const steps: Array<{ key: string; who: "you" | "owner"; done: boolean; action?: ReactNode; extra?: ReactNode }> = [
+    ...(billed ? [{ key: "paid", who: "owner" as const, done: checks.paid }] : []),
     { key: "details", who: "you", done: checks.draft, action: tabLink("details", t("setup.edit")) },
     {
       key: "invited", who: "you", done: invited,

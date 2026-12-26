@@ -31,6 +31,12 @@ export function buildBrowserSessionConfig(snapshot: BusinessContextSnapshot, voi
   };
 }
 
+/** A test call our own worker places over a WebSocket, so nothing is exposed to a browser. */
+export function buildTestCallSessionConfig(snapshot: BusinessContextSnapshot): MediaSessionConfig {
+  const { client: _client, ...session } = buildBrowserSessionConfig(snapshot);
+  return session;
+}
+
 export function buildPhoneSessionConfig(snapshot: BusinessContextSnapshot, voice = DEFAULT_VOICE): SessionAcceptParams.Session {
   return {
     type: "live",

@@ -386,5 +386,17 @@
       "connect": "Google ne s'est pas ouvert. Réessayez.",
       "save": "Le calendrier n'a pas été enregistré. Réessayez."
     }
+  },
+  "paymentRequired": {
+    "title": "{{business}} est suspendu",
+    "payment_failed": "Votre mensualité n’est pas passée. Mettez votre carte à jour et payez la facture ouverte pour tout réactiver.",
+    "canceled": "Votre abonnement a été annulé.",
+    "leads": "En attendant, la réceptionniste ne répond pas. Nous vous envoyons chaque nouveau prospect par e-mail pour que vous puissiez répondre.",
+    "pay": "Régler le paiement",
+    "opening": "Ouverture…",
+    "restart": "Démarrer un nouvel abonnement",
+    "contact": "Contactez Lead My Company pour recommencer.",
+    "failed": "Impossible d’ouvrir la page de paiement. Seul le propriétaire ou un administrateur peut le faire. Réessayez, ou utilisez le lien de notre e-mail.",
+    "waiting": "Cette page se débloque toute seule une fois le paiement confirmé."
   }
 }

@@ -5,6 +5,8 @@ import { contacts, lmcEvents, lmcLeads, lmcMessages, lmcRateWindows, lmcSettings
 import { createReplyToken, routeReplyToken, verifyReplyToken } from "./capabilities";
 import { enqueueLmcJob } from "./queue";
 import { emailIdentityKeys, loadEmailIdentity, storeEmailIdentities, LmcEmailIdentityConflict } from "./intakeIdentity";
+import { queueOperatorAlertInTransaction } from "../notifications";
+import { isTenantSuspended } from "../tenant-billing";
 
 export type LmcEmailCaptureSource = {
   kind:"direct"|"forward";from:string;recipient:string;messageId:string|null;providerId:string;
@@ -23,6 +25,15 @@ async function rate(tx: DatabaseTransaction, tenantId: string, scopeKey: string,
   const [row] = await tx.insert(lmcRateWindows).values({ tenantId,scopeKey,windowStart,count:1 })
     .onConflictDoUpdate({ target:[lmcRateWindows.tenantId,lmcRateWindows.scopeKey,lmcRateWindows.windowStart], set:{ count:sql`${lmcRateWindows.count}+1` } }).returning({ count:lmcRateWindows.count });
   if (!row || row.count > cap) throw new LmcCaptureError(429,"CAPTURE_RATE_LIMITED");
+}
+
+/** Nobody answers for a suspended client, so the whole lead goes to them. The key is the message, so it goes once. */
+export async function alertSuspendedLead(tx: DatabaseTransaction, input: { tenantId: string; messageId: string; name: string | null; email: string; subject: string; message: string }): Promise<void> {
+  await queueOperatorAlertInTransaction(tx, {
+    businessId: input.tenantId, eventKind: "pausedSms", eventKey: `suspended-lead:${input.messageId}`,
+    subject: `New lead: ${input.name || input.email}`.replace(/\s+/g, " ").slice(0, 200),
+    body: [...(input.name ? [`Name: ${input.name}`] : []), `Reply to: ${input.email}`, ...(input.subject ? [`Subject: ${input.subject}`] : []), `Message: ${input.message.slice(0, 8_000)}`].join("\n"),
+  });
 }
 
 /** Public token authorizes capture only. It can never authorize a conversation or booking. */
@@ -98,7 +109,8 @@ export class LmcLeadCapture {
       if(!storedMessage)throw new LmcCaptureError(409,"CAPTURE_IDEMPOTENCY_CONFLICT");
       await tx.update(lmcEvents).set({leadId:id}).where(and(eq(lmcEvents.tenantId,tenantId),eq(lmcEvents.id,event.id)));
       if(source)await storeEmailIdentities(tx,{tenantId,leadId:id,keys:identityKeys,fingerprint,now});
-      if (!suppression) await enqueueLmcJob(tx,{tenantId,leadId:id,kind:"process",dedupeKey:`process:${messageId}`,payload:{messageId,replyToken:replyToken.value},availableAt:now});
+      if (await isTenantSuspended(tx,tenantId)) await alertSuspendedLead(tx,{tenantId,messageId,name:name||null,email,subject,message});
+      else if (!suppression) await enqueueLmcJob(tx,{tenantId,leadId:id,kind:"process",dedupeKey:`process:${messageId}`,payload:{messageId,replyToken:replyToken.value},availableAt:now});
       // The raw reply token stays inside the tenant's private job payload.
       return { id };
     });

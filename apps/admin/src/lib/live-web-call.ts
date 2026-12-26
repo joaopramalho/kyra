@@ -3,7 +3,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { widgetKeys, withBusinessTransaction } from "@lobbystack/db";
-import { DASHBOARD_TEST_CALL_WIDGET_ID, PROSPECT_DEMO_WIDGET_ID } from "@lobbystack/shared";
+import { DASHBOARD_TEST_CALL_WIDGET_ID, isPilotMode, PROSPECT_DEMO_WIDGET_ID } from "@lobbystack/shared";
 
 import { getWorkerDatabase, withOperatorTransaction } from "./api-helpers";
 import { resolveWebVoiceAccess } from "./prospect-demo";
@@ -98,10 +98,13 @@ export async function resolveLiveWebCallAccess(request: Request, body: LiveWebCa
     const origin = request.headers.get("origin");
     const callerOrigin = origin ? normalizeOrigin(origin) : undefined;
     if (!callerOrigin || !trusted.includes(callerOrigin)) return { status: 403, code: "origin_denied" };
-    const businessId = await withOperatorTransaction(request, async ({ businessId }) => businessId, { minimumRole: "business_admin" });
+    const businessId = await withOperatorTransaction(request, async ({ businessId }) => businessId, { minimumRole: "business_admin", pilotCapability: "voice" });
     // Rate limits count per origin, so record the trusted origin the call came from.
     return { businessId, origin: callerOrigin, widgetId: body.widgetId, dashboardTestCall: true, ...(body.visitorId ? { visitorId: body.visitorId } : {}) };
   }
+
+  // The website widget, sales demos and the landing demo are closed for client workspaces.
+  if (isPilotMode(process.env)) return { status: 404, code: "not_found" };
 
   const bearer = request.headers.get("authorization")?.match(/^Bearer (.+)$/)?.[1];
   if (bearer) {

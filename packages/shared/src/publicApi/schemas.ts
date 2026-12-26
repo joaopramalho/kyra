@@ -19,6 +19,7 @@ export const apiErrorCodes = [
   "unauthorized",
   "forbidden",
   "insufficient_scope",
+  "account_suspended",
   "not_found",
   "conflict",
   "idempotency_key_reused",

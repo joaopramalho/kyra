@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render as mount, screen, waitFor } from "@testing-l
 import { superAdminClientDraftSchema } from "@lobbystack/contracts";
 import { afterEach, expect, it, vi } from "vitest";
 import { OperatorTranslations } from "@/components/operator/test-translations";
-import { clientTemplate } from "@/lib/client-template";
+import { clientTemplate, TRADES, tradeTemplate } from "@/lib/client-template";
 import { ManagedClientForm } from "./managed-client-form";
 
 const router = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
@@ -39,6 +39,19 @@ it("shows saved details in plain fields and saves them back unchanged", async ()
   expect(body.draft.settings.escalation).toEqual(draft!.settings.escalation);
   expect(body.draft.settings.faqs).toEqual(draft!.settings.faqs);
   expect(superAdminClientDraftSchema.safeParse(body.draft).error?.issues ?? []).toEqual([]);
+});
+
+it.each(TRADES)("starts a %s client that only needs the business filled in", async (trade) => {
+  const fetch = vi.fn(async (_url: string, _init?: RequestInit) => Response.json({ tenantId: "tenant", revision: 1, created: true }));
+  vi.stubGlobal("fetch", fetch);
+  render(<ManagedClientForm approvedSender="desk@example.invalid" initial={tradeTemplate(trade)} />);
+  for (const [label, value] of [["Business name", "Sunny Air"], ["Owner’s email", "owner@example.invalid"], ["ZIP codes they cover", "33101"], ["Cities they cover", "Miami"], ["Mailing address", "1 Main St, Miami, FL"]] as const) fireEvent.change(screen.getByLabelText(new RegExp(`^${label}`)), { target: { value } });
+  fireEvent.submit(screen.getByRole("button", { name: "Save client" }).closest("form")!);
+  await waitFor(() => expect(fetch).toHaveBeenCalled());
+  const { draft: sent } = JSON.parse(String(fetch.mock.calls[0]![1]!.body));
+  expect(superAdminClientDraftSchema.safeParse(sent).error?.issues ?? []).toEqual([]);
+  expect(sent.settings.services).toEqual(tradeTemplate(trade).settings.services);
+  expect(sent.settings.priceInformation).toBe("");
 });
 
 it("saves twice in a row without a false conflict", async () => {

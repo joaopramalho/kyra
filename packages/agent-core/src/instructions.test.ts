@@ -18,6 +18,15 @@ describe("voice intake instructions", () => {
     expect(agent).toContain("If either tool returns ok: false");
   });
 
+  it("asks for text consent only when the business can text", () => {
+    const withTexts = buildAgentInstructions(demoSnapshot, "voice", { canText: true });
+    expect(withTexts).toContain("Ask SMS consent separately");
+    expect(withTexts).not.toContain("can't send texts");
+    const withoutTexts = buildAgentInstructions(demoSnapshot, "voice", {});
+    expect(withoutTexts).not.toContain("Ask SMS consent separately");
+    expect(withoutTexts).toContain("Never offer, promise or mention a text message");
+  });
+
   it("uses one configured opening and maintains intent across small talk", () => {
     const live = buildLiveInstructions(demoSnapshot);
     expect(live).toContain("Do not introduce yourself or repeat the greeting");

@@ -167,6 +167,7 @@ export function buildOpenApiDocument(input: { serverUrl: string }): Record<strin
         [String(operation.status)]: { description: operation.status === 201 ? "Created" : operation.status === 202 ? "Accepted" : "OK", content: { "application/json": { schema: body } } },
         400: errorResponse("The request is invalid (invalid_request)."),
         401: errorResponse("The API key is missing, invalid, or revoked (unauthorized)."),
+        402: errorResponse("The account is suspended until its payment is sorted out (account_suspended)."),
         ...(operation.scope ? { 403: errorResponse(`The API key lacks the ${operation.scope} scope (insufficient_scope).`) } : {}),
         ...(operation.path.includes("{") ? { 404: errorResponse("Not found (not_found).") } : {}),
         ...(operation.method !== "GET" ? { 409: errorResponse("The request conflicts with the current state.") } : {}),

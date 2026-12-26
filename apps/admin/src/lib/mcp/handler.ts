@@ -4,6 +4,7 @@ import { createMcpHandler, type AuthInfo, type McpHttpHandler } from "@modelcont
 import {
   bearerToken,
   isOAuthAccessToken,
+  readTenantSuspended,
   resolveApiKey,
   resolveOAuthAccessToken,
   touchApiKeyLastUsed,
@@ -17,6 +18,7 @@ import { isApiKeyScope, type ApiErrorCode, type ApiKeyScope } from "@lobbystack/
 
 import { createWorkerDomainContext } from "../domain-context";
 import { enforceApiRateLimit } from "../public-api/rate-limit";
+import { SUSPENDED_MESSAGE } from "../public-api/http";
 import { mcpBearerChallenge, mcpResourceUrl, tokenAudienceMatches } from "./oauth-config";
 import { createLobbyStackMcpServer, type McpPrincipal, type McpServerDependencies } from "./server";
 import { mcpTools } from "./tools";
@@ -29,6 +31,7 @@ import { mcpTools } from "./tools";
 
 export type McpHandlerDependencies = Partial<McpServerDependencies> & {
   resolveKey?: (key: string) => Promise<ResolvedApiKey | null>;
+  isSuspended?: (businessId: string) => Promise<boolean>;
   touchKey?: (key: ResolvedApiKey) => Promise<void>;
   resolveGrant?: (token: string) => Promise<ResolvedOAuthGrant | null>;
   touchGrant?: (grantId: string) => Promise<void>;
@@ -115,6 +118,7 @@ export function createLobbyStackMcpHttpHandler(dependencies: McpHandlerDependenc
   };
   const resolveKey = dependencies.resolveKey ?? (async (value: string) => await resolveApiKey(serverDependencies.context(), value));
   const resolveGrant = dependencies.resolveGrant ?? (async (value: string) => await resolveOAuthAccessToken(serverDependencies.context(), value));
+  const isSuspended = dependencies.isSuspended ?? (async (businessId: string) => await readTenantSuspended(serverDependencies.context(), businessId));
   const touchKey = dependencies.touchKey ?? (async (resolved: ResolvedApiKey) => await touchApiKeyLastUsed(serverDependencies.context(), resolved));
   const touchGrant = dependencies.touchGrant ?? (async (grantId: string) => await touchOAuthGrant(serverDependencies.context(), grantId));
   const mcp: McpHttpHandler = createMcpHandler(({ authInfo }) => createLobbyStackMcpServer(principalFromAuthInfo(authInfo), serverDependencies), {
@@ -146,6 +150,8 @@ export function createLobbyStackMcpHttpHandler(dependencies: McpHandlerDependenc
     if (!principal.scopes.some((scope) => mcpScopes.has(scope))) {
       return jsonError(403, "insufficient_scope", "This connection has no scope the MCP server uses. Grant at least one read or write scope other than webhooks:manage.", { "WWW-Authenticate": mcpBearerChallenge("insufficient_scope") });
     }
+
+    if (await isSuspended(credential.kind === "api_key" ? credential.key.businessId : credential.grant.businessId)) return jsonError(402, "account_suspended", SUSPENDED_MESSAGE);
 
     const verified = credential;
     runAfterResponse(async () => {

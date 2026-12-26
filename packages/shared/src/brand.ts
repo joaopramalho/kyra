@@ -6,6 +6,6 @@ export const brand = Object.freeze({
   domain: "leadmycompany.com",
   url: "https://leadmycompany.com",
   logoPath: "/brand/lmc-logo.svg",
-  colors: Object.freeze({ primary: "#0f172a", onPrimary: "#ffffff", background: "#ffffff", foreground: "#0f172a" }),
+  colors: Object.freeze({ primary: "#060c1b", onPrimary: "#ffffff", background: "#ffffff", foreground: "#060c1b", accent: "#4d70ff" }),
   visualIdentityStatus: "provisional",
 } as const);

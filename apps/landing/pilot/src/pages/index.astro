@@ -1,76 +1,55 @@
 ---
-import Layout from "@/layouts/pilot.astro"
+import Layout from "../layouts/pilot.astro"
+import Actions from "../components/Actions.astro"
+import HeroDemo from "../components/HeroDemo.astro"
 import ExampleCall from "../components/ExampleCall.astro"
 import Calculator from "../components/Calculator.astro"
 import Steps from "../components/Steps.astro"
 import Control from "../components/Control.astro"
 import Trades from "../components/Trades.astro"
 import Questions from "../components/Questions.astro"
-import WatchFilm from "../components/WatchFilm.astro"
 import FilmPlayer from "../components/FilmPlayer.astro"
 import PhoneBar from "../components/PhoneBar.astro"
-import { bookingUrl, demoPhone } from "../../site.config.mjs"
 ---
-<Layout interactive title="Every missed call could be your next job" description="An AI receptionist for HVAC, plumbing and electrical companies. Lead My Company answers the calls you can't get to and hands you each one as a lead, ready to call back.">
-  <div class="opening">
+<Layout interactive title="Every missed call could be your next job" description="An AI receptionist for home service businesses. Lead My Company answers the calls you can't get to and hands you each one as a lead, ready to call back.">
   <section class="hero">
-    <p class="eyebrow">AI receptionist for HVAC, plumbing and electrical companies</p>
-    <h1>Every missed call could be your next job.</h1>
-    <p class="pitch">You’re on a job and the phone rings. We answer it, get the details and send you the lead.</p>
-    <div class="actions" data-actions>
-      <a class="button" href={demoPhone.href}>Hear it answer: {demoPhone.label}</a>
-      <a class="button secondary" href={bookingUrl}>Book a demo</a>
+    <div>
+      <p class="eyebrow">AI receptionist for home service businesses</p>
+      <h1>Every missed call could be your next job.</h1>
+      <p class="pitch">You’re on a job and the phone rings. We answer it, get the details and send you the lead.</p>
+      <Actions />
     </div>
-    <WatchFilm label="Watch the 30-second film" />
+    <HeroDemo />
   </section>
-
   <ExampleCall />
-  </div>
   <Calculator />
   <Steps />
   <Control />
   <Trades />
   <Questions />
-
   <section class="close" aria-labelledby="close-title">
-    <h2 id="close-title"><span>You do the work.</span> <span>We capture the opportunities.</span></h2>
-    <div class="actions" data-actions>
-      <a class="button" href={demoPhone.href}>Hear it answer: {demoPhone.label}</a>
-      <a class="button secondary" href={bookingUrl}>Book a demo</a>
-    </div>
-    <WatchFilm label="Watch the 30-second film" />
+    <h2 id="close-title"><span>You do the work.</span> <span class="serif">We capture the opportunities.</span></h2>
+    <Actions />
   </section>
   <FilmPlayer />
   <PhoneBar />
 </Layout>
 <script>
+  import "../scripts/heroDemo.ts"
+  import "../scripts/exampleCall.ts"
   import "../scripts/calculator.ts"
   import "../scripts/film.ts"
   import "../scripts/phoneBar.ts"
   import "../scripts/tabs.ts"
 </script>
 <style>
-  .opening { padding: clamp(28px, 9vh, 104px) var(--gutter) clamp(72px, 12vh, 128px); background: var(--wash); }
-  .hero { padding-bottom: clamp(56px, 10vh, 104px); }
-  .eyebrow { margin: 0 0 16px; font-size: clamp(16px, 1.4vw, 20px); font-weight: 600; line-height: 1.35; color: var(--blue); }
-  h1 { margin: 0; max-width: 11.5em; font-size: clamp(42px, 7.4vw, 112px); font-weight: 600; line-height: 1; letter-spacing: -0.04em; text-wrap: balance; }
-  .pitch { max-width: 30em; margin: clamp(16px, 3vh, 32px) 0 clamp(20px, 3vh, 32px); font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; color: var(--text); }
-  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
-  .actions .button { min-height: 52px; padding-inline: 24px; font-size: 17px; }
-  .close { padding: clamp(80px, 16vh, 176px) var(--gutter); background: var(--navy); color: #fff; }
-  .close h2 { margin: 0 0 40px; font-size: clamp(36px, 5.6vw, 88px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
+  .hero { min-height: min(100svh, 960px); padding: 104px var(--gutter) clamp(56px, 8vh, 96px); display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 56px clamp(40px, 6vw, 104px); align-items: center; background: radial-gradient(70% 80% at 72% 45%, #0b1840, transparent); overflow: clip; }
+  .eyebrow { margin: 0 0 16px; font-size: clamp(16px, 1.4vw, 20px); font-weight: 600; line-height: 1.35; color: var(--signal-soft); }
+  h1 { margin: 0; font-size: clamp(42px, 5.9vw, 100px); font-weight: 600; line-height: 1; letter-spacing: -0.04em; text-wrap: balance; }
+  .pitch { max-width: 28em; margin: clamp(16px, 3vh, 32px) 0 clamp(20px, 3vh, 32px); font-size: clamp(18px, 1.5vw, 22px); line-height: 1.45; color: var(--mist); }
+  .close { padding: clamp(96px, 18vh, 200px) var(--gutter); background: radial-gradient(90% 120% at 50% 100%, #13286b, transparent); }
+  .close h2 { margin: 0 0 40px; font-size: clamp(34px, 5.4vw, 88px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
   .close h2 span { display: block; }
-  .close .button { background: #fff; color: var(--ink); }
-  .close .button:hover { background: #dbe2ff; }
-  .close .button.secondary { background: transparent; color: #fff; border-color: #8ea4ff; }
-  .close .button.secondary:hover { background: #17244d; }
-  .close :global(a:focus-visible) { outline-color: #fff; }
-  /* Desktop: ExampleCall's own box dissolves, so its lead card can sit beside the
-     hero while the call that produced it runs underneath. */
-  @media (min-width: 1024px) {
-    .opening { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); column-gap: clamp(40px, 6vw, 104px); align-items: center; padding-top: clamp(28px, 7vh, 72px); }
-    .hero { grid-column: 1; grid-row: 1; padding-bottom: 0; }
-    h1 { font-size: clamp(56px, 5.9vw, 96px); }
-  }
-  @media (max-width: 560px) { .actions .button { width: 100%; justify-content: center; } }
+  .close .serif { font-family: var(--font-serif); font-weight: 400; letter-spacing: -0.025em; }
+  @media (max-width: 860px) { .hero { min-height: 0; padding-top: 92px; grid-template-columns: minmax(0, 1fr); } }
 </style>

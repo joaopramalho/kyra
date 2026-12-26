@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { BrandMark } from "@/components/brand-mark";
 import { headers } from "next/headers";
-import { notFound, redirect } from "next/navigation";
 import { isPilotMode, pilotAdminRoute } from "@lobbystack/shared";
 
 import { ClientSearch } from "@/components/operator/client-search";
@@ -11,7 +10,7 @@ import { affiliateProgramEnabled } from "@/lib/affiliate-program";
 import { translateInternal } from "@/lib/internal-translations";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
 import { PATHNAME_HEADER } from "@/lib/locale-request";
-import { requireSuperAdminEnrollmentSession, requireSuperAdminSession, SuperAdminAccessError } from "@/lib/superadmin";
+import { requireSuperAdminPageSession } from "@/lib/superadmin-page";
 
 export const dynamic = "force-dynamic";
 
@@ -20,23 +19,13 @@ export default async function InternalLayout({ children }: { children: React.Rea
   const pathname = requestHeaders.get(PATHNAME_HEADER) ?? "/internal";
   if (pathname.startsWith("/internal/mfa")) return children;
 
-  try {
-    await requireSuperAdminSession(new Headers(requestHeaders));
-  } catch (error) {
-    if (error instanceof SuperAdminAccessError && error.status === 401) {
-      redirect(`/en/login?returnTo=${encodeURIComponent(pathname)}`);
-    }
-    // redirect() works by throwing, so it has to run outside the catch.
-    const canEnroll = await requireSuperAdminEnrollmentSession(new Headers(requestHeaders)).then(() => true, () => false);
-    if (canEnroll) redirect("/internal/mfa/setup");
-    notFound();
-  }
+  await requireSuperAdminPageSession();
 
   const { locale } = localeFromRequestHeaders(requestHeaders);
   const t = (key: string) => translateInternal(locale, key);
 
   // Billing is closed while the affiliate programme is off; don't link to a missing page.
-  const available = ["/internal", "/internal/clients", "/internal/commercial"].filter((href) => !isPilotMode(process.env) || pilotAdminRoute(href, { affiliateProgramEnabled: affiliateProgramEnabled() }));
+  const available = ["/internal", "/internal/clients", "/internal/evaluations", "/internal/commercial"].filter((href) => !isPilotMode(process.env) || pilotAdminRoute(href, { affiliateProgramEnabled: affiliateProgramEnabled() }));
 
   return (
     <div className="min-h-screen bg-background text-foreground">

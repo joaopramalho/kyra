@@ -4,7 +4,7 @@ import { createElement, useEffect } from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { useWebVoiceCall } from "./useWebVoiceCall";
+import { getWebVoiceErrorKey, useWebVoiceCall } from "./useWebVoiceCall";
 
 type HookControls = ReturnType<typeof useWebVoiceCall>;
 
@@ -117,5 +117,13 @@ describe("useWebVoiceCall", () => {
     expect(trackStop).toHaveBeenCalledTimes(1);
     expect(peerConnectionMock).not.toHaveBeenCalled();
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["voice_limit_reached", "limitReached"],
+    ["operational_call_limit_reached", "limitReached"],
+    ["voice_unavailable", "unavailable"],
+  ])("tells the owner what stopped the call: %s", (code, key) => {
+    expect(getWebVoiceErrorKey(new Error(code))).toBe(key);
   });
 });

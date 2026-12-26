@@ -2,7 +2,7 @@ import { withRetry } from "./withRetry";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-import { createAgentModel, createReceptionistAgent, LiveCallController, LiveCallStartupError, type AgentChannel, type CallControl, type LiveCallSummary } from "@lobbystack/agent-core";
+import { ActionLedger, createAgentModel, createReceptionistAgent, LiveCallController, LiveCallStartupError, type AgentChannel, type CallControl, type LiveCallSummary } from "@lobbystack/agent-core";
 import {
   blockLiveCaller,
   finishLiveCall,
@@ -28,7 +28,7 @@ const MAX_BODY_BYTES = 16 * 1024;
 /** Where the call came from: a phone number (SIP) or a browser (WebRTC). */
 type LiveChannel = Extract<AgentChannel, "voice" | "web_voice">;
 
-type AttachRequest = {
+export type AttachRequest = {
   sessionId: string;
   businessId: string;
   callId: string;
@@ -172,7 +172,7 @@ function logError(sessionId: string, operation: string) {
  * and creates or accepts the OpenAI session, then calls this endpoint so the
  * worker holds the sideband for the rest of the call.
  */
-export function createLiveCallHandler(input: { domain: DomainContext; findTransferLeg?: ReturnType<typeof createTransferLookup>; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
+export function createLiveCallHandler(input: { domain: DomainContext; /** Whether this worker can send texts, so callers are only offered one that will arrive. */ textingReady?: boolean; findTransferLeg?: ReturnType<typeof createTransferLookup>; onProviderFailure?: (event: { businessId: string; provider: "openai"; authenticationFailure: boolean }) => Promise<void>; onProviderSuccess?: (event: { businessId: string; provider: "openai" }) => Promise<void> }) {
   const active = new Map<string, { request: AttachRequest; controller: LiveCallController }>();
   // Sessions whose attach is still loading, so an overlapping duplicate attach
   // doesn't open a second sideband that would answer the same delegations.
@@ -273,7 +273,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
     };
 
     // Saved without the AI, for when it can't take the message itself.
-    const saveFollowUp = async (kind: "emergency" | "unavailable", message: string) => {
+    const saveFollowUp = async (kind: "emergency" | "unavailable" | "unsaved_booking", message: string) => {
       await withRetry(async () => await takeMessageForStaff(input.domain, {
         ...call,
         message,
@@ -285,9 +285,11 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       }));
     };
 
+    const actions = new ActionLedger(snapshot.timezone);
     const agent = createReceptionistAgent({
       model,
       context: {
+        actions,
         domain: input.domain,
         snapshot,
         channel: request.channel,
@@ -297,6 +299,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
         callControl,
         ...(callerPhone ? { callerPhone } : {}),
         ...(request.intakeOnly ? { intakeOnly: true } : {}),
+        ...(input.textingReady ? { textingReady: true } : {}),
       },
     });
 
@@ -328,6 +331,7 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       callId: request.callId,
       channel: request.channel,
       agent,
+      actions,
       greeting: withCallNotice(request.greetingOverride ?? snapshot.greeting),
       silenceTimeoutMs: SILENCE_TIMEOUT_MS,
       maxDurationMs: phone ? MAX_PHONE_CALL_MS : request.maxDurationMs ?? MAX_PHONE_CALL_MS,
@@ -349,6 +353,9 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
       },
       onEmergency: ({ kind, callerText }) => {
         void saveFollowUp("emergency", `Possible emergency (${kind.replace("_", " ")}). The caller said: "${callerText.slice(0, 300)}"`).catch(logError(request.sessionId, "emergency alert failed"));
+      },
+      onUnsavedBooking: () => {
+        void saveFollowUp("unsaved_booking", "This caller may think they have an appointment, but none was saved. Please call them back to set the time.").catch(logError(request.sessionId, "unsaved booking alert failed"));
       },
       onAgentUnavailable: async () => {
         // Without a number nobody could call back, so don't let the AI promise it.
@@ -457,6 +464,8 @@ export function createLiveCallHandler(input: { domain: DomainContext; findTransf
 
   return {
     handle,
+    /** Puts the receptionist on a session this process opened itself. */
+    attach: async (request: AttachRequest) => await attach(request),
     activeCalls: () => active.size,
     /** Lets calls in progress finish for up to `drainMs`, then hangs up the rest. */
     closeAll: async (drainMs = 0) => {

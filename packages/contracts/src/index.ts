@@ -235,6 +235,7 @@ export const jobTypes = [
   "assistant.emergencyPage",
   "assistant.sweep",
   "phoneNumber.applyRouting",
+  "agentEvaluation.advance",
 ] as const;
 export type JobType = (typeof jobTypes)[number];
 

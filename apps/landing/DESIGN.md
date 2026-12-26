@@ -121,7 +121,7 @@ Components are soft and responsible, strictly adhering to the `shadcn` `base-mai
 - **Do** use the established spacing scale (`4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128`).
 - **Do** compose existing `shadcn/ui` primitives over building custom wrappers.
 - **Do** use underlines (`<span className="underline underline-offset-4 decoration-2">`) to accent key words in headings.
-- **Do** use real product screenshots (from `public/screenshots/`) for marketing imagery.
+- **Do** use real product screenshots (from `pilot-public/`) for marketing imagery.
 
 ### Don't:
 - **Don't** use highly colorful, multi-hue, or cluttered SaaS layouts (like upfirst.ai or myaifrontdesk.com).

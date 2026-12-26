@@ -6,6 +6,12 @@ import {
   type FixtureTenant,
 } from "./isolation-fixtures";
 
+/**
+ * Written about a client but only for platform administrators, so the client's
+ * own people must not read even their own rows.
+ */
+const operatorOnlyTables = new Set(["agent_evaluation_runs", "agent_evaluation_calls"]);
+
 function predicate(table: AuditTable, row: FixtureRow, offset = 0) {
   if (!table.primaryKey.length)
     throw new Error(`MISSING_PROBE_PRIMARY_KEY:${table.name}`);
@@ -95,7 +101,10 @@ export async function probeStoredTables(
           `select 1 from public.${quote(table.name)} where ${ownWhere.sql}`,
           ownWhere.values,
         );
-        if (pkReadable && (ownRead.code || ownRead.rows !== 1))
+        if (operatorOnlyTables.has(table.name)) {
+          if (ownRead.code || ownRead.rows)
+            failures.push(`OPERATOR_TABLE_VISIBLE:${table.name}:${ownRead.code || ownRead.rows}`);
+        } else if (pkReadable && (ownRead.code || ownRead.rows !== 1))
           failures.push(
             `OWN_READ_NOT_PROVEN:${table.name}:${ownRead.code || ownRead.rows}`,
           );

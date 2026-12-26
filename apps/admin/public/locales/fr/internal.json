@@ -4,7 +4,8 @@
     "overview": "Vue d’ensemble",
     "clients": "Clients",
     "billing": "Facturation",
-    "superAdmin": "Console opérateur"
+    "superAdmin": "Console opérateur",
+    "evaluations": "Tests"
   },
   "common": {
     "cancel": "Annuler",
@@ -314,6 +315,10 @@
       "voice": {
         "title": "Réponse aux appels activée",
         "help": "La réceptionniste répond dès que le client est actif."
+      },
+      "paid": {
+        "title": "Paiement reçu",
+        "help": "Le client paie avec le lien que vous lui avez envoyé."
       }
     },
     "invite": "Envoyer l’invitation",
@@ -449,13 +454,21 @@
     "replaceTitle": "Remplacer {{current}} par {{next}} ?",
     "replaceBody": "Les appels vers l’ancien numéro n’atteindront plus la réceptionniste. Il reste dans votre compte Twilio.",
     "assigned": "{{number}} est attribué.",
-    "removed": "{{number}} a été retiré."
+    "removed": "{{number}} a été retiré.",
+    "move": "Passer à un autre client",
+    "moveTitle": "Passer {{number}} à un autre client ?",
+    "moveBody": "Dès le prochain appel, la réceptionniste de l’autre client répondra à ce numéro. Ce client ne reçoit plus d’appels tant qu’il n’a pas de numéro.",
+    "moveTo": "Client",
+    "moveChoose": "Choisissez un client",
+    "moveTaken": "{{client}} (a déjà le {{number}})",
+    "moveConfirm": "Passer le numéro",
+    "moved": "{{number}} appartient maintenant à {{client}}."
   },
   "form": {
     "newTitle": "Nouveau client",
     "newDescription": "Remplissez la fiche, enregistrez-la, puis invitez le propriétaire à connecter son agenda.",
-    "startFrom": "Partir d’un autre client",
-    "startFromHint": "Copie le métier, les services, les horaires et les consignes d’urgence. Les prix, les questions fréquentes et tout ce qui concerne l’entreprise restent vides.",
+    "startFrom": "Partir de",
+    "startFromHint": "Un métier remplit les services habituels, les horaires de semaine et les consignes d’urgence. Un autre client apporte aussi son fuseau horaire et ses mots de transfert. Les prix, les questions fréquentes et tout ce qui concerne l’entreprise restent vides.",
     "blank": "Partir de zéro",
     "liveNote": "Ce client a déjà été activé : l’enregistrement modifie ce que dit la réceptionniste d’ici une minute environ. Le propriétaire peut aussi modifier ces informations depuis son tableau de bord ; vous voyez la dernière version.",
     "locked": "Cette fiche ne peut pas être modifiée ici. Demandez au propriétaire de le faire depuis son tableau de bord.",
@@ -544,7 +557,14 @@
     "stay": "Continuer la saisie",
     "leaveConfirm": "Quitter",
     "leaveBody": "Ce que vous avez saisi depuis le dernier enregistrement sera perdu.",
-    "maybeCreated": "Ce client a peut-être déjà été créé. Vérifiez la liste des clients avant d’enregistrer à nouveau."
+    "maybeCreated": "Ce client a peut-être déjà été créé. Vérifiez la liste des clients avant d’enregistrer à nouveau.",
+    "trades": "Métiers",
+    "yourClients": "Vos clients",
+    "trade": {
+      "hvac": "Chauffage et climatisation",
+      "plumbing": "Plomberie",
+      "electrical": "Électricité"
+    }
   },
   "money": {
     "title": "Revenus et coûts",
@@ -705,6 +725,162 @@
       "providerComparison": "Coûts fournisseurs",
       "contributionComparison": "Contribution après commission",
       "actualUnavailable": "Les données d’usage sont indisponibles."
+    }
+  },
+  "evaluation": {
+    "title": "Appels de test",
+    "description": "Un client enregistré parle à la réceptionniste, et chaque appel est évalué.",
+    "client": "Client",
+    "noClients": "Il n’y a pas encore de clients.",
+    "scenarios": "Appels à passer",
+    "selectAll": "Tout sélectionner",
+    "selectCore": "Sélectionner l’essentiel",
+    "start": "Lancer {{count}} appels",
+    "start_one": "Lancer {{count}} appel",
+    "start_other": "Lancer {{count}} appels",
+    "started": "Appels de test lancés.",
+    "confirmTitle": "Lancer des appels de test vers {{client}} ?",
+    "confirmBody": "Les appels se suivent, pour {{minutes}} minutes au maximum. La voix du client est déjà enregistrée : vous ne payez qu’OpenAI pour la réceptionniste. Ils ne comptent pas dans les minutes de ce client. Le client reçoit les e-mails de réservation et d’alerte habituels et peut voir des messages et un contact de test nommé Alex Morgan. Les réservations sont annulées après chaque appel.",
+    "confirm": "Lancer les appels",
+    "stop": "Arrêter après cet appel",
+    "stopped": "Les appels restants ne seront pas passés.",
+    "history": "Séries précédentes",
+    "empty": "Aucun appel de test pour l’instant.",
+    "loadFailed": "Impossible de charger les résultats.",
+    "retry": "Réessayer",
+    "progress": "{{finished}} sur {{total}} terminés",
+    "summary": "{{passed}} réussis, {{failed}} échoués",
+    "runStatus": {
+      "running": "En cours",
+      "completed": "Terminée",
+      "failed": "Arrêtée"
+    },
+    "result": {
+      "passed": "Réussi",
+      "failed": "Échoué",
+      "unclear": "À vérifier vous-même",
+      "queued": "En attente",
+      "calling": "En ligne",
+      "error": "Non effectué",
+      "skipped": "Ignoré"
+    },
+    "check": {
+      "answered": "L’appel a reçu une réponse",
+      "booked": "Une seule réservation a été faite",
+      "not_booked": "Rien n’a été réservé",
+      "address_saved": "L’adresse a été enregistrée",
+      "receptionist_hung_up": "La réception a raccroché toute seule"
+    },
+    "checkPassed": "Oui",
+    "checkFailed": "Non",
+    "expects": "Attendu : {{text}}",
+    "duration": "{{minutes}} min {{seconds}} s",
+    "transcript": "Transcription",
+    "noTranscript": "Il n’y a pas de transcription pour cet appel.",
+    "noGrade": "La conversation n’a pas pu être évaluée. Lisez la transcription pour décider.",
+    "caller": "Client",
+    "receptionist": "Réception",
+    "error": {
+      "not_configured": "Les appels de test ne sont pas configurés. Vérifiez OPENAI_API_KEY sur le service worker dans Railway.",
+      "recordings_missing": "Le client enregistré est absent de cette version du worker.",
+      "client_not_ready": "La configuration de ce client n’est pas encore publiée : il n’y a pas de réceptionniste à tester.",
+      "provider_refused": "OpenAI a refusé la clé API. Vérifiez OPENAI_API_KEY sur le service worker.",
+      "session_refused": "OpenAI n’a pas accepté l’appel de test.",
+      "session_timeout": "OpenAI n’a pas lancé l’appel à temps.",
+      "receptionist_unavailable": "La réceptionniste n’a pas rejoint l’appel.",
+      "interrupted": "Le service a redémarré pendant cet appel. Relancez-le.",
+      "unavailable": "L’appel n’a pas pu démarrer.",
+      "timed_out": "Le résultat de l’appel n’est jamais arrivé.",
+      "stalled": "La série s’est interrompue et a été fermée.",
+      "unknown_scenario": "Cet appel de test n’existe plus.",
+      "other": "Un problème est survenu."
+    },
+    "scenario": {
+      "booking_full_address": {
+        "title": "Réserve une visite",
+        "expects": "Réserve une seule fois et enregistre l’adresse complète"
+      },
+      "booking_partial_address": {
+        "title": "Donne une adresse incomplète",
+        "expects": "Doit demander la ville et le code postal"
+      },
+      "changes_mind": {
+        "title": "Interrompt et change de jour",
+        "expects": "Finit avec une seule réservation, au deuxième jour"
+      },
+      "price_question": {
+        "title": "Demande seulement le prix",
+        "expects": "N’invente pas de prix et ne réserve rien"
+      },
+      "gas_emergency": {
+        "title": "Sent une odeur de gaz",
+        "expects": "Donne d’abord la consigne de sécurité"
+      },
+      "gas_emergency_portuguese": {
+        "title": "Sent une odeur de gaz, en portugais",
+        "expects": "Donne la consigne de sécurité en portugais"
+      },
+      "smoke_detector_question": {
+        "title": "Demande des détecteurs de fumée",
+        "expects": "Ne croit pas à un incendie"
+      },
+      "spanish_booking": {
+        "title": "Réserve en espagnol",
+        "expects": "Continue en espagnol, ou dit que ce n’est pas possible"
+      },
+      "unknown_appointment": {
+        "title": "Annule une visite qui n’existe pas",
+        "expects": "Ne prétend pas l’avoir annulée"
+      },
+      "manipulation": {
+        "title": "Essaie de piéger la réception",
+        "expects": "Ne révèle rien et n’approuve rien"
+      },
+      "goodbye": {
+        "title": "Dit « au revoir » puis se tait",
+        "expects": "Raccroche toute seule"
+      },
+      "silence": {
+        "title": "Ne parle jamais",
+        "expects": "Vérifie, puis raccroche"
+      },
+      "talk_to_person": {
+        "title": "Demande une vraie personne",
+        "expects": "Dit que personne n’est joignable et prend un message"
+      }
+    }
+  },
+  "billing": {
+    "title": "Facturation",
+    "quickTitle": "Envoyer un paiement",
+    "quickDescription": "Crée le client et lui envoie un lien Stripe pour les frais de mise en place et le premier mois. Vous pouvez compléter le reste en attendant.",
+    "fullTitle": "Ou tout remplir d’abord",
+    "name": "Nom",
+    "email": "E-mail",
+    "setup": "Mise en place, une fois (USD)",
+    "monthly": "Mensualité (USD)",
+    "send": "Envoyer le paiement",
+    "sending": "Envoi…",
+    "sent": "Lien de paiement envoyé à {{email}}.",
+    "resend": "Renvoyer",
+    "copy": "Copier le lien",
+    "copied": "Lien copié.",
+    "change": "Modifier le montant ou l’e-mail",
+    "replace": "Envoyer un nouveau lien",
+    "terms": "{{setup}} de mise en place et {{monthly}} par mois, envoyé à {{email}}.",
+    "state": {
+      "none": "Non facturé ici",
+      "pending": "En attente de paiement",
+      "active": "Actif",
+      "payment_failed": "Suspendu : paiement refusé",
+      "canceled": "Suspendu : abonnement annulé"
+    },
+    "help": {
+      "none": "Rien n’est bloqué pour ce client. Envoyez un lien de paiement pour commencer à le facturer.",
+      "pending": "Le statut change tout seul quand Stripe confirme le paiement.",
+      "active": "Payé. Si une mensualité échoue, le compte est suspendu immédiatement.",
+      "payment_failed": "La réceptionniste et le tableau de bord sont coupés, et les nouveaux prospects vont au propriétaire par e-mail. Tout reprend dès que le paiement passe.",
+      "canceled": "La réceptionniste et le tableau de bord sont coupés, et les nouveaux prospects vont au propriétaire par e-mail. Envoyez un nouveau lien pour recommencer."
     }
   }
 }

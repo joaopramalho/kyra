@@ -354,7 +354,8 @@
     "copyFailed": "Impossible de copier le numéro",
     "forwardTitle": "Gardez le numéro que vos clients connaissent",
     "forwardBody": "Demandez à votre opérateur de renvoyer vers le {{number}} les appels manqués ou reçus quand votre ligne est occupée. On parle souvent de renvoi d'appel conditionnel.",
-    "forwardTest": "Faites ensuite un essai : appelez votre entreprise depuis un autre téléphone et laissez sonner."
+    "forwardTest": "Faites ensuite un essai : appelez votre entreprise depuis un autre téléphone et laissez sonner.",
+    "testCall": "Lui parler dans votre navigateur"
   },
   "intake": {
     "title": "Quoi demander avant de réserver",

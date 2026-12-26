@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   getOrCreateWidgetConversation: vi.fn(),
   appendMessage: vi.fn(),
   queueOperatorAlert: vi.fn(),
+  readTenantSuspended: vi.fn(async () => false),
   loadAutomationState: vi.fn(),
   getCachedBusinessSnapshot: vi.fn(),
   loadWidgetChatHistory: vi.fn(),
@@ -31,6 +32,7 @@ vi.mock("@lobbystack/domain", () => ({
   registerWidgetVisitor: mocks.registerWidgetVisitor,
   reserveWidgetChatUsageInTransaction: mocks.reserveWidgetChatUsageInTransaction,
   queueOperatorAlert: mocks.queueOperatorAlert,
+  readTenantSuspended: mocks.readTenantSuspended,
 }));
 
 vi.mock("drizzle-orm", () => ({ eq: vi.fn(() => ({})) }));
@@ -171,6 +173,16 @@ describe("POST /api/widget/chat", () => {
     expect(mocks.queueOperatorAlert).toHaveBeenCalled();
     expect(mocks.createAgentModel).not.toHaveBeenCalled();
     expect(body).toContain("human_handoff");
+  });
+
+  it("sends a suspended client's visitor to the owner, and answers without the AI", async () => {
+    mocks.readTenantSuspended.mockResolvedValueOnce(true);
+    const response = await POST(widgetRequest());
+    expect(await readSse(response)).toContain("passed it on to the team");
+    expect(mocks.queueOperatorAlert).toHaveBeenCalledTimes(1);
+    expect(mocks.appendMessage).toHaveBeenCalledTimes(2);
+    expect(mocks.createAgentModel).not.toHaveBeenCalled();
+    expect(mocks.reserveWidgetChatUsageInTransaction).not.toHaveBeenCalled();
   });
 
   it("returns HTTP 402 without calling the model when chat allowance is spent", async () => {

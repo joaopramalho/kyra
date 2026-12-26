@@ -36,7 +36,7 @@
       "updateFailed": "Couldn't update the block state.",
       "deleteContact": "Delete lead",
       "deleteTitle": "Delete this lead?",
-      "deleteDescription": "They will be removed from your list for good.",
+      "deleteDescription": "They'll leave your list. Past calls, messages and appointments stay in your history, and anything booked stays booked. If they get in touch again, they'll be back on the list.",
       "deleteConfirm": "Delete lead",
       "deleteCancel": "Cancel",
       "deleteFailed": "The lead wasn't deleted. Try again.",
@@ -190,7 +190,8 @@
     "booked": "Booked",
     "won": "Won",
     "lost": "Lost",
-    "blocked": "Blocked"
+    "blocked": "Blocked",
+    "removed": "Deleted"
   },
   "source": {
     "call": "Phone call",
@@ -218,6 +219,7 @@
     "question": "Did you get the job?",
     "markWon": "Mark as won",
     "markLost": "Mark as lost",
+    "restore": "Put back on the list",
     "reopen": "Reopen lead",
     "failed": "That didn't save. Try again."
   },
@@ -231,5 +233,29 @@
     "confirm": "Everything from {{person}} will move into one lead. This can't be undone, so only combine them if you're sure.",
     "done": "Now one lead",
     "failed": "They weren't combined. Try again."
+  },
+  "edit": {
+    "action": "Edit",
+    "title": "Edit details",
+    "description": "Fix anything your receptionist misheard, or add a note for your team. Customers never see notes.",
+    "name": "Name",
+    "email": "Email",
+    "notes": "Notes",
+    "notesPlaceholder": "Gray gate, dog in the yard",
+    "save": "Save",
+    "saving": "Saving…",
+    "saved": "Details saved",
+    "failed": "Your changes weren't saved. Check the email address and try again."
+  },
+  "export": {
+    "fileName": "leads",
+    "name": "Name",
+    "phone": "Phone",
+    "email": "Email",
+    "status": "Status",
+    "calls": "Calls",
+    "visits": "Appointments",
+    "firstContact": "First contact",
+    "lastContact": "Last contact"
   }
 }

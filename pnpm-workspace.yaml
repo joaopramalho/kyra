@@ -4,6 +4,10 @@ packages:
   - packages/*
 
 overrides:
+  "cron-parser@<=5.10.0": 5.10.1
+  "semver@>=6.0.0 <6.3.2": 6.3.2
+  "semver@>=7.0.0 <7.8.6": 7.8.6
+  "terser@>=5.0.0 <5.51.3": 5.51.3
   "vite@>=8.0.0 <8.3.8": 8.3.8
   "@grpc/grpc-js@>=1.0.0 <1.14.5": 1.14.5
   "@modelcontextprotocol/sdk@>=1.0.0 <1.32.1": 1.32.1
@@ -24,7 +28,7 @@ overrides:
   "@puppeteer/browsers": 3.2.2
   "@xmldom/xmldom": 0.8.15
   astro: 7.3.3
-  axios: 1.21.0
+  axios: 1.22.0
   adm-zip: 0.6.1
   basic-ftp: 5.3.1
   "body-parser@<2.0.0": 1.20.6

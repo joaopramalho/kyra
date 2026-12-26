@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { DashboardTestCallWidget } from "./dashboard-test-call-widget";
+import { startTestCall } from "@/lib/test-call-launcher";
 import { createRecordedBrowserTelemetry } from "@/lib/telemetry-testing";
 
 const startCall = vi.fn();
@@ -69,9 +70,7 @@ describe("DashboardTestCallWidget", () => {
     expect(screen.getByRole("button", { name: "Test Call" })).toBeTruthy();
   });
 
-  it("opens the test call dialog and starts the call when the trigger is clicked", async () => {
-    startCall.mockClear();
-
+  it("says what a test call costs and starts nothing until it is confirmed", async () => {
     render(
       <DashboardTestCallWidget
         businessId={"business-1" as never}
@@ -80,7 +79,17 @@ describe("DashboardTestCallWidget", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Test Call" }));
+    expect(screen.getByText("testCall.confirm.description")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "testCall.confirm.cancel" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(startCall).not.toHaveBeenCalled();
 
+    // The other test buttons on the page go through the same question.
+    act(() => { startTestCall(); });
+    expect(startCall).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "testCall.confirm.start" }));
+
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(screen.getByTestId("aura-voice-demo")).toBeTruthy();
     expect(screen.getByText("Test your AI receptionist")).toBeTruthy();
     expect(startCall).toHaveBeenCalledTimes(1);

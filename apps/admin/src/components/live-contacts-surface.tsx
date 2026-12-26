@@ -16,6 +16,7 @@ import { ConfirmActionDialog } from "@/components/confirm-action-dialog";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { DataTablePagination } from "@/components/data-table/pagination";
 import { PageHeader } from "@/components/page-header";
+import { ExportButton } from "@/components/export-button";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { FilterTabs } from "@/components/filter-tabs";
 import { useUrlState } from "@/lib/use-url-state";
@@ -27,7 +28,7 @@ import { Surface } from "@/components/ui/surface";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { describeCall } from "@/lib/call-outcome";
-import { formatRelativeTime } from "@/lib/locale";
+import { formatDateTime, formatRelativeTime } from "@/lib/locale";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { selectActiveBusiness } from "@/lib/active-business";
@@ -36,8 +37,8 @@ import { useTelemetry } from "@/components/product-analytics";
 
 type Business = { businessId: string; active: boolean; role: string };
 type Contact = LeadRow;
-type LeadList = { contacts: Contact[]; counts: Record<LeadStatus | "all", number>; recent: { added: number; booked: number }; pagination: { total: number } };
-type LeadFilter = "all" | Exclude<LeadStatus, "lost" | "blocked">;
+type LeadList = { contacts: Contact[]; counts: Record<Exclude<LeadStatus, "removed"> | "all", number>; recent: { added: number; booked: number }; pagination: { total: number; hasNext: boolean } };
+type LeadFilter = "all" | Exclude<LeadStatus, "lost" | "blocked" | "removed">;
 const filters: LeadFilter[] = ["all", "needs_reply", "open", "booked", "won"];
 type PendingBlock = { contact: Contact; nextBlocked: boolean };
 
@@ -70,11 +71,12 @@ export function LiveContactsSurface() {
   });
   const business = selectActiveBusiness(businesses.data?.businesses);
   const refetchInterval = useLiveRefresh(business?.businessId, "contacts", "call.started call.completed message.upserted conversation.updated");
+  const listUrl = (limit: number, offset: number) => `/api/contacts?businessId=${encodeURIComponent(business?.businessId ?? "")}&limit=${limit}&offset=${offset}&search=${encodeURIComponent(search.trim())}${filter === "all" ? "" : `&status=${filter}`}`;
   const contacts = useQuery({
     refetchInterval,
     placeholderData: keepPreviousData,
     queryKey: ["contacts", business?.businessId, search.trim(), filter, pagination.pageIndex, pagination.pageSize],
-    queryFn: () => getJson<LeadList>(`/api/contacts?businessId=${encodeURIComponent(business!.businessId)}&limit=${pagination.pageSize}&offset=${pagination.pageIndex * pagination.pageSize}&search=${encodeURIComponent(search.trim())}${filter === "all" ? "" : `&status=${filter}`}`),
+    queryFn: () => getJson<LeadList>(listUrl(pagination.pageSize, pagination.pageIndex * pagination.pageSize)),
     enabled: Boolean(business),
   });
   const updateBlock = useMutation({
@@ -112,7 +114,18 @@ export function LiveContactsSurface() {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <PageHeader description={recent?.added ? t("page.recent", { people: t("page.people", { count: recent.added }), booked: recent.booked.toLocaleString(i18n.language) }) : t("page.description")} title={t("page.title")} />
+      <PageHeader actions={business ? <ExportButton
+        columns={[t("export.name"), t("export.phone"), t("export.email"), t("export.status"), t("export.calls"), t("export.visits"), t("export.firstContact"), t("export.lastContact")]}
+        fileName={t("export.fileName")}
+        loadPage={async (offset) => {
+          const page = await getJson<LeadList>(listUrl(100, offset));
+          const day = (value: string) => formatDateTime(value, i18n.language, { dateStyle: "short" });
+          return { hasNext: page.pagination.hasNext, rows: page.contacts.map((contact) => [
+            contact.name, contact.phone ? formatPhoneNumberDisplay(contact.phone, i18n.language) : null, contact.email, t(`status.${contact.status}`),
+            contact.callCount, contact.appointmentCount, day(contact.createdAt), day(contact.lastInteractionAt),
+          ]) };
+        }}
+      /> : null} description={recent?.added ? t("page.recent", { people: t("page.people", { count: recent.added }), booked: recent.booked.toLocaleString(i18n.language) }) : t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <SearchField label={t("page.searchPlaceholder")} onChange={(value) => { setSearch(value); setPagination((current) => ({ ...current, pageIndex: 0 })); }} value={search} />
         <FilterTabs

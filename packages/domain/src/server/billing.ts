@@ -45,38 +45,31 @@ async function loadWebVoiceBillingAllowance(
   const status = await getUsageStatusInTransaction(tx, { businessId: input.businessId });
   const requested = normalizeWebCallMaxDurationMs(input.maxDurationMs);
   const entitlement = billingPlanCatalog[status.plan];
-  const hasOperationalVoiceAllowance = status.operationalUnlimitedVoiceMinutes || status.operationalVoiceMinutesLimit !== null;
-  if (hasOperationalVoiceAllowance) {
-    const operationalRemaining = status.operationalUnlimitedVoiceMinutes || status.operationalLimitBehavior === "warn_only"
-      ? Number.POSITIVE_INFINITY
-      : Math.max(0, (status.operationalVoiceMinutesLimit ?? 0) * 60 - status.voiceSecondsUsed);
-    const billableCapRemaining = entitlement.overagesBillable && status.overageSpendingCapCents !== null
-      ? (() => {
-        const ratePerSecond = (entitlement.voiceOverageRatePerMinuteCents ?? 0) / 60;
-        return ratePerSecond > 0 ? Math.floor((Math.max(0, status.overageSpendingCapCents - status.overageSpendCents) + 1e-9) / ratePerSecond) : Number.POSITIVE_INFINITY;
-      })()
-      : Number.POSITIVE_INFINITY;
-    const remaining = Math.min(requested, operationalRemaining * 1_000, billableCapRemaining * 1_000);
-    return { allowed: !status.overageSpendingCapReached && remaining >= 1, errorCode: status.overageSpendingCapReached || remaining < 1 ? billingErrorCodes.voiceLimitReached : null, maxDurationMs: Math.floor(remaining), plan: status.plan };
-  }
+  const ratePerSecond = (entitlement.voiceOverageRatePerMinuteCents ?? 0) / 60;
+  // What the plan still covers: its included minutes, then overage up to the cap.
   const includedRemaining = status.voiceSecondsIncluded === null
     ? Number.POSITIVE_INFINITY
     : Math.max(0, status.voiceSecondsIncluded - status.voiceSecondsUsed);
-  const overageRemaining = !entitlement.overagesBillable || status.overageSpendingCapCents === null
-    ? entitlement.overagesBillable ? Number.POSITIVE_INFINITY : 0
-    : (() => {
-      const ratePerSecond = (entitlement.voiceOverageRatePerMinuteCents ?? 0) / 60;
-      return ratePerSecond > 0
-        ? Math.floor((Math.max(0, status.overageSpendingCapCents - status.overageSpendCents) + 1e-9) / ratePerSecond)
-        : 0;
-    })();
-  const remaining = Math.min(requested / 1_000, includedRemaining + overageRemaining) * 1_000;
-  return {
-    allowed: !status.voiceBlocked && remaining >= 1,
-    errorCode: status.voiceBlocked || remaining < 1 ? billingErrorCodes.voiceLimitReached : null,
-    maxDurationMs: Math.min(requested, Math.floor(remaining)),
-    plan: status.plan,
-  };
+  const overageRemaining = !entitlement.overagesBillable ? 0
+    : status.overageSpendingCapCents === null ? Number.POSITIVE_INFINITY
+    : ratePerSecond <= 0 ? 0
+    : Math.floor((Math.max(0, status.overageSpendingCapCents - status.overageSpendCents) + 1e-9) / ratePerSecond);
+  const planRemaining = includedRemaining + overageRemaining;
+
+  // An allowance set by an operator replaces the plan's minutes, and only a
+  // spending cap still applies. Like a phone call in `reserveUsageInTransaction`,
+  // count finished calls: time held by calls in progress is an upper bound.
+  const hasOperationalVoiceAllowance = status.operationalUnlimitedVoiceMinutes || status.operationalVoiceMinutesLimit !== null;
+  const operationalRemaining = status.operationalUnlimitedVoiceMinutes || status.operationalLimitBehavior === "warn_only"
+    ? Number.POSITIVE_INFINITY
+    : Math.max(0, (status.operationalVoiceMinutesLimit ?? 0) * 60 - status.voiceSecondsFinished);
+  const remainingSeconds = hasOperationalVoiceAllowance
+    ? Math.min(operationalRemaining, entitlement.overagesBillable ? planRemaining : Number.POSITIVE_INFINITY)
+    : planRemaining;
+  const blocked = hasOperationalVoiceAllowance ? status.overageSpendingCapReached : status.voiceBlocked;
+  const maxDurationMs = Math.floor(Math.min(requested, remainingSeconds * 1_000));
+  const allowed = !blocked && maxDurationMs >= 1;
+  return { allowed, errorCode: allowed ? null : billingErrorCodes.voiceLimitReached, maxDurationMs, plan: status.plan };
 }
 
 export async function getWebVoiceBillingAllowance(

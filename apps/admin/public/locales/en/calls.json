@@ -11,8 +11,7 @@
     "liveCount_one": "{{formatted}} call right now",
     "liveCount_other": "{{formatted}} calls right now",
     "loadFailed": "Calls couldn't load",
-    "showMore": "Show older calls",
-    "searchOlder": "Showing the latest 100 calls. Search a name or number to find older ones."
+    "showMore": "Show older calls"
   },
   "filters": {
     "searchPlaceholder": "Name or phone number",
@@ -244,5 +243,14 @@
       "blocked": "Blocked",
       "answered": "Answered"
     }
+  },
+  "export": {
+    "fileName": "calls",
+    "date": "Date and time",
+    "name": "Name",
+    "phone": "Phone",
+    "result": "Result",
+    "summary": "Summary",
+    "duration": "Length"
   }
 }

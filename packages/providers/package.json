@@ -33,7 +33,8 @@
     "nodemailer": "10.1.4",
     "standardwebhooks": "^1.0.0",
     "stripe": "^23.2.0",
-    "twilio": "^5.12.2"
+    "twilio": "^5.12.2",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/luxon": "^3.7.1",

@@ -1,9 +1,7 @@
 import tailwindcss from "@tailwindcss/vite"
 import { defineConfig } from "astro/config"
 
-// Only this explicit static public directory is copied. Legacy public/content
-// fixtures/routes are retained for unchanged tests. Only pilot/src/pages is
-// routed; legacy src/pages and functions are never deployment inputs.
+// The site lives in pilot/ (pages) and pilot-public/ (the only files copied as they are).
 export default defineConfig({
   output: "static",
   srcDir: "./pilot/src",

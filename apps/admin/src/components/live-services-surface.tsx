@@ -104,7 +104,7 @@ export function LiveServicesSurface() {
       {(["serviceAddress", "postalCode", "issueDescription", "equipmentDetails"] as const).map((key) => <SettingRow htmlFor={`intake-${key}`} key={key} label={t(`intake.fields.${key}`)}><RequirementSelect id={`intake-${key}`} onChange={(requirement) => setBusinessIntake((value) => ({ ...value, [key]: requirement }))} value={businessIntake[key]} /></SettingRow>)}
       <div className="p-5"><Button loading={saveBusinessIntake.isPending} loadingLabel={t("actions.saving")} type="submit">{t("intake.save")}</Button></div>
     </SettingGroup></form> : null}
-    <ServiceEditor editing={editingService} onOpenChange={(open) => { setEditorOpen(open); if (!open) setEditingService(null); }} open={editorOpen} pending={saveService.isPending} save={async (values) => { try { await saveService.mutateAsync({ service: editingService, values }); } catch { return; } setEditorOpen(false); setEditingService(null); }} />
+    <ServiceEditor businessIntake={businessIntake} editing={editingService} onOpenChange={(open) => { setEditorOpen(open); if (!open) setEditingService(null); }} open={editorOpen} pending={saveService.isPending} save={async (values) => { try { await saveService.mutateAsync({ service: editingService, values }); } catch { return; } setEditorOpen(false); setEditingService(null); }} />
   </div></PageSurface>;
 }
 
@@ -118,20 +118,23 @@ function RequirementSelect({ id, onChange, value }: { id: string; onChange: (val
   return <NativeSelect className="w-full sm:w-56" id={id} onChange={(event) => onChange(event.target.value as IntakeRequirement)} value={value}>{(["required", "optional", "disabled"] as const).map((option) => <NativeSelectOption key={option} value={option}>{t(`intake.requirements.${option}`)}</NativeSelectOption>)}</NativeSelect>;
 }
 
-function ServiceEditor({ editing, onOpenChange, open, pending, save }: { editing: Service | null; onOpenChange: (open: boolean) => void; open: boolean; pending: boolean; save: (values: ServiceValues) => Promise<void> }) {
+function ServiceEditor({ businessIntake, editing, onOpenChange, open, pending, save }: { businessIntake: Pick<ServiceValues, "serviceType" | "serviceAddress" | "postalCode" | "issueDescription" | "equipmentDetails">; editing: Service | null; onOpenChange: (open: boolean) => void; open: boolean; pending: boolean; save: (values: ServiceValues) => Promise<void> }) {
   const { t } = useTranslation("agent");
   const titleId = useId(); const durationId = useId(); const descriptionId = useId(); const activeId = useId();
   const [values, setValues] = useState<ServiceValues>(emptyValues);
   useEffect(() => {
     if (!open) return;
+    // Without questions of its own, a service uses the business's. Saving must not switch those off.
+    const base = { ...emptyValues, ...businessIntake };
+    const fields = editing?.intakePolicy?.fields;
     setValues(editing ? {
-      ...emptyValues, name: editing.name, description: editing.description ?? "", durationMinutes: String(editing.durationMinutes), active: editing.active,
-      serviceType: editing.intakePolicy?.serviceType ?? "unspecified", customerName: editing.intakePolicy?.fields.customerName ?? "optional",
-      serviceAddress: editing.intakePolicy?.fields.serviceAddress ?? "disabled", postalCode: editing.intakePolicy?.fields.postalCode ?? "disabled",
-      issueDescription: editing.intakePolicy?.fields.issueDescription ?? "optional", equipmentDetails: editing.intakePolicy?.fields.equipmentDetails ?? "optional",
+      ...base, name: editing.name, description: editing.description ?? "", durationMinutes: String(editing.durationMinutes), active: editing.active,
+      serviceType: editing.intakePolicy?.serviceType ?? base.serviceType, customerName: fields?.customerName ?? base.customerName,
+      serviceAddress: fields?.serviceAddress ?? base.serviceAddress, postalCode: fields?.postalCode ?? base.postalCode,
+      issueDescription: fields?.issueDescription ?? base.issueDescription, equipmentDetails: fields?.equipmentDetails ?? base.equipmentDetails,
       allowedCities: editing.intakePolicy?.serviceArea?.allowedCities?.join(", ") ?? "", allowedPostalCodes: editing.intakePolicy?.serviceArea?.allowedPostalCodes?.join(", ") ?? "",
-    } : emptyValues);
-  }, [editing, open]);
+    } : base);
+  }, [businessIntake, editing, open]);
   return <Dialog onOpenChange={onOpenChange} open={open}>
     <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-xl"><DialogHeader><DialogTitle>{t(editing ? "sections.services.editKnowledge" : "sections.services.addKnowledge")}</DialogTitle><DialogDescription>{t(editing ? "sections.services.editKnowledgeDescription" : "sections.services.addKnowledgeDescription")}</DialogDescription></DialogHeader>
       <form className="flex flex-col gap-6" onSubmit={(event) => { event.preventDefault(); if (!pending && values.name.trim() && Number.isInteger(Number(values.durationMinutes)) && Number(values.durationMinutes) > 0) void save(values); }}>

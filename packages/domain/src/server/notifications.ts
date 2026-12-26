@@ -1,15 +1,16 @@
-import { OPERATOR_SMS_DISCLOSURE_VERSION } from "@lobbystack/shared";
+import { formatServiceAddress,OPERATOR_SMS_DISCLOSURE_VERSION } from "@lobbystack/shared";
 import { and,eq,gte,inArray,lte,lt,or,sql } from "drizzle-orm";
 import { DateTime } from "luxon";
 import { isTerminalTwilioMessageStatus,mapTwilioStatusToNotificationStatus,shouldApplyNotificationStatusTransition } from "@lobbystack/shared";
 
-import { appointments,billingAccounts,businesses,contacts,enqueueOutbox,notifications,operatorNotificationDeliveries,operatorNotificationPreferences,phoneNumbers,services,smsConsentEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { appointments,billingAccounts,businesses,calls,contacts,enqueueOutbox,inboxItems,notifications,operatorNotificationDeliveries,operatorNotificationPreferences,phoneNumbers,services,smsConsentEvents,users,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
 
 import { requireBusinessMembership } from "../authz";
 import type { DomainContext } from "./context";
 import { enqueueUsageSyncInTransaction } from "./usage";
 import { applyNonAiUsageInTransaction } from "./billing";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
+import { loadSuspendedOwner, suspendedAlert } from "./tenant-billing";
 
 // Caller must hold the appointment row lock, and commit the schedule change in
 // this same transaction. A new delivery ID fences even legacy queued jobs.
@@ -162,9 +163,10 @@ export async function resolveNotificationDelivery(
     if (row.channel === "email" && !row.contactEmail) {
       return { kind: "skipped", notificationId: row.notificationId };
     }
+    const locale = localeFor(row.contactLocale ?? row.defaultLocale);
     const message = buildAppointmentNotification({
       kind: row.kind,
-      locale: localeFor(row.contactLocale ?? row.defaultLocale),
+      locale,
       businessName: row.businessName,
       serviceName: row.serviceName,
       startsAt: row.startsAt,
@@ -181,7 +183,8 @@ export async function resolveNotificationDelivery(
         to: row.channel === "sms" ? row.contactPhone! : row.contactEmail!,
         ...(row.channel === "sms" && row.senderPhone ? { from: row.senderPhone } : {}),
         subject: message.subject,
-        body: message.body,
+        // The public text messages page quotes these; keep both the same.
+        body: row.channel === "sms" ? `${message.body} ${locale === "fr" ? "Repondez STOP pour ne plus recevoir de textos." : "Reply STOP to opt out."}` : message.body,
       },
     };
   });
@@ -317,14 +320,56 @@ function assertDailySummaryTime(value: string | null | undefined): void {
   }
 }
 
+function alertCounts(counts: Record<OperatorNotificationEventKey, number>): string {
+  return operatorNotificationEventKeys.filter((key) => counts[key] > 0).map((key) => `${dailySummaryLabels[key]}: ${counts[key]}`).join("; ");
+}
+
 function buildDailySummary(input: { businessName: string; date: string; counts: Record<OperatorNotificationEventKey, number>; total: number }): { subject: string; body: string } {
-  const details = operatorNotificationEventKeys
-    .filter((key) => input.counts[key] > 0)
-    .map((key) => `${dailySummaryLabels[key]}: ${input.counts[key]}`)
-    .join("; ");
   return {
     subject: `${input.businessName} daily operator summary`,
-    body: `${input.businessName} operational summary for ${input.date}: ${input.total} alert${input.total === 1 ? "" : "s"}. ${details}`,
+    body: `${input.businessName} operational summary for ${input.date}: ${input.total} alert${input.total === 1 ? "" : "s"}. ${alertCounts(input.counts)}`,
+  };
+}
+
+export function dashboardLink(path: string): string | undefined {
+  const base = process.env.APP_BASE_URL?.trim().replace(/\/+$/, "");
+  return base ? `${base}${path}` : undefined;
+}
+
+/** The most visits one email lists; a longer day is on the dashboard. */
+const MAX_SUMMARY_VISITS = 25;
+
+/** What the owner needs in the morning: how yesterday went, who is waiting and where to be today. */
+async function loadDailySummary(tx: DatabaseTransaction, input: { businessId: string; previousDayStart: Date; currentDayStart: Date; nextDayStart: Date }) {
+  const { businessId, previousDayStart, currentDayStart, nextDayStart } = input;
+  const count = sql<number>`count(*)::int`;
+  const [[yesterdayCalls], [yesterdayBookings], [waiting], visits] = [
+    await tx.select({ count }).from(calls).where(and(eq(calls.businessId, businessId), gte(calls.startedAt, previousDayStart), lt(calls.startedAt, currentDayStart), sql`coalesce(${calls.sessionPurpose}, '') not in ('prospect_demo', 'evaluation')`)),
+    await tx.select({ count }).from(appointments).where(and(eq(appointments.businessId, businessId), gte(appointments.createdAt, previousDayStart), lt(appointments.createdAt, currentDayStart))),
+    await tx.select({ count }).from(inboxItems).where(and(eq(inboxItems.businessId, businessId), eq(inboxItems.kind, "voice_message"), eq(inboxItems.status, "open"))),
+    await tx.select({ startsAt: appointments.startsAt, timezone: appointments.timezone, serviceName: services.name, contactName: contacts.name, contactPhone: contacts.phone, serviceLocation: appointments.serviceLocation })
+      .from(appointments)
+      .innerJoin(services, and(eq(services.id, appointments.serviceId), eq(services.businessId, businessId)))
+      .innerJoin(contacts, and(eq(contacts.id, appointments.contactId), eq(contacts.businessId, businessId)))
+      .where(and(eq(appointments.businessId, businessId), gte(appointments.startsAt, currentDayStart), lt(appointments.startsAt, nextDayStart), sql`${appointments.status} not like 'cancel%'`))
+      .orderBy(appointments.startsAt).limit(MAX_SUMMARY_VISITS),
+  ];
+  return { calls: yesterdayCalls?.count ?? 0, booked: yesterdayBookings?.count ?? 0, waiting: waiting?.count ?? 0, visits };
+}
+
+function dailySummaryEmail(summary: Awaited<ReturnType<typeof loadDailySummary>>, input: { businessName: string; day: DateTime; alerts: string }): { subject: string; body: string } {
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+  const link = dashboardLink("/");
+  return {
+    subject: `${input.businessName}: ${summary.visits.length ? `${plural(summary.visits.length, "appointment", "appointments")} today` : "your daily summary"}, ${input.day.toFormat("ccc, LLL d")}`.slice(0, 200),
+    body: [
+      `Yesterday: ${plural(summary.calls, "call", "calls")}, ${plural(summary.booked, "new appointment", "new appointments")}`,
+      summary.waiting ? `Waiting for a call back: ${summary.waiting}` : "",
+      input.alerts ? `Alerts yesterday: ${input.alerts}` : "",
+      summary.visits.length ? "Today's appointments:" : "Today's appointments: none",
+      ...summary.visits.map((visit) => `${DateTime.fromJSDate(visit.startsAt).setZone(visit.timezone).toFormat("h:mm a")}: ${[visit.serviceName, visit.contactName ?? visit.contactPhone, formatServiceAddress(visit.serviceLocation)].filter(Boolean).join(", ")}`),
+      link ? `Dashboard: ${link}` : "",
+    ].filter(Boolean).join("\n"),
   };
 }
 
@@ -369,6 +414,8 @@ export async function queueDailyOperatorSummaries(context: DomainContext, input:
     const preferences = (recipientResult.rows as SummaryRecipient[]).filter((preference) => preference.dailySummaryEnabled && preference.dailySummarySendTime === sendTime);
     if (preferences.length === 0) return { eligible: 0, queued: 0 };
     const sender = await resolveOperatorSmsSender(tx, input.businessId);
+    const summary = await loadDailySummary(tx, { businessId: input.businessId, previousDayStart: previousDayStart.toJSDate(), currentDayStart: currentDayStart.toJSDate(), nextDayStart: currentDayStart.plus({ days: 1 }).toJSDate() });
+    const nothingHappened = !summary.calls && !summary.booked && !summary.waiting && !summary.visits.length;
     let queued = 0;
     for (const preference of preferences) {
       const alerts = await tx.select({ eventKind: operatorNotificationDeliveries.eventKind, eventKey: operatorNotificationDeliveries.eventKey })
@@ -384,16 +431,17 @@ export async function queueDailyOperatorSummaries(context: DomainContext, input:
       for (const alert of alerts) {
         if (operatorNotificationEventKeys.includes(alert.eventKind as OperatorNotificationEventKey)) uniqueAlerts.set(alert.eventKey, alert.eventKind as OperatorNotificationEventKey);
       }
-      if (uniqueAlerts.size === 0) continue;
+      if (uniqueAlerts.size === 0 && nothingHappened) continue;
       const counts = Object.fromEntries(operatorNotificationEventKeys.map((key) => [key, 0])) as Record<OperatorNotificationEventKey, number>;
       for (const eventKind of uniqueAlerts.values()) counts[eventKind] += 1;
-      const message = buildDailySummary({ businessName: business.name, date: previousDayStart.toISODate() ?? "previous day", counts, total: uniqueAlerts.size });
+      const texted = buildDailySummary({ businessName: business.name, date: previousDayStart.toISODate() ?? "previous day", counts, total: uniqueAlerts.size });
       const eventKey = `dailyDigest:${input.businessId}:${localDate}:${preference.userId}`;
       const smsConsent = Boolean(preference.smsConsentGrantedAt && preference.smsConsentDisclosureVersion === OPERATOR_SMS_DISCLOSURE_VERSION && (!preference.smsConsentRevokedAt || preference.smsConsentGrantedAt > preference.smsConsentRevokedAt));
       const channels = [
-        preference.emailEnabled ? { channel: "email", destination: preference.email } : null,
-        preference.smsEnabled && smsConsent && preference.phone && sender ? { channel: "sms", destination: preference.phone, sender } : null,
-      ].filter((channel): channel is { channel: string; destination: string; sender?: string } => Boolean(channel));
+        preference.emailEnabled ? { channel: "email", destination: preference.email, ...dailySummaryEmail(summary, { businessName: business.name, day: local, alerts: alertCounts(counts) }) } : null,
+        // A text stays one line, and only goes out when there was something to alert about.
+        uniqueAlerts.size && preference.smsEnabled && smsConsent && preference.phone && sender ? { channel: "sms", destination: preference.phone, sender, ...texted } : null,
+      ].filter((channel): channel is { channel: string; destination: string; subject: string; body: string; sender?: string } => Boolean(channel));
       for (const channel of channels) {
         const [delivery] = await tx.insert(operatorNotificationDeliveries).values({
           businessId: input.businessId,
@@ -403,8 +451,8 @@ export async function queueDailyOperatorSummaries(context: DomainContext, input:
           channel: channel.channel,
           destination: channel.destination,
           ...(channel.sender ? { sender: channel.sender } : {}),
-          subject: message.subject,
-          body: message.body,
+          subject: channel.subject,
+          body: channel.body,
           scheduledFor: now,
           contentExpiresAt: new Date(now.getTime() + 30 * 86_400_000),
         }).onConflictDoNothing().returning({ id: operatorNotificationDeliveries.id });
@@ -427,12 +475,19 @@ export async function queueOperatorAlertInTransaction(tx: DatabaseTransaction, i
   const recipients = result.rows as Recipient[];
   const sender = await resolveOperatorSmsSender(tx, input.businessId);
   const deliveryIds: string[] = [];
+  // While the account is suspended nobody answers the lead for them, so every alert goes out by email, whatever they chose.
+  const suspended = await loadSuspendedOwner(tx, input.businessId);
+  const { subject, body } = suspended ? suspendedAlert(input) : input;
+  if (suspended && !recipients.some((recipient) => recipient.email.toLowerCase() === suspended.email.toLowerCase())) {
+    // The person who pays may not have a login yet.
+    await enqueueOutbox(tx, { topic: "email.send", businessId: input.businessId, aggregateType: "tenant_billing", aggregateId: input.businessId, dedupeKey: `suspended-alert:${input.businessId}:${input.eventKey}`, payload: { template: "operator_alert", to: suspended.email, subject, variables: { message: body } } });
+  }
   for (const recipient of recipients) {
     const event = { ...defaultOperatorNotificationEventPreferences()[input.eventKind], ...(recipient.preferences?.[input.eventKind] ?? {}) };
       const smsConsent = Boolean(recipient.smsConsentGrantedAt && recipient.smsConsentDisclosureVersion === OPERATOR_SMS_DISCLOSURE_VERSION && (!recipient.smsConsentRevokedAt || recipient.smsConsentGrantedAt > recipient.smsConsentRevokedAt));
-      const channels = [recipient.emailEnabled !== false && event.email ? { channel: "email", destination: recipient.email } : null, recipient.smsEnabled === true && smsConsent && event.sms && recipient.phone && sender ? { channel: "sms", destination: recipient.phone, sender } : null].filter((value): value is { channel: string; destination: string; sender?: string } => Boolean(value));
+      const channels = [suspended || (recipient.emailEnabled !== false && event.email) ? { channel: "email", destination: recipient.email } : null, recipient.smsEnabled === true && smsConsent && event.sms && recipient.phone && sender ? { channel: "sms", destination: recipient.phone, sender } : null].filter((value): value is { channel: string; destination: string; sender?: string } => Boolean(value));
     for (const channel of channels) {
-      const [delivery] = await tx.insert(operatorNotificationDeliveries).values({ businessId: input.businessId, userId: recipient.userId, eventKind: input.eventKind, eventKey: input.eventKey, channel: channel.channel, destination: channel.destination, ...(channel.sender ? { sender: channel.sender } : {}), subject: input.subject, body: input.body, contentExpiresAt: new Date(Date.now() + 30 * 86_400_000) }).onConflictDoNothing().returning({ id: operatorNotificationDeliveries.id });
+      const [delivery] = await tx.insert(operatorNotificationDeliveries).values({ businessId: input.businessId, userId: recipient.userId, eventKind: input.eventKind, eventKey: input.eventKey, channel: channel.channel, destination: channel.destination, ...(channel.sender ? { sender: channel.sender } : {}), subject, body, contentExpiresAt: new Date(Date.now() + 30 * 86_400_000) }).onConflictDoNothing().returning({ id: operatorNotificationDeliveries.id });
       if (!delivery) continue;
       deliveryIds.push(delivery.id);
       await enqueueOutbox(tx, { topic: "notification.dispatch", businessId: input.businessId, aggregateType: "operator_notification_delivery", aggregateId: delivery.id, dedupeKey: `operator-notification:${delivery.id}:dispatch`, payload: { operatorDeliveryId: delivery.id } });

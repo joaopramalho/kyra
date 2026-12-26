@@ -19,7 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 
 type Offer = { id: string; customerName: string; customerEmail: string | null; planName: string; monthlyAmountCents: number; setupAmountCents: number; discountAmountCents: number; currency: string; status: string; expiresAt: string | null; checkoutUrl: string | null; createdAt: string };
 type Customer = { id: string; name: string; email: string | null; tenantId: string | null; onboardingStatus: string; subscription: null | { planName: string; status: string; monthlyAmountCents: number; currentPeriodEnd: string | null } };
-type Tenant = { id: string; name: string; slug: string };
+type Tenant = { id: string; name: string };
 type Affiliate = { id: string; userName: string | null; email: string; referralCode: string; commissionRateBps: number; status: string; referralLink: string; pendingCommissionCents: number; availableCommissionCents: number; paidCommissionCents: number };
 type CommercialOverview = { mrr: number; activeSubscriptions: number; newSubscriptions: number; setupFeesSold: number; cashCollected: number; failedPayments: number; awaitingOnboarding: number; awaitingTenant: number; pendingCommissions: number; availableCommissions: number; paidCommissions: number };
 type Plan = { slug: string; name: string; description: string; monthly: string; setup: string; leads: string; visible: boolean; publiclyAvailable: boolean; acceptsAffiliate: boolean; allowPromotionCodes: boolean; stripeProductId: string; stripePriceId: string };

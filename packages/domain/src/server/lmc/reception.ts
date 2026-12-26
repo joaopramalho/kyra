@@ -8,6 +8,8 @@ import { queueOperatorAlertInTransaction } from "../notifications";
 import { LmcInitialEmailIntake } from "./initialEmail";
 import { enqueueLmcJob } from "./queue";
 import { suppressLmcEmail } from "./suppression";
+import { alertSuspendedLead } from "./capture";
+import { isTenantSuspended } from "../tenant-billing";
 
 const digest=(value:string)=>createHash("sha256").update(value).digest("hex");
 type ReceptionResult={accepted:boolean;reason?:string};
@@ -81,6 +83,10 @@ export class LmcEmailReception {
       await tx.update(lmcJobs).set({status:"cancelled",updatedAt:now}).where(and(eq(lmcJobs.tenantId,tenantId),eq(lmcJobs.leadId,lead.id),eq(lmcJobs.kind,"followup"),eq(lmcJobs.status,"pending")));
       if(email.injectionDetected)await tx.insert(lmcEvents).values({tenantId,leadId:lead.id,type:"prompt_injection_detected",metadata:{messageId},createdAt:now});
       const [suppressed]=await tx.select({email:lmcSuppressions.email}).from(lmcSuppressions).where(and(eq(lmcSuppressions.tenantId,tenantId),eq(lmcSuppressions.email,lead.email))).limit(1);
+      if(await isTenantSuspended(tx,tenantId)){
+        await alertSuspendedLead(tx,{tenantId,messageId,name:lead.name,email:lead.email,subject:email.subject,message:email.text});
+        return{accepted:true};
+      }
       if(!lead.aiPaused&&!suppressed&&!["opted_out","suppressed","declined"].includes(lead.status))await enqueueLmcJob(tx,{tenantId,leadId:lead.id,kind:"process",dedupeKey:`process:${messageId}`,payload:{messageId,replyToken:token,generation},availableAt:now});
       else{
         await tx.insert(lmcEvents).values({tenantId,leadId:lead.id,type:"email_processing_skipped",externalId:`skipped:${messageId}`,metadata:{messageId,reason:lead.aiPaused?"automation_paused":suppressed?"address_suppressed":lead.status},createdAt:now}).onConflictDoNothing({target:[lmcEvents.tenantId,lmcEvents.externalId]});

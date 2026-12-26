@@ -9,13 +9,13 @@ import { buttonVariants } from "@/components/ui/button";
 import { getAppDatabase } from "@/lib/api-helpers";
 import { translateInternal } from "@/lib/internal-translations";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
-import { requireSuperAdminSession } from "@/lib/superadmin";
+import { requireSuperAdminPageSession } from "@/lib/superadmin-page";
 
 export default async function SuperAdminClientsPage() {
   const requestHeaders = await headers();
   const { locale } = localeFromRequestHeaders(requestHeaders);
   const t = (key: string) => translateInternal(locale, key);
-  const session = await requireSuperAdminSession(new Headers(requestHeaders));
+  const session = await requireSuperAdminPageSession();
   const clients = await listManagedClientBoard({ db: getAppDatabase().db }, { actorUserId: session.user.id });
   return (
     <div className="flex flex-col gap-6">

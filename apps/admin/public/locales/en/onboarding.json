@@ -386,5 +386,17 @@
       "connect": "Google didn't open. Try again.",
       "save": "The calendar wasn't saved. Try again."
     }
+  },
+  "paymentRequired": {
+    "title": "{{business}} is suspended",
+    "payment_failed": "Your monthly payment didn't go through. Update your card and pay the open invoice to turn everything back on.",
+    "canceled": "Your subscription was canceled.",
+    "leads": "Until then, the receptionist doesn't answer. We email you every new lead so you can reply yourself.",
+    "pay": "Fix the payment",
+    "opening": "Opening…",
+    "restart": "Start a new subscription",
+    "contact": "Contact Lead My Company to start again.",
+    "failed": "We couldn't open the payment page. Only the owner or an admin can do this. Try again, or use the link in our email.",
+    "waiting": "This page unlocks by itself once the payment is confirmed."
   }
 }

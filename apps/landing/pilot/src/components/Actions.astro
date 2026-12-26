@@ -1,0 +1,21 @@
+---
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
+import WatchFilm from "./WatchFilm.astro"
+// The page's two buttons and the film. phoneBar.ts watches data-actions.
+---
+<div class="actions" data-actions>
+  <a class="button" href={demoPhone.href}>
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
+    Try it live<span class="number">{demoPhone.label}</span>
+  </a>
+  <a class="button secondary" href={bookingUrl}>Book a demo</a>
+</div>
+<WatchFilm label="Watch the 30-second film" />
+<style>
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 8px; }
+  .button { min-height: 52px; padding-inline: 24px; gap: 8px; font-size: 17px; }
+  /* A computer can't dial, so it shows the number. A phone just taps. */
+  .number { font-weight: 500; }
+  @media (max-width: 760px) { .number { display: none; } }
+  @media (max-width: 560px) { .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .button { justify-content: center; padding-inline: 8px; } }
+</style>

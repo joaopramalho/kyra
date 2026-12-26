@@ -15,7 +15,7 @@ import { getAppDatabase } from "@/lib/api-helpers";
 import { clientHref, sortBoard, type BoardClient } from "@/lib/client-board";
 import { translateInternal } from "@/lib/internal-translations";
 import { localeFromRequestHeaders } from "@/lib/locale-request";
-import { requireSuperAdminSession } from "@/lib/superadmin";
+import { requireSuperAdminPageSession } from "@/lib/superadmin-page";
 import { cn } from "@/lib/utils";
 
 const LIST_LENGTH = 8;
@@ -24,7 +24,7 @@ export default async function SuperAdminOverviewPage() {
   const requestHeaders = await headers();
   const { locale } = localeFromRequestHeaders(requestHeaders);
   const t = (key: string, values?: Record<string, string | number>) => translateInternal(locale, key, values);
-  const session = await requireSuperAdminSession(new Headers(requestHeaders));
+  const session = await requireSuperAdminPageSession();
   const context = { db: getAppDatabase().db }, actor = { actorUserId: session.user.id };
   const [clients, workers, open, deliveries] = await Promise.all([
     listManagedClientBoard(context, actor),

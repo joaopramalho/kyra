@@ -1,0 +1,46 @@
+---
+import Layout from "../layouts/pilot.astro"
+import { contactEmail } from "../../site.config.mjs"
+---
+<Layout title="Text Messages" description="Which text messages Lead My Company sends for the businesses we work with, how callers agree to them, and how to stop them.">
+  <section class="document">
+    <h1>Text messages about your appointment</h1>
+    <p>Lead My Company answers calls for home service businesses. When a business has texting turned on, we can text a caller about the appointment they just booked. We only do it if the caller says yes.</p>
+
+    <h2>How you agree</h2>
+    <p>Consent is given out loud, on the call. After you choose a time, the receptionist asks a separate question:</p>
+    <blockquote>"Can I text the number you're calling from with the confirmation and reminder?"</blockquote>
+    <ul>
+      <li>If you say yes, we record your consent with your number and the date and time.</li>
+      <li>If you say no, or don't answer, we don't text you a confirmation or reminder. Your appointment is still booked.</li>
+      <li>Giving us your phone number is not consent, and texts are never a condition of buying anything.</li>
+    </ul>
+
+    <h2>What we send</h2>
+    <p>Appointment messages only, never marketing. "Example Plumbing" stands for the business you called.</p>
+    <dl>
+      <dt>Confirmation</dt>
+      <dd>Example Plumbing: your Leak repair appointment is confirmed for Jan 5, 2027, 9:00 AM. Reply STOP to opt out.</dd>
+      <dt>Reminder</dt>
+      <dd>Reminder from Example Plumbing: your Leak repair appointment is scheduled for Jan 5, 2027, 9:00 AM. Reply STOP to opt out.</dd>
+      <dt>Verification code, only when you ask to change an appointment and we need to check it's you</dt>
+      <dd>Lead My Company verification code: 123456. It expires in 10 minutes.</dd>
+    </dl>
+    <p>Message frequency varies with your appointments. Message and data rates may apply.</p>
+
+    <h2>How to stop or get help</h2>
+    <p>Reply <strong>STOP</strong> to any message to stop receiving texts from that number. Reply <strong>HELP</strong> for help, or email <a href={`mailto:${contactEmail}`}>{contactEmail}</a>.</p>
+
+    <h2>Your number stays private</h2>
+    <p>We don't sell, rent, or share mobile numbers or text message consent with third parties for their marketing. Read our <a href="/privacy/">Privacy Policy</a> and <a href="/terms/">Terms</a>.</p>
+
+    <h2>Who we are</h2>
+    <p>Lead My Company is operated by BONSES INOVA SIMPLES (I.S.), registered in Brazil under CNPJ 68.814.207/0001-33. Our address and other ways to reach us are on the <a href="/contact/">contact page</a>.</p>
+  </section>
+</Layout>
+<style>
+  blockquote { margin: 24px 0; color: #fff; font-family: var(--font-serif); font-size: clamp(22px, 3vw, 28px); line-height: 1.35; }
+  ul { margin: 0; padding-left: 20px; list-style: disc; }
+  li + li { margin-top: 8px; }
+  dl + p { margin-top: 24px; }
+</style>

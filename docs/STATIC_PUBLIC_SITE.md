@@ -34,17 +34,17 @@ This supersedes the "no JavaScript" and "18 files" statements above. The home pa
 - Film: `film/` holds the brand film at 16:9 and 9:16, 720p and about 3 MB each, plus a 1080p 16:9 file (5.6 MB) for large screens on a fast connection. Nothing downloads until a visitor presses play; upright screens get the 9:16 cut.
 - Unchanged: no forms, analytics or outbound connections.
 
-## Light home page (2026-12-24)
+## Home page (2026-12-26)
 
 This supersedes the "Home page film" section above wherever they differ.
 
-- The scroll-driven scene and its canvas script are gone. The page is plain sections in reading order: hero, example call, calculator, how it works, control, calls by trade, questions, close. Nothing depends on scrolling to appear.
-- Colors live in `apps/landing/src/layouts/pilot.astro`: white and pale blue backgrounds, dark text, navy only behind the closing call to action. The contact and legal pages share them; their text did not change.
-- The logo file uses the approved light-background artwork. Its URL carries `?v=2`, so nobody sees a cached white-text logo on white.
+- The page keeps the film's dark navy look, set in `apps/landing/pilot/src/layouts/pilot.astro` and shared by every page. Order: hero, example call, calculator, how it works, control, calls by trade, questions, close. A pricing section goes after the trades once public prices exist.
+- The scroll-driven scene is gone. `heroDemo.ts` plays once: a ringing phone whose bars fold into the lead card. It ends in under five seconds and leaves plain HTML. On a phone it waits until half of it is on screen. Without a script or with reduced motion the card is simply there.
+- `audio/example-call.mp3` is acted with ElevenLabs voices (2026-12-26) and labeled that way; it is not a customer's call. It opens with the notice every real call carries (`withCallNotice` in `packages/shared/src/assistant.ts`). The line times, length and peaks in `ExampleCall.astro` belong to this recording, so replace them together. Nothing downloads until someone uses the player.
 - `Control.astro` and `Questions.astro` describe current product behavior (pricing, transfer, emergencies, booking, Spanish). Check `packages/shared/src/assistant.ts` and `transferPolicy.ts` before editing them. The receptionist tells callers to call 911; it never calls 911 itself.
-- `photo/technician.webp` is AI-generated (ElevenLabs, 2026-12-24) and shows no real person or customer. Do not caption it as one. The gate lists every photo by name.
-- From 1024px the lead card sits beside the hero and the call runs underneath; below that they stack. Under 860px the calculator's result sits right below its sliders, so both fit one phone screen.
-- Scripts on the home page: the calculator, the film player, `tabs.ts` for the calls by trade (without it all three show) and `phoneBar.ts`, which hides the phone action bar while the same buttons are already on screen.
+- `photo/technician.webp` is AI-generated (ElevenLabs, 2026-12-24) and shows no real person or customer. Do not caption it as one. The gate lists every photo and recording by name.
+- Under 860px the calculator's result sits right below its sliders, so both fit one phone screen.
+- Other scripts on the home page: the calculator, the film player, `tabs.ts` for the calls by trade (without it all three show) and `phoneBar.ts`, which hides the phone action bar while the same buttons are already on screen.
 
 ## Publishing
 

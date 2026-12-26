@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import nodemailer, { type Transporter } from "nodemailer";
 import { assertCertificationRecipient, brand } from "@lobbystack/shared";
 
+import { button, codeBlock, fallbackLink, heading, messageBlock, note, paragraph, renderEmailLayout, webUrl } from "./emailHtml";
+import { LOGO_CID, LOGO_PNG_BASE64 } from "./emailLogo";
+
 export type SmtpConfig = {
   host: string;
   port: number;
@@ -13,7 +16,7 @@ export type SmtpConfig = {
   replyTo?: string;
 };
 
-type TemplateName = "existing_account" | "verify_email" | "password_reset" | "invitation" | "operator_alert" | "feedback_submission" | "onboarding_followup";
+type TemplateName = "existing_account" | "verify_email" | "password_reset" | "invitation" | "operator_alert" | "feedback_submission" | "onboarding_followup" | "billing_checkout" | "account_suspended";
 
 export class SmtpEmailProvider {
   private readonly transporter: Transporter;
@@ -41,7 +44,7 @@ export class SmtpEmailProvider {
       to: input.to,
       subject: input.subject,
       text: email.text,
-      ...(email.html ? { html: email.html } : {}),
+      ...(email.html ? { html: email.html, attachments: [{ filename: "logo.png", content: Buffer.from(LOGO_PNG_BASE64, "base64"), contentType: "image/png", cid: LOGO_CID }] } : {}),
       ...(input.idempotencyKey ? { messageId: `<${createHash("sha256").update(input.idempotencyKey).digest("hex")}@mail.lobbystack.internal>` } : {}),
     });
     return { messageId: result.messageId };
@@ -87,7 +90,7 @@ export class ResendTransactionalEmailProvider {
       to: [input.to],
       subject: input.subject,
       text: email.text,
-      ...(email.html ? { html: email.html } : {}),
+      ...(email.html ? { html: email.html, attachments: [{ filename: "logo.png", content: LOGO_PNG_BASE64, content_type: "image/png", content_id: LOGO_CID }] } : {}),
       ...(replyTo ? { reply_to: replyTo } : {}),
     };
 
@@ -121,26 +124,92 @@ export class ResendTransactionalEmailProvider {
 
 function renderTemplate(template: TemplateName, subject: string, variables: Record<string, string>): { text: string; html?: string } {
   const text = templateBody(template, variables);
-
-  if (template !== "verify_email" || !variables.code) {
-    return { text };
-  }
-
-  const code = escapeHtml(variables.code);
-  return {
-    text,
-    html: renderEmailLayout({
-      previewText: subject,
-      content: [
-        '<h1 style="margin:0 0 24px;font-size:28px;font-weight:600;line-height:1.25;color:#0B0B0D;text-align:center;">Verify your email address</h1>',
-        `<p style="margin:0 0 24px;font-size:16px;line-height:1.6;color:#3D3D3D;text-align:center;">Enter this verification code to finish setting up your ${brand.name} account.</p>`,
-        `<p style="margin:0 0 24px;padding:16px 24px;background-color:#F3F4F6;border-radius:16px;font-size:32px;font-weight:600;line-height:1.25;letter-spacing:8px;color:#0B0B0D;text-align:center;">${code}</p>`,
-        '<p style="margin:0 0 12px;font-size:14px;line-height:1.5;color:#6B7280;text-align:center;">This code expires in 10 minutes.</p>',
-        '<p style="margin:0;font-size:14px;line-height:1.5;color:#6B7280;text-align:center;">If you did not request this code, you can safely ignore this email.</p>',
-      ].join(""),
-    }),
-  };
+  const content = templateHtml(template, subject, variables);
+  if (!content) return { text };
+  return { text, html: renderEmailLayout({ previewText: subject, content: content.join(""), lang: template === "existing_account" && variables.locale === "fr" ? "fr" : "en" }) };
 }
+
+/** Undefined sends plain text only. */
+function templateHtml(template: TemplateName, subject: string, variables: Record<string, string>): string[] | undefined {
+  const url = webUrl(variables.url);
+  const ignore = "If you did not request this, you can safely ignore this email.";
+  switch (template) {
+    case "verify_email":
+    case "password_reset": {
+      const reset = template === "password_reset";
+      const title = reset ? "Reset your password" : "Verify your email address";
+      if (variables.code) {
+        return [
+          heading(title),
+          paragraph(reset ? `Enter this code to choose a new password for your ${brand.name} account.` : `Enter this verification code to finish setting up your ${brand.name} account.`),
+          codeBlock(variables.code),
+          note("This code expires in 10 minutes."),
+          note(ignore),
+        ];
+      }
+      if (!url) return undefined;
+      const label = reset ? "Choose a new password" : "Verify email";
+      return [heading(title), button(label, url), note(ignore), fallbackLink("Or open this link:", url)];
+    }
+    case "invitation":
+      return url ? [
+        heading("You're invited"),
+        paragraph(`You have been invited to join ${brand.name}. Accept the invitation to set up your account.`),
+        button("Accept invitation", url),
+        note("If you weren't expecting this invitation, you can ignore this email."),
+        fallbackLink("Or open this link:", url),
+      ] : undefined;
+    case "existing_account": {
+      const signInUrl = webUrl(variables.signInUrl);
+      const resetUrl = webUrl(variables.resetUrl);
+      if (!signInUrl || !resetUrl) return undefined;
+      const french = variables.locale === "fr";
+      return [
+        heading(french ? "Vous avez déjà un compte" : "You already have an account"),
+        paragraph(french ? `Connectez-vous à ${brand.name} pour continuer.` : `Sign in to ${brand.name} to continue.`),
+        button(french ? "Se connecter" : "Sign in", signInUrl),
+        fallbackLink(french ? "Mot de passe oublié ?" : "Forgot your password?", resetUrl),
+        note(french ? "Si vous n’avez pas demandé la création d’un compte, ignorez cet e-mail." : "If you did not request an account, you can ignore this email."),
+      ];
+    }
+    case "operator_alert":
+    case "feedback_submission":
+      return [heading(subject), messageBlock(templateBody(template, variables))];
+    case "billing_checkout":
+      return url ? [
+        heading("Your payment link"),
+        paragraph(`${variables.name ? `Hi ${variables.name}, here` : "Here"} is the link to start your ${brand.name} plan.`),
+        messageBlock(checkoutTerms(variables)),
+        button("Pay securely", url),
+        note("The payment page is run by Stripe. The link works for one payment. If you weren't expecting this email, you can ignore it."),
+        fallbackLink("Or open this link:", url),
+      ] : undefined;
+    case "account_suspended": {
+      const invoiceUrl = webUrl(variables.invoiceUrl);
+      return url ? [
+        heading("Your account is suspended"),
+        paragraph(suspensionReason(variables)),
+        paragraph(suspensionEffect),
+        button("Fix the payment", url),
+        ...(invoiceUrl ? [fallbackLink("You can also pay the open invoice without signing in:", invoiceUrl)] : []),
+        fallbackLink("Or open this link:", url),
+      ] : undefined;
+    }
+    // A personal note from the founder reads as one only in plain text.
+    case "onboarding_followup":
+      return undefined;
+  }
+}
+
+const checkoutTerms = (variables: Record<string, string>) => [
+  ...(variables.setup ? [`Setup (one time): ${variables.setup}`] : []),
+  `Monthly plan: ${variables.monthly ?? ""}`,
+  `Due today: ${variables.today ?? ""}, plus any tax`,
+].join("\n");
+const suspensionReason = (variables: Record<string, string>) => variables.reason === "canceled"
+  ? `Your ${brand.name} subscription was canceled, so your account is suspended.`
+  : `Your monthly ${brand.name} payment didn't go through, so your account is suspended. It is unlocked as soon as the payment is made.`;
+const suspensionEffect = "Until then, the receptionist doesn't answer and your dashboard is locked. We'll email you every new lead that comes in, so you can reply yourself.";
 
 function templateBody(template: TemplateName, variables: Record<string, string>): string {
   switch (template) {
@@ -164,6 +233,10 @@ function templateBody(template: TemplateName, variables: Record<string, string>)
       return variables.body ?? `${brand.name} dashboard feedback`;
     case "onboarding_followup":
       return onboardingFollowupBody(variables);
+    case "billing_checkout":
+      return `${variables.name ? `Hi ${variables.name}, here` : "Here"} is the link to start your ${brand.name} plan.\n\n${checkoutTerms(variables)}\n\nPay securely with Stripe: ${variables.url ?? ""}\n\nThe link works for one payment. If you weren't expecting this email, you can ignore it.`;
+    case "account_suspended":
+      return `${suspensionReason(variables)}\n\n${suspensionEffect}\n\nFix the payment: ${variables.url ?? ""}${variables.invoiceUrl ? `\n\nPay the open invoice without signing in: ${variables.invoiceUrl}` : ""}`;
   }
 }
 
@@ -206,55 +279,4 @@ function onboardingFollowupBody(variables: Record<string, string>): string {
     sender,
     `Founder, ${brand.name}`,
   ].join("\n");
-}
-
-function renderEmailLayout({ previewText, content }: { previewText: string; content: string }): string {
-  const escapedPreviewText = escapeHtml(previewText);
-  const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" viewBox="0 0 64 64" role="img" aria-label="${brand.name}"><rect width="64" height="64" rx="12" fill="${brand.colors.primary}"/><path d="M18 16v32h28v-8H26V16z" fill="${brand.colors.onPrimary}"/></svg>`;
-
-  return `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light" />
-    <meta name="supported-color-schemes" content="light" />
-    <title>${escapedPreviewText}</title>
-    <style>
-      :root { color-scheme: light; }
-      @media only screen and (max-width: 620px) {
-        .email-container { width: 100% !important; padding: 24px 16px !important; }
-      }
-    </style>
-  </head>
-  <body style="margin:0;padding:0;background-color:#F3F4F6;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
-    <table role="presentation" border="0" cellspacing="0" cellpadding="0" width="100%">
-      <tr>
-        <td align="center" style="padding:48px 16px;">
-          <table role="presentation" class="email-container" border="0" cellspacing="0" cellpadding="0" width="600" style="width:600px;max-width:600px;background-color:#FFFFFF;border-radius:24px;padding:48px;">
-            <tr>
-              <td align="center" style="padding-bottom:32px;">
-                ${logoSvg}
-              </td>
-            </tr>
-            <tr>
-              <td>
-                ${content}
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;");
 }

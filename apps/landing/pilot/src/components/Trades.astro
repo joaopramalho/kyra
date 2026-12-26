@@ -27,19 +27,19 @@ const calls = [
   .trades { padding: clamp(72px, 12vh, 128px) var(--gutter); }
   .head { margin-bottom: 28px; }
   h2 { margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
-  .head p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; color: var(--text); }
+  .head p { margin: 12px 0 0; font-size: 17px; line-height: 1.5; color: var(--mist); }
   .tabs:not([hidden]) { display: flex; border-bottom: 1px solid var(--border); }
-  button { min-height: 48px; margin-bottom: -1px; padding: 0 clamp(12px, 2vw, 28px); border: 0; border-bottom: 3px solid transparent; background: none; color: var(--text); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
-  button:hover { color: var(--blue); }
-  button[aria-selected="true"] { border-bottom-color: var(--blue); color: var(--blue); }
-  button:focus-visible, .call:focus-visible { outline: 2px solid var(--blue); outline-offset: -4px; border-radius: 8px; }
+  button { min-height: 48px; margin-bottom: -1px; padding: 0 clamp(12px, 2vw, 28px); border: 0; border-bottom: 3px solid transparent; background: none; color: var(--mist); font: inherit; font-size: 17px; font-weight: 600; cursor: pointer; }
+  button:hover { color: var(--signal-soft); }
+  button[aria-selected="true"] { border-bottom-color: var(--signal-soft); color: var(--signal-soft); }
+  button:focus-visible, .call:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: -4px; border-radius: 8px; }
   .call { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 4fr); gap: 20px clamp(32px, 6vw, 96px); align-items: center; padding: clamp(28px, 4vh, 44px) 0 0; }
   .call[hidden] { display: none; }
-  h3 { grid-column: 1 / -1; margin: 0; font-size: 20px; font-weight: 600; color: var(--blue); }
+  h3 { grid-column: 1 / -1; margin: 0; font-size: 20px; font-weight: 600; color: var(--signal-soft); }
   .tabs:not([hidden]) ~ .call h3 { display: none; }
   blockquote { margin: 0; font-family: var(--font-serif); font-size: clamp(28px, 3.4vw, 54px); line-height: 1.12; letter-spacing: -0.02em; text-wrap: balance; }
   dl { margin: 0; display: grid; gap: 16px; }
-  dt { font-size: 15px; color: var(--text); }
+  dt { font-size: 15px; color: var(--mist); }
   dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; }
   @media (max-width: 860px) {
     .call { grid-template-columns: minmax(0, 1fr); }

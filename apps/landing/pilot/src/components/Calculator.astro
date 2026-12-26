@@ -27,26 +27,26 @@ const lost = missedWork(EXAMPLE)
   h2 { grid-area: title; margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
   .answer { grid-area: answer; }
   .answer p { margin: 0; }
-  .answer .label { width: fit-content; margin-bottom: 16px; padding: 4px 12px; border: 1px solid var(--blue); border-radius: 999px; color: var(--blue); font-size: 15px; font-weight: 600; }
+  .answer .label { width: fit-content; margin-bottom: 16px; padding: 4px 12px; border: 1px solid var(--signal-soft); border-radius: 999px; color: var(--signal-soft); font-size: 15px; font-weight: 600; }
   .month { font-size: clamp(20px, 2vw, 30px); }
-  .month strong { display: block; color: var(--blue); font-family: var(--font-serif); font-weight: 400; font-size: clamp(72px, 10vw, 160px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
+  .month strong { display: block; color: var(--signal-soft); font-family: var(--font-serif); font-weight: 400; font-size: clamp(72px, 10vw, 160px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
   .month :global(strong.long) { font-size: clamp(54px, 8.4vw, 144px); }
   .answer .year { margin-top: 16px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; }
   .year span { font-weight: 600; }
   .bars { grid-area: bars; display: flex; align-items: flex-end; height: 96px; }
   .bars:empty { display: none; }
-  .bars :global(i) { flex: 1 1 0; min-width: 0; max-width: 28px; height: 34%; --bar: #b4c2f8; background: linear-gradient(to right, var(--bar) 58%, transparent 58%); transition: height 240ms var(--ease-out); }
-  .bars :global(i.job) { height: 100%; --bar: var(--blue); }
+  .bars :global(i) { flex: 1 1 0; min-width: 0; max-width: 28px; height: 34%; --bar: #3a4d8f; background: linear-gradient(to right, var(--bar) 58%, transparent 58%); transition: height 240ms var(--ease-out); }
+  .bars :global(i.job) { height: 100%; --bar: var(--signal); }
   .controls:not([hidden]) { grid-area: controls; align-self: start; display: grid; gap: 4px; }
   .controls label { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; font-size: 17px; }
   .controls output { font-size: 24px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .controls input { appearance: none; width: 100%; height: 44px; margin: 0 0 24px; background: transparent; cursor: pointer; }
   .controls input::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: #7485bd; }
   .controls input::-moz-range-track { height: 4px; border-radius: 2px; background: #7485bd; }
-  .controls input::-webkit-slider-thumb { appearance: none; width: 14px; height: 36px; margin-top: -16px; border: 0; border-radius: 4px; background: var(--blue); }
-  .controls input::-moz-range-thumb { width: 14px; height: 36px; border: 0; border-radius: 4px; background: var(--blue); }
-  .controls input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 6px; }
-  .basis { grid-area: basis; max-width: 38em; margin: 0; font-size: 15px; line-height: 1.55; color: var(--text); }
+  .controls input::-webkit-slider-thumb { appearance: none; width: 14px; height: 36px; margin-top: -16px; border: 0; border-radius: 4px; background: var(--signal-soft); }
+  .controls input::-moz-range-thumb { width: 14px; height: 36px; border: 0; border-radius: 4px; background: var(--signal-soft); }
+  .controls input:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: 2px; border-radius: 6px; }
+  .basis { grid-area: basis; max-width: 38em; margin: 0; font-size: 15px; line-height: 1.55; color: var(--mist); }
   /* One column: the result sits right below the sliders, and all of it fits a
      small phone at once, so the number changes in view. */
   @media (max-width: 860px) {

@@ -67,7 +67,10 @@ export async function POST(request: Request) {
     const maxDurationMs = Number(process.env.WEB_CALL_MAX_DURATION_MS) || undefined;
     if (!access.prospectDemoId) {
       const billing = await getWebVoiceBillingAllowance(domain, { businessId: access.businessId, ...(maxDurationMs ? { maxDurationMs } : {}) });
-      if (!billing.allowed) return denied(402, billing.errorCode ?? "voice_limit_reached", cors);
+      if (!billing.allowed) {
+        console.info(JSON.stringify({ event: "live.web_call.refused", reason: billing.errorCode, plan: billing.plan, businessId: access.businessId }));
+        return denied(402, billing.errorCode ?? "voice_limit_reached", cors);
+      }
     }
     const snapshot = await loadValidBusinessSnapshot(access.businessId) as BusinessContextSnapshot | null;
     if (!snapshot) return denied(409, "snapshot_missing", cors);

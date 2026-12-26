@@ -36,6 +36,11 @@ test("unknown, private and traversal paths return the 404 page",async()=>{
     assert.equal(missing.status,404,path);assert.match(missing.body.toString(),/Page not found/);assert.equal(missing.headers["cache-control"],"no-store");
   }
 });
+test("the example call answers byte ranges too",async()=>{
+  const part=await get("/audio/example-call.mp3",{headers:{range:"bytes=0-99"}});
+  assert.equal(part.status,206);assert.equal(part.headers["content-type"],"audio/mpeg");assert.equal(part.body.length,100);
+});
+
 test("the film answers byte ranges, which Safari needs",async()=>{
   const path="/film/lmc-film-tall.mp4",full=await get(path);
   assert.equal(full.status,200);assert.equal(full.headers["content-type"],"video/mp4");

@@ -2,7 +2,7 @@ import { sql } from "drizzle-orm";
 import { NextResponse } from "next/server";
 
 import { buildPhoneSessionConfig } from "@lobbystack/agent-core/live/session";
-import { finishLiveCall, getCachedBusinessSnapshot, loadCallbackContext, recordUnansweredCall, resolveMissedCallCallback, startLivePhoneCall } from "@lobbystack/domain";
+import { ACCOUNT_SUSPENDED_CODE, finishLiveCall, getCachedBusinessSnapshot, loadCallbackContext, readTenantSuspended, recordUnansweredCall, resolveMissedCallCallback, startLivePhoneCall } from "@lobbystack/domain";
 import { isPilotMode, visibleCallerNumber } from "@lobbystack/shared";
 import type { BusinessContextSnapshot } from "@lobbystack/shared";
 import { getAppDatabase } from "@/lib/api-helpers";
@@ -94,6 +94,7 @@ export async function POST(request: Request) {
   }
 
   try {
+    if (await readTenantSuspended(createWorkerDomainContext(), businessId)) return await turnAwaySuspended(client, { sessionId, businessId, from });
     const snapshot = await getCachedBusinessSnapshot(createWorkerDomainContext(), { businessId });
     if (!snapshot) {
       console.warn(JSON.stringify({ event: "live.inbound.rejected", reason: "snapshot_unavailable", sessionId, businessId }));
@@ -135,6 +136,24 @@ async function reportUnansweredCall(input: { sessionId: string; businessId: stri
     .catch((error) => logSetupFailure("unanswered_call_not_recorded", { sessionId: input.sessionId, businessId: input.businessId }, error, "unanswered_call"));
 }
 
+/**
+ * A suspended client's caller is the client's to call back. The call is saved
+ * before it is refused: once it is refused nothing brings it back, while a 503
+ * makes OpenAI deliver it again.
+ */
+async function turnAwaySuspended(client: LiveClient, input: { sessionId: string; businessId: string; from: string | undefined }): Promise<NextResponse> {
+  const scope = { sessionId: input.sessionId, businessId: input.businessId };
+  try {
+    await recordUnansweredCall(createWorkerDomainContext(), { businessId: input.businessId, reason: "account_suspended", dedupeKey: `suspended-call:${input.sessionId}`, ...(input.from ? { from: input.from } : {}) });
+  } catch (error) {
+    logSetupFailure("unanswered_call_not_recorded", scope, error, "unanswered_call");
+    return new NextResponse(null, { status: 503 });
+  }
+  console.info(JSON.stringify({ event: "live.inbound.rejected", reason: "account_suspended", ...scope }));
+  await client.live.sessions.reject(input.sessionId, { status_code: 486 }).catch((error) => logSetupFailure("provider_reject_failed", scope, error, "session_reject"));
+  return new NextResponse(null, { status: 200 });
+}
+
 async function hangupAfterSetupFailure(client: LiveClient, input: { sessionId: string; businessId: string }, reason: string): Promise<void> {
   console.info(JSON.stringify({ event: "live.provider_hangup.requested", ...input, reason, transport: "sip" }));
   try {
@@ -154,6 +173,8 @@ async function answerCall(client: LiveClient, input: { sessionId: string; busine
     call = await startLivePhoneCall(domain, { businessId: input.businessId, sessionId: input.sessionId, from: input.from ?? "unknown", to: input.to });
   } catch (error) {
     const code = error !== null && typeof error === "object" && "code" in error ? error.code : undefined;
+    // Suspended while this call was being set up.
+    if (code === ACCOUNT_SUSPENDED_CODE) return await turnAwaySuspended(client, input);
     if (code === "voice_limit_reached" || code === "operational_call_limit_reached" || code === "concurrent_call_limit_reached") {
       // 486 Busy Here: the caller hears a busy signal rather than an answer
       // the business can't pay for.

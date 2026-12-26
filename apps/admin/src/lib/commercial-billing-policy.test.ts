@@ -1,14 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { commercialBillingBlocksPolar, commissionRefundAdjustment, polarSubscriptionBlocksStripe, stripeSubscriptionEventIsNewer } from "./commercial-billing-policy";
+import { commercialBillingBlocksPolar, commissionRefundAdjustment, stripeSubscriptionEventIsNewer } from "./commercial-billing-policy";
 
 describe("commercial billing policy", () => {
-  it("blocks a Stripe switch while a Polar subscription can still renew", () => {
-    expect(polarSubscriptionBlocksStripe({ source: "polar", subscriptionId: "sub_polar", status: "active" })).toBe(true);
-    expect(polarSubscriptionBlocksStripe({ source: "polar", subscriptionId: "sub_polar", status: "canceled" })).toBe(false);
-    expect(polarSubscriptionBlocksStripe({ source: "manual", subscriptionId: "sub_legacy", status: "active" })).toBe(false);
-  });
-
   it("ignores older subscription lifecycle events", () => {
     expect(stripeSubscriptionEventIsNewer(200, 199)).toBe(false);
     expect(stripeSubscriptionEventIsNewer(200, 201)).toBe(true);

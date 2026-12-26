@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 
 import { CallRow, type CallSummary } from "@/components/call-row";
+import { ExportButton } from "@/components/export-button";
 import { EmptyState, LoadError } from "@/components/load-error";
 import { PageHeader } from "@/components/page-header";
 import { FilterTabs } from "@/components/filter-tabs";
@@ -15,17 +16,19 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Surface } from "@/components/ui/surface";
 import { VoiceBars } from "@/components/voice/voice-bars";
 import { selectActiveBusiness } from "@/lib/active-business";
-import { classifyCall, type CallResult } from "@/lib/call-outcome";
-import { dayKey, formatDayHeading } from "@/lib/duration";
+import { classifyCall, describeCall, type CallResult } from "@/lib/call-outcome";
+import { dayKey, formatCallDuration, formatDayHeading } from "@/lib/duration";
+import { formatDateTime } from "@/lib/locale";
+import { formatPhoneNumberDisplay } from "@/lib/phone";
 import { requestJson } from "@/lib/request-json";
 import { useLiveRefresh } from "@/lib/use-live-refresh";
 import { cn } from "@/lib/utils";
 import { phoneSearchTerm } from "@/lib/workspace-search";
 
 type Business = { businessId: string; active: boolean };
+type CallPage = { calls: CallSummary[]; pagination?: { limit: number; offset: number; hasNext: boolean } };
 
 const PAGE = 50;
-const LIMIT = 100;
 const callEvents = "call.started call.updated call.completed recording.available";
 const filters: Array<{ key: "all" | "booked" | "message" | "transferred" | "failed"; matches: CallResult[] }> = [
   { key: "all", matches: [] },
@@ -37,9 +40,8 @@ const filters: Array<{ key: "all" | "booked" | "message" | "transferred" | "fail
 
 export function LiveCallsSurface() {
   const { i18n, t } = useTranslation("calls");
-  const [limit, setLimit] = useState(PAGE);
   const [filter, setFilter] = useState<(typeof filters)[number]["key"]>("all");
-  const [term, setTerm] = useUrlState("search", (value) => { setSearch(value); setFilter("all"); setLimit(PAGE); });
+  const [term, setTerm] = useUrlState("search", (value) => { setSearch(value); setFilter("all"); });
   const [search, setSearch] = useState(term.trim());
   useEffect(() => {
     const timer = setTimeout(() => setSearch(term.trim()), 250);
@@ -49,15 +51,19 @@ export function LiveCallsSurface() {
   const businesses = useQuery({ queryKey: ["businesses"], queryFn: () => requestJson<{ businesses: Business[] }>("/api/businesses") });
   const businessId = selectActiveBusiness(businesses.data?.businesses)?.businessId;
   const refetchInterval = useLiveRefresh(businessId, "calls", callEvents);
-  const calls = useQuery({
-    queryKey: ["calls", businessId, search, limit],
-    queryFn: ({ signal }) => requestJson<{ calls: CallSummary[] }>(`/api/calls?businessId=${encodeURIComponent(businessId!)}&limit=${limit}${search ? `&search=${encodeURIComponent(phoneSearchTerm(search))}` : ""}`, { signal }),
+  const listUrl = `/api/calls?businessId=${encodeURIComponent(businessId ?? "")}${search ? `&search=${encodeURIComponent(phoneSearchTerm(search))}` : ""}`;
+  const calls = useInfiniteQuery({
+    queryKey: ["calls", businessId, search],
+    queryFn: ({ signal, pageParam }) => requestJson<CallPage>(`${listUrl}&limit=${PAGE}&offset=${pageParam}`, { signal }),
+    initialPageParam: 0,
+    getNextPageParam: (last) => last.pagination?.hasNext ? last.pagination.offset + last.pagination.limit : undefined,
     enabled: Boolean(businessId),
     placeholderData: keepPreviousData,
     refetchInterval,
   });
 
-  const rows = calls.data?.calls ?? [];
+  // A call that comes in between two pages pushes the last one onto the next page too.
+  const rows = useMemo(() => [...new Map((calls.data?.pages ?? []).flatMap((page) => page.calls).map((call) => [call.id, call])).values()], [calls.data]);
   const wanted = filters.find((item) => item.key === filter)!.matches;
   const days = useMemo(() => {
     const groups = new Map<string, CallSummary[]>();
@@ -72,9 +78,22 @@ export function LiveCallsSurface() {
 
   return (
     <div className="flex flex-1 flex-col gap-6">
-      <PageHeader actions={<LiveCount businessId={businessId} />} description={t("page.description")} title={t("page.title")} />
+      <PageHeader actions={<>
+        <LiveCount businessId={businessId} />
+        {businessId ? <ExportButton
+          columns={[t("export.date"), t("export.name"), t("export.phone"), t("export.result"), t("export.summary"), t("export.duration")]}
+          fileName={t("export.fileName")}
+          loadPage={async (offset) => {
+            const page = await requestJson<CallPage>(`${listUrl}&limit=100&offset=${offset}`);
+            return { hasNext: page.pagination?.hasNext ?? false, rows: page.calls.filter((call) => !wanted.length || wanted.includes(classifyCall(call))).map((call) => [
+              formatDateTime(call.startedAt, i18n.language, { dateStyle: "short", timeStyle: "short" }), call.contactName, call.contactPhone ? formatPhoneNumberDisplay(call.contactPhone, i18n.language) : null,
+              t(`result.${classifyCall(call)}`), describeCall(call, i18n.language, t), formatCallDuration(call.durationSeconds ?? call.providerDurationSeconds, i18n.language),
+            ]) };
+          }}
+        /> : null}
+      </>} description={t("page.description")} title={t("page.title")} />
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-        <SearchField label={t("filters.searchPlaceholder")} onChange={(value) => { setTerm(value); setLimit(PAGE); }} value={term} />
+        <SearchField label={t("filters.searchPlaceholder")} onChange={setTerm} value={term} />
         <FilterTabs label={t("filters.result")} onChange={setFilter} options={filters.map(({ key }) => ({ value: key, label: t(`filters.${key}`) }))} value={filter} />
       </div>
       {failed ? <LoadError onRetry={() => void (businesses.isError ? businesses.refetch() : calls.refetch())} retrying={calls.isFetching || businesses.isFetching} title={t("page.loadFailed")} />
@@ -88,10 +107,8 @@ export function LiveCallsSurface() {
         : search || filter !== "all"
           ? <EmptyState action={<Button onClick={() => { setTerm(""); setFilter("all"); }} variant="outline">{t("filters.clear")}</Button>} title={t("table.noMatches")}>{t("table.noMatchesHint")}</EmptyState>
           : <EmptyState title={t("table.emptyTitle")}>{t("table.empty")}</EmptyState>}
-      {calls.data && rows.length >= limit && !failed
-        ? limit < LIMIT
-          ? <Button className="self-center" loading={calls.isFetching} loadingLabel={t("page.showMore")} onClick={() => setLimit(LIMIT)} variant="outline">{t("page.showMore")}</Button>
-          : <p className="text-center text-sm text-muted-foreground">{t("page.searchOlder")}</p>
+      {calls.hasNextPage && !failed
+        ? <Button className="self-center" loading={calls.isFetchingNextPage} loadingLabel={t("page.showMore")} onClick={() => void calls.fetchNextPage()} variant="outline">{t("page.showMore")}</Button>
         : null}
     </div>
   );

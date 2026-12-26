@@ -3,7 +3,7 @@ import { reportServerError } from "./error-reporting";
 import { eq } from "drizzle-orm";
 
 import { users, withBusinessTransaction, type DatabaseTransaction } from "@lobbystack/db";
-import { requireBusinessMembership, resolveLmcPilotPageAccess } from "@lobbystack/domain";
+import { accountSuspendedError, isTenantSuspended, requireBusinessMembership, resolveLmcPilotPageAccess } from "@lobbystack/domain";
 import {
   hasPilotDashboardCapability,
   isPilotMode,
@@ -92,11 +92,28 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
+/** What someone whose account is suspended can still use: paying, their own login, and their other businesses. */
+const SUSPENDED_API = /^\/api\/(?:billing(?:\/.*)?|account|preferences\/[a-z]+|businesses(?:\/switch)?|team\/accept)$/;
+
+/** True when the business this person is working in, or the one the request names, is suspended. */
+export async function suspendedBusinessForUser(userId: string, requested?: string | null): Promise<boolean> {
+  const active = await activeBusinessIdForUser(userId);
+  for (const businessId of new Set([active, requested])) {
+    // Read as the person, so someone else's business reveals nothing.
+    if (businessId && await withBusinessTransaction(getAppDatabase().db, { userId, businessId, actorType: "operator" }, async (tx) => await isTenantSuspended(tx, businessId))) return true;
+  }
+  return false;
+}
+
 export async function requireApiSession(request: Request): Promise<NonNullable<Session>> {
   try {
     const session = await getSession(request.headers);
     if (!session) {
       throw jsonError("Authentication required.", 401, "unauthorized");
+    }
+    if (!SUSPENDED_API.test(new URL(request.url).pathname) && await suspendedBusinessForUser(session.user.id, businessIdFromRequest(request))) {
+      const error = accountSuspendedError();
+      throw jsonError(error.message, error.status, error.code);
     }
     return session;
   } catch (error) {

@@ -1,0 +1,46 @@
+---
+import KeepNumber from "./KeepNumber.astro"
+import Ring from "./Ring.astro"
+// The lead card is the resting state. heroDemo.ts first plays a ringing phone
+// whose bars fold into it, once. Without a script or with reduced motion the
+// card is simply there.
+const fields = [
+  ["Service", "AC repair"],
+  ["Problem", "Blowing warm air"],
+  ["Contact", "Mike, 555-0142"],
+  ["Preferred time", "Tomorrow morning"],
+] as const
+---
+<div class="demo" data-demo>
+  <canvas data-canvas aria-hidden="true"></canvas>
+  <div class="ringing" data-ringing aria-hidden="true">
+    <svg data-handset viewBox="0 0 24 24"><path d="M6.6 2.6 9 2.1c.6-.1 1.2.2 1.4.8l1.1 2.7c.2.5.1 1.1-.4 1.5L9.500 8.500a12.500 12.500 0 0 0 6 6l1.400-1.600c.4-.5 1-.6 1.500-.4l2.700 1.100c.6.2.9.8.8 1.400l-.5 2.400c-.3 1.600-1.700 2.700-3.300 2.600C10.300 19.500 4.500 13.700 4 5.900c-.1-1.600 1-3 2.600-3.300Z" /></svg>
+    <span>Incoming call</span>
+  </div>
+  <div class="card" data-card>
+    <div class="title"><h2>New lead</h2><span>Example</span><div class="mark"><Ring /></div></div>
+    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd data-field><KeepNumber text={value} /></dd></div>)}</dl>
+    <p>Call Mike back when you’re off the ladder.</p>
+  </div>
+</div>
+<style>
+  .demo { position: relative; width: 100%; max-width: 480px; justify-self: center; }
+  canvas, .ringing { display: none; }
+  .card { padding: clamp(20px, 2.2vw, 32px); background: var(--panel); border: 1px solid #33488f; border-radius: 20px; }
+  .title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
+  h2 { margin: 0; font-size: clamp(22px, 1.9vw, 28px); font-weight: 600; letter-spacing: -0.02em; }
+  .title span { font-size: 15px; font-weight: 600; color: var(--signal-soft); }
+  .mark { width: 64px; margin: -8px -8px -8px auto; }
+  .mark :global(svg) { display: block; width: 100%; height: auto; }
+  dl { margin: 0; }
+  dl div { padding: 10px 0; border-top: 1px solid #263463; }
+  dt { font-size: 15px; color: var(--mist); }
+  dd { margin: 2px 0 0; font-size: clamp(17px, 1.4vw, 20px); font-weight: 600; line-height: 1.35; }
+  .card > p { margin: 0; padding-top: 16px; border-top: 1px solid #263463; font-size: 16px; line-height: 1.5; color: var(--mist); }
+
+  /* The canvas is wider than the box so the ring's glow never gets cut. */
+  .playing canvas { display: block; position: absolute; inset: -48px; width: calc(100% + 96px); height: calc(100% + 96px); pointer-events: none; }
+  .playing .ringing { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; font-size: 16px; font-weight: 500; }
+  .ringing svg { width: clamp(52px, 6vw, 84px); fill: #fff; }
+  .playing .card { opacity: 0; }
+</style>

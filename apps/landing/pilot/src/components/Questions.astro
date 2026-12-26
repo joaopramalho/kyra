@@ -25,21 +25,21 @@ const questions = [
 <style>
   .questions { border-top: 1px solid var(--border); padding: clamp(72px, 12vh, 128px) var(--gutter); display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 40px clamp(40px, 7vw, 112px); align-items: start; }
   h2 { margin: 0 0 20px; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; text-wrap: balance; }
-  .intro p { margin: 0; max-width: 24em; font-size: 18px; line-height: 1.55; color: var(--text); }
-  .intro a { text-decoration: underline; text-underline-offset: 3px; color: var(--blue); font-weight: 600; white-space: nowrap; }
+  .intro p { margin: 0; max-width: 24em; font-size: 18px; line-height: 1.55; color: var(--mist); }
+  .intro a { text-decoration: underline; text-underline-offset: 3px; color: var(--signal-soft); font-weight: 600; white-space: nowrap; }
   dl { margin: 0; }
   dl div { padding: 20px 0 24px; border-top: 1px solid var(--border); }
   dt { font-size: clamp(18px, 1.5vw, 22px); font-weight: 600; line-height: 1.3; }
-  dd { margin: 8px 0 0; max-width: 36em; font-size: 17px; line-height: 1.6; color: var(--text); }
+  dd { margin: 8px 0 0; max-width: 36em; font-size: 17px; line-height: 1.6; color: var(--mist); }
   details { border-top: 1px solid var(--border); }
   details:last-child { border-bottom: 1px solid var(--border); }
   summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 72px; padding: 12px 0; font-size: clamp(18px, 1.5vw, 22px); font-weight: 600; line-height: 1.3; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
   /* Two of the film's bars: crossed when closed, one when open. */
-  summary::after { content: ""; flex: none; width: 18px; height: 18px; background: linear-gradient(var(--blue) 0 0) center / 100% 3px no-repeat, linear-gradient(var(--blue) 0 0) center / 3px 100% no-repeat; }
+  summary::after { content: ""; flex: none; width: 18px; height: 18px; background: linear-gradient(var(--signal-soft) 0 0) center / 100% 3px no-repeat, linear-gradient(var(--signal-soft) 0 0) center / 3px 100% no-repeat; }
   details[open] summary::after { background-size: 100% 3px, 0 0; }
-  summary:hover { color: var(--blue); }
-  summary:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; }
-  details p { max-width: 36em; margin: 0; padding: 0 48px 28px 0; font-size: 17px; line-height: 1.6; color: var(--text); }
+  summary:hover { color: var(--signal-soft); }
+  summary:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
+  details p { max-width: 36em; margin: 0; padding: 0 48px 28px 0; font-size: 17px; line-height: 1.6; color: var(--mist); }
   @media (max-width: 860px) { .questions { grid-template-columns: minmax(0, 1fr); } details p { padding-right: 0; } }
 </style>

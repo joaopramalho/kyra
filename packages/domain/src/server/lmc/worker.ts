@@ -12,6 +12,8 @@ import { buildEmailQualificationPrompt } from "./conversation";
 import { classifyLmcProcessingError } from "./failure";
 import { summarizeLmcActions } from "./observability";
 import { isTenantCapabilityEnabled } from "../tenant-capabilities";
+import { alertSuspendedLead } from "./capture";
+import { isTenantSuspended } from "../tenant-billing";
 
 type Lead = typeof lmcLeads.$inferSelect;
 type Message = typeof lmcMessages.$inferSelect;
@@ -121,6 +123,11 @@ export class LmcEmailWorker {
       const [business] = await tx.select({timezone:businesses.timezone}).from(businesses).where(eq(businesses.id,job.tenantId)).limit(1);
       const [message] = await tx.select().from(lmcMessages).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.leadId,job.leadId),eq(lmcMessages.id,payload.messageId),eq(lmcMessages.direction,"lead"))).limit(1);
       if (!lead || !message || !settings?.enabled || !verifyReplyToken(payload.replyToken,job.tenantId,lead.replyTokenHash)) throw new Error("INVALID_JOB_PAYLOAD");
+      if (await isTenantSuspended(tx,job.tenantId)) {
+        // It came in before the account was suspended and nobody has answered it yet.
+        await alertSuspendedLead(tx,{tenantId:job.tenantId,messageId:message.id,name:lead.name,email:lead.email,subject:message.subject,message:message.body});
+        return null;
+      }
       if (lead.aiPaused || processingTerminal.has(lead.status) || lead.followupGeneration!==payload.generation || await this.suppressed(tx,lead)) return null;
       const history = await tx.select().from(lmcMessages).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.leadId,lead.id))).orderBy(asc(lmcMessages.createdAt),asc(lmcMessages.id));
       return {lead,message,history,settings:lmcBusinessSettingsSchema.parse(settings.config),timezone:business?.timezone};
@@ -280,7 +287,7 @@ export class LmcEmailWorker {
     const payload=lmcFollowupJobSchema.parse(job.payload);
     await this.scoped(job.tenantId,async tx=>{
       await this.lease(tx,job);
-      if (!await isTenantCapabilityEnabled(tx, job.tenantId, "email_automation")) return;
+      if (!await isTenantCapabilityEnabled(tx, job.tenantId, "email_automation") || await isTenantSuspended(tx,job.tenantId)) return;
       const [lead]=await tx.select().from(lmcLeads).where(and(eq(lmcLeads.tenantId,job.tenantId),eq(lmcLeads.id,job.leadId))).for("update");
       const [settings]=await tx.select().from(lmcSettings).where(eq(lmcSettings.tenantId,job.tenantId)).limit(1);
       const [message]=await tx.select().from(lmcMessages).where(and(eq(lmcMessages.tenantId,job.tenantId),eq(lmcMessages.leadId,job.leadId),eq(lmcMessages.id,payload.messageId))).limit(1);

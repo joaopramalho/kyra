@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -79,4 +79,36 @@ it("shows confirmed live sessions and updates via SSE instead of counting stale 
     expect(indicator.querySelector(".voice-bar-live")).toBeNull();
   }
   for (const client of clients) client.clear();
+});
+
+it("pages past the newest calls and exports every one of them", async () => {
+  vi.stubGlobal("EventSource", FakeEventSource);
+  const all = Array.from({ length: 120 }, (_, i) => ({ id: `call-${i}`, status: "completed", startedAt: new Date(Date.UTC(2026, 8, 21, 12) - i * 3_600_000).toISOString(), endedAt: "2026-09-21T13:00:00.000Z", contactName: `Caller ${i}`, contactPhone: null, disposition: "completed", outcome: { kind: "none" }, providerDurationSeconds: 60 }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.startsWith("/api/calls/active")) return Response.json({ active: 0 });
+    if (!url.startsWith("/api/calls?")) return Response.json({ businesses: [{ businessId, active: true }] });
+    const query = new URL(url, "https://lmc.test").searchParams;
+    const limit = Number(query.get("limit")), offset = Number(query.get("offset"));
+    return Response.json({ calls: all.slice(offset, offset + limit), pagination: { limit, offset, hasNext: offset + limit < all.length } });
+  }));
+  let file: Blob | undefined;
+  vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: (blob: Blob) => { file = blob; return "blob:calls"; }, revokeObjectURL: () => undefined }));
+  const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><LiveCallsSurface /></QueryClientProvider>);
+
+  await screen.findByText("Caller 49");
+  expect(screen.queryByText("Caller 50")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "page.showMore" }));
+  await screen.findByText("Caller 99");
+  fireEvent.click(screen.getByRole("button", { name: "page.showMore" }));
+  await screen.findByText("Caller 119");
+  expect(screen.queryByRole("button", { name: "page.showMore" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "export.action" }));
+  await waitFor(() => expect(click).toHaveBeenCalledOnce());
+  const lines = (await file!.text()).trim().split("\r\n");
+  expect(lines).toHaveLength(121);
+  expect(lines[120]).toContain("Caller 119");
+  client.clear();
 });

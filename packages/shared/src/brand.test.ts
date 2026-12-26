@@ -11,7 +11,7 @@ describe("LMC brand contract", () => {
   });
   it("uses a local logo and neutral accessible theme tokens", () => {
     expect(brand.logoPath).toBe("/brand/lmc-logo.svg");
-    expect(brand.colors.primary).toBe("#0f172a");
+    expect(brand.colors.primary).toBe("#060c1b");
     expect(brand.colors.onPrimary).toBe("#ffffff");
     expect(brand.visualIdentityStatus).toBe("provisional");
   });

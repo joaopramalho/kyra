@@ -204,6 +204,22 @@ export async function probePilotDashboardContext(context: HttpAuditContext) {
   probed.push("PUT /api/uploads");
   await options("/api/uploads");
 
+  const alertsPath = "/api/notification-preferences";
+  const current = await (await request(alertsPath, cookieA, a.tenantId)).json() as { eventPreferences: unknown };
+  const alerts = { emailEnabled: true, smsEnabled: false, eventPreferences: current.eventPreferences, dailySummaryEnabled: true, dailySummarySendTime: "18:00" };
+  const saveAlerts = await request(alertsPath, cookieA, a.tenantId, "PUT", {}, alerts);
+  check(saveAlerts.status === 200, `PILOT_DASHBOARD_ALERTS_PUT:${saveAlerts.status}`);
+  await saveAlerts.arrayBuffer();
+  const foreignAlerts = await request(`${alertsPath}?businessId=${b.tenantId}`, cookieA, a.tenantId, "PUT", {}, alerts);
+  check(foreignAlerts.status === 404, `PILOT_DASHBOARD_ALERTS_FOREIGN_PUT:${foreignAlerts.status}`);
+  await foreignAlerts.arrayBuffer();
+  probed.push(`PUT ${alertsPath}`);
+  const [alertsA, alertsB] = [await request(alertsPath, cookieA, a.tenantId), await request(alertsPath, cookieB, b.tenantId)];
+  check(alertsA.status === 200 && (await alertsA.text()).includes("18:00") && alertsB.status === 200 && !(await alertsB.text()).includes("18:00"), `PILOT_DASHBOARD_ALERTS_ISOLATION:${alertsA.status}:${alertsB.status}`);
+  probed.push(`GET ${alertsPath}`);
+  await head(alertsPath);
+  await options(alertsPath);
+
   const contactAId = randomUUID();
   const contactBId = randomUUID();
   await db.admin.db.insert(contacts).values([
@@ -232,6 +248,14 @@ export async function probePilotDashboardContext(context: HttpAuditContext) {
   const contactPatch = await request(contactPath, cookieA, a.tenantId, "PATCH", {}, { smsBlocked: true });
   check(contactPatch.status === 200, `PILOT_DASHBOARD_CONTACT_PATCH:${contactPatch.status}`);
   await contactPatch.arrayBuffer();
+  const contactEdit = await request(contactPath, cookieA, a.tenantId, "PATCH", {}, { name: "Ana Diaz", email: "dashboard-a@example.invalid", notes: "Gray gate" });
+  check(contactEdit.status === 200, `PILOT_DASHBOARD_CONTACT_EDIT:${contactEdit.status}`);
+  await contactEdit.arrayBuffer();
+  const foreignEdit = await request(contactPath, cookieB, b.tenantId, "PATCH", {}, { name: "Changed", email: "changed@example.invalid", notes: "" });
+  check(foreignEdit.status === 404, `PILOT_DASHBOARD_CONTACT_FOREIGN_EDIT:${foreignEdit.status}`);
+  await foreignEdit.arrayBuffer();
+  const edited = await request(contactPath, cookieA, a.tenantId);
+  check((await edited.text()).includes("Gray gate"), "PILOT_DASHBOARD_CONTACT_FOREIGN_EDIT_KEPT");
   // Neither a verdict nor a merge may reach into another business, from either side.
   const foreignOutcome = await request(contactPath, cookieB, b.tenantId, "PATCH", {}, { outcome: "won" });
   check(foreignOutcome.status === 404, `PILOT_DASHBOARD_CONTACT_FOREIGN_OUTCOME:${foreignOutcome.status}`);

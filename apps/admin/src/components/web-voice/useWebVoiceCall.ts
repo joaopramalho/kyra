@@ -39,6 +39,7 @@ export type WebVoiceErrorKey =
   | "browserNoWebRtc"
   | "businessNotFound"
   | "rateLimited"
+  | "limitReached"
   | "unavailable"
   | "generic";
 
@@ -74,7 +75,10 @@ export function getWebVoiceErrorKey(error: unknown): WebVoiceErrorKey {
     if (error.message === "web_voice_rate_limited") {
       return "rateLimited";
     }
-    if (error.message === "voice_limit_reached" || error.message === "voice_unavailable" || error.message === "The AI receptionist is unavailable right now.") {
+    if (error.message === "voice_limit_reached" || error.message === "operational_call_limit_reached") {
+      return "limitReached";
+    }
+    if (error.message === "voice_unavailable" || error.message === "The AI receptionist is unavailable right now.") {
       return "unavailable";
     }
   }

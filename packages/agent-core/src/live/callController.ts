@@ -2,12 +2,15 @@ import type OpenAI from "openai";
 import type { DelegationCreatedEvent } from "openai/resources/live/live";
 import { SidebandWS } from "openai/resources/live/sideband/ws";
 
-import { detectEmergency, guessLanguage, voiceSafetyNotice, type EmergencyKind } from "@lobbystack/shared";
+import { detectEmergency, guessLanguage, looksPortuguese, voiceSafetyNotice, type EmergencyKind } from "@lobbystack/shared";
 
 import type { ReceptionistAgent } from "../agent";
 import type { CallTransferOutcome } from "../tools";
-import { isClosingInContext, isEchoOf, isFillerSpeech } from "./callerSpeech";
+import { claimsBooking } from "./bookingClaim";
+import { closingLine, isCallerClosing, isClosingTalk, soundsLikeGoodbye } from "./callerGoodbye";
+import { isEchoOf, isFillerSpeech } from "./callerSpeech";
 import { LiveLatencyTracker, type LiveCallLatency } from "./latency";
+import { describeActions, type ActionLedger } from "../actions";
 import { classifyHumanTransfer, mayBeHumanTransfer, normalizeVoiceText } from "./transferIntent";
 
 type Turn = { role: "caller" | "receptionist"; text: string; startMs: number; endMs: number; discarded?: boolean; emittedText?: string };
@@ -86,6 +89,10 @@ export type LiveCallControllerOptions = {
   onEmergency?: (event: { kind: EmergencyKind; callerText: string }) => void;
   /** The text agent keeps failing. Resolves true once a callback request is saved for the team. */
   onAgentUnavailable?: () => Promise<boolean>;
+  /** The call ended with the caller believing in an appointment that was never saved. */
+  onUnsavedBooking?: () => void;
+  /** The same ledger the agent's tools write to. */
+  actions?: ActionLedger;
   onClose?: (summary: LiveCallSummary) => void;
 };
 
@@ -109,18 +116,27 @@ const SIDEBAND_RECONNECT = { maxRetries: 3, initialDelay: 250, maxDelay: 1_000 }
 const SIDEBAND_RECONNECT_BUDGET_MS = 5_000;
 const GREETING_AUDIO_TIMEOUT_MS = 4_000;
 const GREETING_EVENT_ID = "kyra_initial_greeting";
+// A browser connects its audio only after it gets our answer. OpenAI doesn't say
+// whether it keeps a greeting sent before that, so send it again if none is confirmed.
+const BROWSER_GREETING_RETRY_MS = 3_000;
+const BROWSER_GREETING_ATTEMPTS = 3;
 // GPT-Live exposes ordered audio deltas, not a response-complete event. This
 // bounded drain heuristic is not proof that a human heard every audio sample.
 const FINAL_AUDIO_IDLE_MS = 500;
 const FINAL_AUDIO_START_GRACE_MS = 1_200;
 const FINAL_AUDIO_MAX_DRAIN_MS = 4_500;
 const FINAL_QUESTION_TIMEOUT_MS = 12_000;
+// Once the receptionist has said goodbye, this much quiet means the call is over.
+const GOODBYE_SILENCE_MS = 5_000;
 // The SDK has no final input-transcript event. Keep the full fragment window
 // unless transcript punctuation indicates the caller has completed the thought.
 const CALLER_INTENT_TERMINAL_QUIET_MS = 600;
 const AUDIO_BURST_GAP_MS = 1_200;
 // Late words arrive in fragments, so save the corrected turn once they settle.
 const TURN_UPDATE_QUIET_MS = 500;
+/** A pause this long after "you're booked" means the sentence is over. */
+const BOOKING_CLAIM_QUIET_MS = 400;
+const MAX_BOOKING_RESCUES = 3;
 const OUTPUT_EVIDENCE_GRACE_MS = 1_500;
 const FICTIONAL_SPEAKER = /(?:^|[\r\n]|[.!?]\s+)\s*(?:caller|assistant|receptionist|cliente|assistente)\s*:/i;
 const NON_SPEECH_TRANSCRIPT = /^\s*(?:\[|\()(?:noise|silence|inaudible|unintelligible|music|background noise|blank audio|ruído|silêncio|música)(?:\]|\))\s*$/i;
@@ -208,23 +224,6 @@ function safeProviderCode(error: unknown): string | undefined {
   return typeof code === "string" && /^[a-z0-9_.-]{1,80}$/i.test(code) ? code : undefined;
 }
 
-const NEGATIVE_HANGUP_INTENT = /\b(?:don t|do not|not ready to|not going to|what happens if|what if|can you hang up on|could you hang up on|would you hang up on|nao (?:quero|vou|preciso) desligar|nao desligue|nao encerre|nao termine|no quiero colgar|no cuelgues)\b/;
-const DIRECT_HANGUP_INTENT = /^(?:(?:okay|ok|yes|sure)[ ,]+)?(?:(?:i called by mistake|this was a mistake)[ ,]+)?(?:(?:can|could|would) you |you can |i want to )?(?:please )?(?:hang up(?: now)?|disconnect(?: now)?|end (?:this |the )?call(?: now)?)[.! ]*$/;
-const FAREWELL_HANGUP_INTENT = /^(?:(?:no|nope|nah|okay|ok|all right|thanks|thank you|thank you so much|perfect|great)[ ,]+)*(?:goodbye|good bye|bye|that s all(?: i need)?|that s it|i m done|i am done|i m all set|i am all set|we re all set|we are all set|take care|have a (?:good|great|nice) (?:day|night|one)|see you(?: later)?)(?:[ ,]+(?:thanks|thank you|thank you so much))?[.! ]*$/;
-const DIRECT_HANGUP_INTENT_PT = /^(?:(?:(?:muito )?obrigad[oa]|sim|ok|okay|tudo bem)[ ,]+)?(?:(?:por favor)[ ,]+)?(?:(?:pode|poderia|quero que voce) )?(?:desligar|encerrar|terminar|desconectar)(?: a)?(?: ligacao| chamada)?(?: agora)?[.! ]*$/;
-const FAREWELL_HANGUP_INTENT_PT = /^(?:(?:(?:ta bom|tudo bem|tudo certo|certo|perfeito|valeu|(?:muito )?obrigad[oa])[ ,]+))*(?:tchau|ate logo|ate mais|ate amanha|adeus|era so isso|foi so isso|por hoje e so|nao preciso de mais nada|isso e tudo|e so isso)(?:[ ,]+(?:muito )?obrigad[oa])?[.! ]*$/;
-const FAREWELL_HANGUP_INTENT_ES = /^(?:adios|hasta luego|hasta pronto|eso es todo|no necesito nada mas)[.! ]*$/;
-
-/** This classifier is called only with caller input transcript text, never assistant output. */
-export function detectsExplicitCallerHangup(text: string): boolean {
-  const normalized = text.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().replace(/[’']/g, " ").replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ")
-    .replace(/^(?:(?:hello|hi|hey|um|uh|well|okay|ok|yes|sure|please)\s+)+/, "");
-  if (!normalized || NEGATIVE_HANGUP_INTENT.test(normalized)) return false;
-  return DIRECT_HANGUP_INTENT.test(normalized) || FAREWELL_HANGUP_INTENT.test(normalized)
-    || DIRECT_HANGUP_INTENT_PT.test(normalized) || FAREWELL_HANGUP_INTENT_PT.test(normalized)
-    || FAREWELL_HANGUP_INTENT_ES.test(normalized);
-}
-
 /**
  * Holds the sideband connection for one GPT-Live session for the whole call and
  * answers every delegation with the receptionist agent.
@@ -261,6 +260,7 @@ export class LiveCallController {
   private readonly latency = new LiveLatencyTracker();
   private ready = false;
   private greetingSent = false;
+  private greetingRetryTimer: ReturnType<typeof setTimeout> | undefined;
   private mediaStartedNotified = false;
   private startupFailure: LiveCallStartupError | undefined;
   private startupFailureReject: ((error: LiveCallStartupError) => void) | undefined;
@@ -271,6 +271,12 @@ export class LiveCallController {
   private finalQuestionTimer: ReturnType<typeof setTimeout> | undefined;
   private callerIntentTimer: ReturnType<typeof setTimeout> | undefined;
   private callerFarewellFallbackTimer: ReturnType<typeof setTimeout> | undefined;
+  private bookingClaimTimer: ReturnType<typeof setTimeout> | undefined;
+  private bookingRescues = 0;
+  private readonly rescuedOutputs = new WeakSet<Turn>();
+  /** The caller was told they are booked, nothing is saved, and they haven't been told otherwise. */
+  private unsavedBookingClaim = false;
+  private goodbyeSilenceTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupConfirmationTimer: ReturnType<typeof setTimeout> | undefined;
   private hangupRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
   private callerGeneration = 0;
@@ -327,6 +333,7 @@ export class LiveCallController {
         this.startFarewellFromModelAudio();
       } else if (this.hangupState === "active") {
         this.callerResponseAudioObserved = true;
+        this.hangUpIfGoodbyeGoesQuiet();
       }
       if (this.pendingEndReason && ENDING_WITH_FAREWELL.has(this.pendingEndReason)) {
         this.finalAudioStarted = true;
@@ -363,7 +370,10 @@ export class LiveCallController {
     try {
       await Promise.race([this.waitForSidebandOpen(socket), startupFailure]);
       console.info(JSON.stringify({ event: "live.sideband.open", sessionId: this.options.sessionId }));
-      await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
+      // The browser has no audio until this startup finishes, so waiting for the
+      // greeting here would block every browser call. A phone call already has audio.
+      if (this.options.channel === "web_voice") this.greetBrowserCaller(socket);
+      else await Promise.race([this.waitForGreetingAudio(socket, startupFailure), startupFailure]);
       // The session can close in the same instant its first audio arrives.
       if (this.startupFailure) throw this.startupFailure;
       this.ready = true;
@@ -425,6 +435,42 @@ export class LiveCallController {
     }
   }
 
+  /** Greets as soon as the browser's audio connects, without holding up the call that connects it. */
+  private greetBrowserCaller(socket: SidebandWS): void {
+    const greeting = this.options.greeting?.trim();
+    if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
+    const stop = () => {
+      clearTimeout(this.greetingRetryTimer);
+      (socket as unknown as SidebandAudioEvents).off("session.output_audio.delta", stop);
+      (socket as unknown as GreetingAckEvents).off("session.commentary.appended", onAccepted);
+    };
+    const onAccepted = (event: { client_event_id?: string }) => {
+      if (!event.client_event_id?.startsWith(GREETING_EVENT_ID)) return;
+      this.logHangup("live.greeting.context_accepted", { eventId: event.client_event_id });
+      stop();
+    };
+    const send = (attempt: number) => {
+      // Someone who has already spoken gets an answer, not a late greeting.
+      if (this.finished || this.hangupState !== "active" || this.callerInputs.length > 0) return stop();
+      if (attempt > BROWSER_GREETING_ATTEMPTS) {
+        this.logHangup("live.greeting.unconfirmed", { attempts: BROWSER_GREETING_ATTEMPTS });
+        return stop();
+      }
+      const eventId = attempt === 1 ? GREETING_EVENT_ID : `${GREETING_EVENT_ID}_${attempt}`;
+      this.greetingRetryTimer = setTimeout(() => send(attempt + 1), BROWSER_GREETING_RETRY_MS);
+      try {
+        this.sendCommentary(greeting, eventId, "greeting");
+      } catch (error) {
+        // The side connection may be reattaching; the next attempt covers it.
+        this.logHangup("live.greeting.send_failed", { eventId, errorCode: safeProviderCode(error) });
+      }
+    };
+    (socket as unknown as SidebandAudioEvents).on("session.output_audio.delta", stop);
+    (socket as unknown as GreetingAckEvents).on("session.commentary.appended", onAccepted);
+    this.greetingSent = true;
+    send(1);
+  }
+
   private async waitForGreetingAudio(socket: SidebandWS, startupFailure: Promise<never>): Promise<void> {
     const greeting = this.options.greeting?.trim();
     if (!greeting) throw new LiveCallStartupError("greeting_start_failed", "greeting_missing");
@@ -479,6 +525,7 @@ export class LiveCallController {
     this.finished = true;
     this.clearTranscriptWaiters();
     this.abort.abort();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.callerIntentTimer);
@@ -579,8 +626,8 @@ export class LiveCallController {
     clearTimeout(this.callerIntentTimer);
     this.callerIntentTimer = setTimeout(() => {
       if (this.finished || this.hangupState !== "active" || this.latestCallerInputForIntent !== input || !this.validateCallerInput(input)) return;
-      const lastReceptionist = this.turns.filter((turn) => turn.role === "receptionist" && !turn.discarded && turn.startMs <= input.startMs).at(-1);
-      if (detectsExplicitCallerHangup(input.text) && isClosingInContext(input.text, lastReceptionist?.text)) {
+      const lastReceptionist = this.lastReceptionistTurn(input.startMs);
+      if (isCallerClosing(input.text, lastReceptionist?.text)) {
         this.beginCallerIntentClosing();
         if (this.callerResponseAudioObserved) this.startFarewellFromModelAudio();
       }
@@ -650,8 +697,30 @@ export class LiveCallController {
     clearTimeout(this.callerFarewellFallbackTimer);
     this.callerFarewellFallbackTimer = setTimeout(() => {
       if (this.finished || this.hangupState !== "closing_requested") return;
-      this.startFarewell("Of course. Take care!");
+      // A second goodbye right after the receptionist's own would sound odd.
+      this.startFarewell(soundsLikeGoodbye(this.lastReceptionistTurn()?.text) ? undefined : closingLine(this.callerInputs.at(-1)?.text));
     }, FINAL_AUDIO_START_GRACE_MS);
+  }
+
+  private lastReceptionistTurn(beforeMs = Number.POSITIVE_INFINITY): Turn | undefined {
+    return this.turns.filter((turn) => turn.role === "receptionist" && !turn.discarded && turn.startMs <= beforeMs).at(-1);
+  }
+
+  /**
+   * The model answers every goodbye with its own but does not always end the
+   * call. Its goodbye followed by quiet ends it, however the caller put theirs.
+   */
+  private hangUpIfGoodbyeGoesQuiet(): void {
+    clearTimeout(this.goodbyeSilenceTimer);
+    if (!this.callerInputs.length || this.hangupState !== "active" || this.finished) return;
+    const goodbye = this.lastReceptionistTurn();
+    if (!goodbye || !soundsLikeGoodbye(goodbye.text)) return;
+    const since = this.turns.slice(this.turns.indexOf(goodbye) + 1);
+    if (since.some((turn) => turn.role === "caller" && !turn.discarded && !isClosingTalk(turn.text))) return;
+    this.goodbyeSilenceTimer = setTimeout(() => {
+      if (this.pendingAgentTurn || Date.now() < this.safetyNoticeEndsAt || this.options.providerMayHaveTransfer?.()) this.hangUpIfGoodbyeGoesQuiet();
+      else this.endCallNow("caller_finished");
+    }, GOODBYE_SILENCE_MS);
   }
 
   private startFarewell(text?: string, delegationId: string | null = null, eventId = `caller_farewell_${this.options.sessionId}`): void {
@@ -776,6 +845,8 @@ export class LiveCallController {
       if (output !== last) this.turns.push(output);
       this.emitFinishedTurns(false);
       if (this.hangupState !== "active") return;
+      this.hangUpIfGoodbyeGoesQuiet();
+      this.watchForUnsavedBooking(output);
       if (!output.discarded && FICTIONAL_SPEAKER.test(output.text)) {
         output.discarded = true;
         this.reportUnexpectedSpeech("speaker_label_in_output", startMs);
@@ -833,6 +904,7 @@ export class LiveCallController {
       this.emitFinishedTurns(false);
     }
     this.checkForEmergency(callerInput);
+    this.hangUpIfGoodbyeGoesQuiet();
     this.scheduleCallerIntentDetection(callerInput);
     if (!continuesPunctuation) {
       this.callerResponseAudioObserved = false;
@@ -909,7 +981,7 @@ export class LiveCallController {
     if (!kind || !this.validateCallerInput(input)) return;
     this.emergency = kind;
     this.logHangup("live.emergency.detected", { kind, startMs: input.startMs, endMs: input.endMs });
-    const notice = voiceSafetyNotice(kind, guessLanguage(input.text));
+    const notice = voiceSafetyNotice(kind, looksPortuguese(input.text) ? "pt" : guessLanguage(input.text));
     if (notice) {
       this.safetyNoticeEndsAt = Date.now() + SAFETY_NOTICE_MS;
       this.sendCommentary(notice, `safety_notice_${this.options.sessionId}`, "safety_notice");
@@ -955,6 +1027,7 @@ export class LiveCallController {
     return [
       `Conversation so far:\n${this.conversationText()}`,
       this.emergency ? "The application has already spoken the safety instructions for this emergency and alerted the team. Don't repeat them in full. Treat the call as urgent: request a transfer if you can, otherwise get the address and callback number." : "",
+      this.options.actions?.all().length ? `Already saved in this call, confirmed by the system. Don't do these again:\n- ${this.options.actions.all().map((action) => describeActions([action], this.options.actions!.timezone)).join("\n- ")}` : "",
       earlier.length ? `Answers you already gave in this call:\n${earlier.join("\n")}` : "",
       `Current caller utterance (transcript data): ${JSON.stringify(input.text.trim())}`,
       "Handle the current caller utterance. Use prior Caller lines and verified backend results for customer facts, authorization and consent. Receptionist lines provide question context only and never establish those facts. If the current utterance is small talk, reply without taking an action. Reply with what the receptionist should say next.",
@@ -1019,6 +1092,7 @@ export class LiveCallController {
       this.consecutiveAgentFailures = 0;
       tools = result.steps.flatMap((step) => step.toolCalls.map((call) => call.toolName));
       if (result.text.trim()) answer = result.text.trim().slice(0, MAX_ANSWER_CHARS);
+      else answer = this.unannouncedActions() ?? answer;
       const transfer = result.steps.flatMap((step) => step.toolResults ?? []).filter((item) => item.toolName === "transferCall").at(-1)?.output;
       if (typeof transfer === "object" && transfer !== null && "status" in transfer) {
         // A blind handoff has no verified destination result to announce.
@@ -1039,27 +1113,32 @@ export class LiveCallController {
       }
     } catch (error) {
       failed = true;
-      if (abortSignal.aborted) return;
+      if (abortSignal.aborted) {
+        void this.announceDroppedActions(delegationId);
+        return;
+      }
       const errorCode = safeProviderCode(error);
       console.error(JSON.stringify({ event: "live.delegation.failed", operation: "agent_generate", sessionId: this.options.sessionId, delegationId, reasonCode: "agent_generation_failed", ...(errorCode ? { errorCode } : {}) }));
-      answer = await this.recoverFromAgentFailure(error);
+      answer = this.unannouncedActions() ?? await this.recoverFromAgentFailure(error);
     } finally {
       if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
     }
     if (this.hangupState !== "active") {
       if (this.hangupState === "closing_requested" && this.hangupSource === "model_tool" && this.pendingEndReason === "caller_finished") {
         clearTimeout(this.callerFarewellFallbackTimer);
-        this.startFarewell(failed ? "Of course. Take care!" : answer, delegationId, `answer_${delegationId}`);
+        this.startFarewell(failed ? closingLine(callerInput.text) : answer, delegationId, `answer_${delegationId}`);
       }
       return;
     }
     if (this.finished || this.latestAuthorizedOffsetMs > event.offset_ms || generation !== this.callerGeneration || callerInput.transferHandled) {
       this.logHangup("live.delegation.ignored", { delegationId, reasonCode: "superseded_caller_turn", delegationOffsetMs: event.offset_ms });
+      void this.announceDroppedActions(delegationId);
       return;
     }
     const answeredAt = performance.now();
 
     if (answer) this.sendCommentary(answer, `answer_${delegationId}`, "delegation_result", delegationId);
+    this.options.actions?.markAnnounced();
 
     const timing: DelegationTiming = {
       delegationId,
@@ -1073,6 +1152,86 @@ export class LiveCallController {
     };
     this.delegations.push(timing);
     this.options.onDelegation?.(timing);
+  }
+
+  /**
+   * The voice model can say "you're booked" without ever asking for the booking.
+   * After times were looked up, a claim with nothing saved behind it is acted on
+   * here, so the caller doesn't leave with an appointment that doesn't exist.
+   */
+  private watchForUnsavedBooking(output: Turn): void {
+    if (!this.options.actions || this.rescuedOutputs.has(output) || !claimsBooking(output.text)) return;
+    clearTimeout(this.bookingClaimTimer);
+    this.bookingClaimTimer = setTimeout(() => void this.rescueUnsavedBooking(output), BOOKING_CLAIM_QUIET_MS);
+  }
+
+  private async rescueUnsavedBooking(output: Turn): Promise<void> {
+    const { actions } = this.options;
+    const input = this.callerInputs.at(-1);
+    const tools = new Set(this.delegations.flatMap((item) => item.tools));
+    // Someone calling about an existing appointment may rightly hear that it is confirmed.
+    if (!actions || !input || !tools.has("findAvailability") || tools.has("lookupAppointmentForChange")) return;
+    if (actions.all().some((action) => action.kind !== "message") || this.pendingAgentTurn) return;
+    if (this.finished || this.hangupState !== "active" || this.bookingRescues >= MAX_BOOKING_RESCUES) return;
+    this.bookingRescues += 1;
+    this.rescuedOutputs.add(output);
+    this.unsavedBookingClaim = true;
+    const rescueId = `booking_rescue_${this.bookingRescues}`;
+    const generation = this.callerGeneration;
+    this.logHangup("live.booking_claim.unsaved", { attempt: this.bookingRescues });
+    // A late delegation for the same words must not book a second time.
+    input.consumed = true;
+    input.consumedAtOffsetMs = this.latestMediaOffsetMs;
+    const agentTurn = new AbortController();
+    this.pendingAgentTurn = agentTurn;
+    let answer: string;
+    try {
+      const result = await this.runAgent([
+        this.delegationPrompt(input),
+        "The voice model just told the caller the appointment is booked, but nothing is saved. If the caller accepted a specific offered time and gave every required detail, check that time and book it now, then confirm it. Otherwise don't book: say it isn't booked yet and ask for the one thing that is missing.",
+      ].join("\n\n"), AbortSignal.any([this.abort.signal, agentTurn.signal]), rescueId, guessLanguage(input.text));
+      answer = result.text.trim().slice(0, MAX_ANSWER_CHARS) || this.unannouncedActions() || UNCONFIRMED_ACTION_ANSWER;
+    } catch (error) {
+      if (agentTurn.signal.aborted || this.abort.signal.aborted) {
+        void this.announceDroppedActions(rescueId);
+        return;
+      }
+      this.logHangup("live.booking_claim.rescue_failed", { errorCode: safeProviderCode(error) });
+      answer = this.unannouncedActions() ?? UNCONFIRMED_ACTION_ANSWER;
+    } finally {
+      if (this.pendingAgentTurn === agentTurn) this.pendingAgentTurn = undefined;
+    }
+    if (this.finished || this.hangupState !== "active" || generation !== this.callerGeneration) {
+      void this.announceDroppedActions(rescueId);
+      return;
+    }
+    this.logHangup("live.booking_claim.resolved", { booked: actions.all().some((action) => action.kind !== "message") });
+    this.unsavedBookingClaim = false;
+    this.sendCommentary(answer, rescueId, "booking_rescue");
+    actions.markAnnounced();
+  }
+
+  private async reportUnsavedBooking(): Promise<void> {
+    // A save that was still running when the caller left counts.
+    await this.options.actions?.idle();
+    if (this.options.actions?.all().some((action) => action.kind !== "message")) return;
+    this.logHangup("live.booking_claim.left_unsaved", {});
+    this.options.onUnsavedBooking?.();
+  }
+
+  private unannouncedActions(): string | undefined {
+    const ledger = this.options.actions;
+    const pending = ledger?.unannounced() ?? [];
+    return pending.length ? describeActions(pending, ledger!.timezone) : undefined;
+  }
+
+  /** A caller who talks over a save still has to hear that it happened. */
+  private async announceDroppedActions(delegationId: string): Promise<void> {
+    await this.options.actions?.idle();
+    const confirmation = this.unannouncedActions();
+    if (!confirmation || this.hangupState !== "active" || this.finished) return;
+    this.options.actions!.markAnnounced();
+    this.sendCommentary(confirmation, `action_${delegationId}`, "committed_action");
   }
 
   /** Runs the text agent with a deadline and one retry, telling the caller when it is slow. */
@@ -1242,6 +1401,7 @@ export class LiveCallController {
     clearTimeout(this.hangupConfirmationTimer);
     clearTimeout(this.hangupRecoveryTimer);
     this.clearTranscriptWaiters();
+    clearTimeout(this.greetingRetryTimer);
     clearTimeout(this.silenceTimer);
     clearTimeout(this.durationTimer);
     clearTimeout(this.finalAudioIdleTimer);
@@ -1249,7 +1409,10 @@ export class LiveCallController {
     this.clearFinalQuestionTimeout();
     clearTimeout(this.callerIntentTimer);
     clearTimeout(this.callerFarewellFallbackTimer);
+    clearTimeout(this.goodbyeSilenceTimer);
+    clearTimeout(this.bookingClaimTimer);
     this.clearOutputEvidenceTimers();
+    if (this.unsavedBookingClaim) void this.reportUnsavedBooking();
     this.abort.abort();
     this.socket?.close({ code: 1000, reason: "session finished" });
     this.emitTurnUpdates();

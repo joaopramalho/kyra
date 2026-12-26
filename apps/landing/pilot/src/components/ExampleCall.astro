@@ -1,74 +1,82 @@
 ---
 import KeepNumber from "./KeepNumber.astro"
-import Ring from "./Ring.astro"
-// [speaker, line]. Callers speak in the serif here and in Trades.
+import { demoPhone } from "../../site.config.mjs"
+// [speaker, line, from, to]. Seconds match public audio/example-call.mp3. The
+// greeting carries the notice every real call has (packages/shared/src/assistant.ts).
 const lines = [
-  ["Caller", "Hi, our AC just stopped working."],
-  ["Lead My Company", "I can help. What’s it doing?"],
-  ["Caller", "It’s blowing warm air."],
-  ["Lead My Company", "Got it. Who’s calling, and when works for you?"],
-  ["Caller", "It’s Mike, 555-0142. Tomorrow morning’s best."],
+  ["Receptionist", "Thanks for calling Northside HVAC. I’m an AI assistant, and this call is recorded. How can I help?", 0.25, 6.49],
+  ["Caller", "Hi, our AC just stopped working.", 6.99, 9.79],
+  ["Receptionist", "I can help. What’s it doing?", 10.29, 12.36],
+  ["Caller", "It’s blowing warm air.", 12.86, 14.18],
+  ["Receptionist", "Got it. Who’s calling, and when works for you?", 14.68, 17.77],
+  ["Caller", "It’s Mike, 555-0142. Tomorrow morning’s best.", 18.27, 22.46],
+  ["Receptionist", "Thanks, Mike. I’ll pass this along so they can call you back.", 22.96, 25.98],
 ] as const
-const fields = [
-  ["Service", "AC repair"],
-  ["Problem", "Blowing warm air"],
-  ["Contact", "Mike, 555-0142"],
-  ["Preferred time", "Tomorrow morning"],
-] as const
+const DURATION = 26.28
+// Loudness of the recording, one bar per slice.
+const peaks = [42, 60, 89, 70, 83, 58, 53, 51, 4, 67, 82, 60, 34, 43, 67, 57, 31, 56, 9, 65, 60, 47, 4, 29, 77, 50, 49, 67, 56, 54, 34, 36, 15, 4, 22, 62, 63, 33, 16, 55, 50, 22, 4, 24, 79, 86, 69, 21, 4, 66, 72, 4, 83, 90, 79, 77, 81, 44, 55, 20, 4, 68, 38, 44, 78, 74, 61, 82, 62, 44, 13, 40, 99, 65, 35, 4, 36, 57, 72, 11, 80, 65, 100, 68, 63, 48, 44, 4]
+const bars = peaks.map((peak, i) => {
+  const at = ((i + 0.5) / peaks.length) * DURATION
+  return { x: i * 4 + 0.7, height: peak, caller: lines.some(([who, , from, to]) => who === "Caller" && at >= from - 0.2 && at <= to + 0.2) }
+})
 ---
 <section class="example" aria-labelledby="example-title">
-  <div class="head">
+  <div class="listen">
     <h2 id="example-title">They call. You get the lead.</h2>
-    <p>Example call</p>
+    <p class="about">An example call, made with AI voices. To hear the real receptionist, call <a href={demoPhone.href}>{demoPhone.label}</a>.</p>
+    <div class="player" data-call>
+      <audio src="/audio/example-call.mp3" preload="none" controls data-call-audio aria-label="Example call"></audio>
+      <div class="controls" data-call-controls hidden>
+        <button type="button" data-call-toggle aria-label="Play the example call">
+          <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.500v15l12-7.500Z" /></svg>
+          <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" /></svg>
+        </button>
+        <div class="wave">
+          {["rest", "done"].map((layer) => (
+            <svg class={layer} viewBox="0 0 352 100" preserveAspectRatio="none" aria-hidden="true">
+              {bars.map(({ x, height, caller }) => <rect class:list={{ caller }} x={x} y={(100 - height) / 2} width="2.600" height={height} />)}
+            </svg>
+          ))}
+          <input type="range" min="0" max={DURATION} step="0.1" value="0" aria-label="Position in the example call" data-call-seek />
+        </div>
+        <span class="time" data-call-time>0:26</span>
+      </div>
+    </div>
   </div>
-  <ol>
-    {lines.map(([who, text]) => <li class:list={{ ours: who !== "Caller" }}><span>{who}</span><p><KeepNumber text={text} /></p></li>)}
+  <ol data-call-lines>
+    {lines.map(([who, text, from, to]) => <li class:list={{ ours: who !== "Caller" }} data-from={from} data-to={to}><span>{who}</span><p><KeepNumber text={text} /></p></li>)}
   </ol>
-  <div class="phone"><Ring /></div>
-  <div class="card">
-    <div class="title"><h3>New lead</h3><span>Example</span><div class="mark"><Ring /></div></div>
-    <dl>{fields.map(([name, value]) => <div><dt>{name}</dt><dd><KeepNumber text={value} /></dd></div>)}</dl>
-    <p>Call Mike back when you’re off the ladder.</p>
-  </div>
 </section>
 <style>
-  .example { display: grid; gap: 28px; }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 24px; padding-top: clamp(32px, 5vh, 56px); border-top: 1px solid var(--border); }
-  h2 { margin: 0; font-size: clamp(30px, 3.6vw, 54px); font-weight: 600; line-height: 1.06; letter-spacing: -0.03em; }
-  .head p { margin: 0; font-size: 16px; font-weight: 600; color: var(--blue); }
+  .example { padding: clamp(72px, 12vh, 128px) var(--gutter); border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 48px clamp(40px, 7vw, 112px); align-items: start; }
+  .listen { position: sticky; top: 104px; }
+  h2 { margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.04; letter-spacing: -0.035em; }
+  .about { max-width: 30em; margin: 20px 0 32px; font-size: 17px; line-height: 1.55; color: var(--mist); }
+  .about a { color: #fff; font-weight: 600; white-space: nowrap; text-decoration: underline; text-decoration-color: var(--signal); text-underline-offset: 4px; }
+  audio { display: block; width: 100%; }
+  .controls:not([hidden]) { display: flex; align-items: center; gap: 16px; }
+  button { flex: none; display: grid; place-items: center; width: 64px; height: 64px; border: 0; border-radius: 50%; background: #fff; color: var(--night); cursor: pointer; transition: background-color 160ms var(--ease-out); }
+  button:hover { background: #dbe2ff; }
+  button:focus-visible { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
+  button svg { width: 28px; height: 28px; fill: currentColor; }
+  .pause, [data-playing] .play { display: none; }
+  [data-playing] .pause { display: block; }
+  .wave { position: relative; flex: 1; min-width: 0; height: 72px; border-radius: 6px; }
+  .wave svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: #3a4d8f; }
+  .wave .done { fill: var(--signal); clip-path: inset(0 calc(100% - var(--done, 0%)) 0 0); }
+  .wave .done .caller { fill: #fff; }
+  .wave:focus-within:has(:focus-visible) { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
+  input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .time { flex: none; min-width: 2.4em; font-size: 16px; color: var(--mist); font-variant-numeric: tabular-nums; text-align: right; }
+  /* Callers speak in the serif here and in Trades. */
   ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 24px; }
-  li span { font-size: 15px; color: var(--text); }
-  li p { margin: 4px 0 0; font-family: var(--font-serif); font-size: 26px; line-height: 1.15; letter-spacing: -0.015em; text-wrap: balance; }
-  .ours span { color: var(--blue); font-weight: 600; }
-  .ours p { font-family: inherit; font-size: 20px; font-weight: 600; line-height: 1.3; color: var(--blue); }
-  .phone { width: 88px; justify-self: center; }
-  .mark { display: none; width: 72px; margin: -8px -8px -8px auto; }
-  .phone :global(svg), .mark :global(svg) { display: block; width: 100%; height: auto; }
-  .card { padding: clamp(24px, 2.2vw, 32px); background: #fff; border: 1px solid var(--border); border-radius: 20px; }
-  .title { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
-  h3 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -0.02em; }
-  .title span { font-size: 15px; font-weight: 600; color: var(--blue); }
-  dl { margin: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; }
-  dl div { padding: 12px 0; border-top: 1px solid var(--border); }
-  dt { font-size: 15px; color: var(--text); }
-  dd { margin: 2px 0 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
-  .card > p { margin: 0; padding-top: 16px; border-top: 1px solid var(--border); font-size: 16px; line-height: 1.5; color: var(--text); }
-  /* From 700px the ring moves into the card, which takes the call's place beside it. */
-  @media (min-width: 700px) {
-    .example { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; align-items: center; }
-    .head { grid-column: 1 / -1; }
-    .phone { display: none; }
-    .mark { display: block; }
-    dl { grid-template-columns: minmax(0, 1fr); }
-  }
-  /* On desktop index.astro's grid places the card beside the hero. */
-  @media (min-width: 1024px) {
-    .example { display: contents; }
-    .card { grid-column: 2; grid-row: 1; }
-    dd { font-size: 20px; }
-    .head { grid-row: 2; margin-top: clamp(48px, 8vh, 88px); }
-    ol { grid-column: 1 / -1; grid-row: 3; margin-top: 32px; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(20px, 2.4vw, 40px); }
-    li p { font-size: clamp(20px, 1.8vw, 28px); line-height: 1.2; }
-    .ours p { font-size: clamp(17px, 1.35vw, 21px); }
-  }
+  li { padding-left: 20px; border-left: 3px solid transparent; transition: border-color 200ms; }
+  li span { font-size: 15px; color: var(--mist); }
+  li p { margin: 4px 0 0; font-family: var(--font-serif); font-size: clamp(24px, 2vw, 30px); line-height: 1.2; letter-spacing: -0.015em; text-wrap: balance; }
+  .ours span { color: var(--signal-soft); font-weight: 600; }
+  .ours p { font-family: inherit; font-size: clamp(18px, 1.45vw, 21px); font-weight: 500; line-height: 1.4; letter-spacing: -0.005em; color: var(--signal-soft); }
+  li[data-now] { border-color: #fff; }
+  li.ours[data-now] { border-color: var(--signal); }
+  @media (max-width: 860px) { .example { grid-template-columns: minmax(0, 1fr); } .listen { position: static; } li { padding-left: 14px; } .controls:not([hidden]) { gap: 12px; } }
+  @media (prefers-reduced-motion: reduce) { li { transition: none; } }
 </style>

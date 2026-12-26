@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq, sql } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { billingUsageEvents, businesses, calls, createDatabaseClient, lmcSettings, outboxMessages, phoneNumbers, platformAdminAuditEvents, tenantOperationalLimits, widgetKeys, users, withBusinessTransaction, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { assignManagedPhoneNumber, unassignManagedPhoneNumber } from "./superadmin-phones";
+import { assignManagedPhoneNumber, moveManagedPhoneNumber, unassignManagedPhoneNumber } from "./superadmin-phones";
 import { correctUsageInTransaction, reserveUsageInTransaction } from "./usage";
 import { findAvailability, rescheduleAppointmentInTransaction } from "./booking";
 import { prepareLiveCallTransfer, recordLiveCallTransferResult } from "./liveCalls";
@@ -178,6 +178,19 @@ describe.skipIf(!testUrl)("superadmin phone assignment against isolated PostgreS
       expect(resolved.rows[0]?.tenant_id).toBe(secondTenant);
       await tx.execute(sql`set local role lobbystack_app`);
       await expect(assignManagedPhoneNumber({ db }, { actorUserId: regularId, tenantId: secondTenant, e164: "+14155550993", providerPhoneId: `PN${"c".repeat(32)}`, voiceEnabled: true, smsEnabled: false, replace: false, requestId: randomUUID() })).rejects.toThrow();
+      const move = (tenantId: string, toTenantId: string, phoneNumberId: string, actorUserId = adminId) => moveManagedPhoneNumber({ db }, { actorUserId, tenantId, toTenantId, phoneNumberId, requestId: randomUUID() });
+      // Each of these leaves both numbers where they were.
+      await expect(move(secondTenant, firstTenant, transferred.id)).rejects.toMatchObject({ status: 409 });
+      await expect(move(firstTenant, secondTenant, transferred.id)).rejects.toMatchObject({ status: 404 });
+      await expect(move(secondTenant, secondTenant, transferred.id)).rejects.toMatchObject({ status: 400 });
+      await expect(move(secondTenant, firstTenant, transferred.id, regularId)).rejects.toThrow();
+      await unassignManagedPhoneNumber({ db }, { actorUserId: adminId, tenantId: firstTenant, phoneNumberId: second.id, requestId: randomUUID() });
+      await expect(move(secondTenant, firstTenant, transferred.id)).resolves.toMatchObject({ tenantId: firstTenant, e164: "+14155550991" });
+      await tx.execute(sql`reset role`);
+      const moved = await tx.select({ businessId: phoneNumbers.businessId, status: phoneNumbers.status, voiceEnabled: phoneNumbers.voiceEnabled, smsEnabled: phoneNumbers.smsEnabled }).from(phoneNumbers).where(eq(phoneNumbers.id, transferred.id));
+      expect(moved).toEqual([{ businessId: firstTenant, status: "active", voiceEnabled: true, smsEnabled: false }]);
+      await tx.execute(sql`set local role lobbystack_app`);
+      await move(firstTenant, secondTenant, transferred.id);
       await unassignManagedPhoneNumber({ db }, { actorUserId: adminId, tenantId: secondTenant, phoneNumberId: transferred.id, requestId: randomUUID() });
       await tx.execute(sql`reset role`);
       const audits = await tx.select({ action: platformAdminAuditEvents.action }).from(platformAdminAuditEvents).where(eq(platformAdminAuditEvents.targetId, secondTenant));

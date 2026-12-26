@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { afterAll, describe, expect, it } from "vitest";
 import { appointments, businessHours, businessMemberships, businesses, calendarBusyBlocks, calendarConnections, calls, contacts, conversations, createDatabaseClient, services, staff, users, type Database, type DatabaseTransaction } from "@lobbystack/db";
-import { bookAppointment, cancelAppointmentInTransaction, rescheduleAppointmentInTransaction } from "./booking";
+import { bookAppointment, cancelAppointmentInTransaction, listBookableServices, listOpenTimes, rescheduleAppointmentInTransaction } from "./booking";
 import { findAppointmentChangeMatches } from "./appointmentChangeLookup";
 
 // Explicit opt-in only; never fall back to DATABASE_URL or load an env file.
@@ -51,10 +51,48 @@ async function setup(tx: DatabaseTransaction, technicians: number) {
   const move = async (appointmentId: string, startsAt: string) => await rescheduleAppointmentInTransaction(tx, { businessId, appointmentId, startsAt, change: caller });
   const cancel = async (appointmentId: string) => await cancelAppointmentInTransaction(tx, { businessId, appointmentId, change: caller });
   const confirmed = async () => await tx.select({ id: appointments.id, startsAt: appointments.startsAt }).from(appointments).where(and(eq(appointments.businessId, businessId), eq(appointments.status, "confirmed")));
-  return { tx, businessId, contactId, service: service!, team, book, mirror, move, cancel, confirmed };
+  return { tx, db, userId, businessId, contactId, service: service!, team, book, mirror, move, cancel, confirmed };
 }
 
 describe.skipIf(!testUrl)("booking against PostgreSQL", () => {
+  it("lists only the open times, and frees a visit's own time while moving it", async () => {
+    await withBusiness(1, async ({ db, userId, businessId, service, book }) => {
+      const visit = await book(15);
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(at(15));
+      const operator = { userId, businessId, date: day };
+      const start = at(15).toISOString();
+      const forNew = await listOpenTimes({ db }, { ...operator, serviceId: service.id });
+      expect(forNew).toMatchObject({ timezone, calendarReady: true });
+      expect(forNew.openings.length).toBeGreaterThan(0);
+      // The visit takes two hours, so nothing may start from two hours before it until it ends.
+      expect(forNew.openings.filter((value) => Math.abs(Date.parse(value) - Date.parse(start)) < 2 * 3_600_000)).toEqual([]);
+      const forMove = await listOpenTimes({ db }, { ...operator, appointmentId: visit.appointmentId });
+      expect(forMove.openings).toContain(start);
+      await expect(listBookableServices({ db }, { userId, businessId })).resolves.toMatchObject({ timezone, services: [{ id: service.id, name: "AC repair" }] });
+    });
+  });
+
+  it("says when a stale calendar hides the open times", async () => {
+    await withBusiness(1, async ({ db, tx, userId, businessId, service, book, mirror }) => {
+      const connectionId = await mirror((await book(15)).appointmentId, 15);
+      await tx.update(calendarConnections).set({ lastSyncedAt: new Date(Date.now() - 3 * 3_600_000) }).where(eq(calendarConnections.id, connectionId));
+      const day = new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(at(15));
+      await expect(listOpenTimes({ db }, { userId, businessId, date: day, serviceId: service.id })).resolves.toMatchObject({ openings: [], calendarReady: false });
+    });
+  });
+
+  it("saves the name of a caller known only by number, and never replaces one", async () => {
+    await withBusiness(1, async ({ db, tx, businessId, contactId, service }) => {
+      const book = async (hour: number, contactName: string) => await bookAppointment({ db }, { businessId, serviceId: service.id, startsAt: at(hour).toISOString(), timezone, contactPhone: PHONE, contactName, sourceChannel: "voice" });
+      const name = async () => (await tx.select({ name: contacts.name }).from(contacts).where(eq(contacts.id, contactId)))[0]!.name;
+      await book(12, "Someone else");
+      expect(await name()).toBe("Jamie");
+      await tx.update(contacts).set({ name: null }).where(eq(contacts.id, contactId));
+      await book(16, "Taylor");
+      expect(await name()).toBe("Taylor");
+    });
+  });
+
   it("moves a visit to a time that overlaps its own calendar event", async () => {
     await withBusiness(1, async ({ book, mirror, move, confirmed }) => {
       const visit = await book(15);

@@ -9,7 +9,10 @@ import { themeScript } from "@/lib/theme-script";
 export const appMetadata = {
   title: brand.name,
   description: brand.tagline,
-  icons: { icon: [{ url: "/brand/lmc-logo.svg", type: "image/svg+xml" }] },
+  icons: { icon: [{ url: "/brand/lmc-logo.svg", type: "image/svg+xml" }], apple: [{ url: "/brand/apple-touch-icon.png", sizes: "180x180" }] },
+  // Lets an owner keep the dashboard on their phone's home screen and open it like an app.
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { title: brand.name },
 };
 
 export function RootDocument({

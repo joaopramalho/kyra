@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { appointments, businesses, businessMemberships, calls, contacts, conversations, createDatabaseClient, inboxItems, leadOutcomes, lmcLeads, lmcMessages, services, staff, users } from "@lobbystack/db";
 
-import { deleteContact, getContactDetail } from "./contacts";
+import { deleteContact, getContactDetail, updateContactDetails } from "./contacts";
 import { combineContacts, listContacts, setLeadOutcome } from "./leads";
 
 const testUrl = process.env.LOBBYSTACK_RELIABILITY_TEST_DATABASE_URL;
@@ -138,10 +138,84 @@ describe.skipIf(!testUrl)("one lead list against isolated PostgreSQL", () => {
     expect(await getContactDetail(w.context, { ...w.actor, contactId: caller })).toMatchObject({ leadStatus: "booked", activityCounts: { appointments: 1, conversations: 1 } });
   });
 
-  it("won't delete someone whose emails would go with them", async () => {
+  it("corrects details and keeps notes, which only this business can read", async () => {
+    const w = await workspace(); const other = await workspace();
+    const caller = await w.contact({ phone: "+13055550151", name: "Jon" }); await w.call(caller);
+    const blank = { name: null, email: null, notes: null };
+    const save = (values: Partial<{ name: string | null; email: string | null; notes: string | null }>, actor = w.actor, contactId = caller) => updateContactDetails(w.context, { ...actor, contactId, ...blank, ...values });
+    const detail = async (contactId = caller) => await getContactDetail(w.context, { ...w.actor, contactId });
+    await expect(save({ name: "John", notes: "Gray gate" }, { ...w.actor, userId: await w.member("scheduler") })).resolves.toBe(true);
+    expect(await detail()).toMatchObject({ contact: { name: "John", phone: "+13055550151", email: null }, notes: "Gray gate" });
+    await expect(save({ name: "Nope" }, { ...w.actor, userId: await w.member("viewer") })).rejects.toThrow();
+    await expect(save({ name: "Nope", notes: "Nope" }, other.actor)).resolves.toBe(false);
+    expect(await detail()).toMatchObject({ contact: { name: "John" }, notes: "Gray gate" });
+
+    // An emailer keeps an address, and combining the two keeps both notes.
+    const emailer = await w.contact({ email: "john@example.invalid" });
+    await expect(save({ name: "John" }, w.actor, emailer)).rejects.toMatchObject({ status: 400 });
+    await expect(save({ name: "John", email: "john@example.invalid", notes: "Prefers mornings" }, w.actor, emailer)).resolves.toBe(true);
+    await combineContacts(w.context, { ...w.actor, contactId: caller, otherContactId: emailer });
+    expect(await detail()).toMatchObject({ notes: "Gray gate\n\nPrefers mornings" });
+    await save({ name: "John", email: "john@example.invalid" });
+    expect((await detail()).notes).toBeNull();
+  });
+
+  it("takes a caller off the list, keeps their history, and lists them again when they get in touch", async () => {
     const w = await workspace();
-    const id = await w.contact({ email: "tom@example.invalid" }); await w.email(id, "Hello");
-    await expect(deleteContact(w.context, { ...w.actor, contactId: id })).rejects.toMatchObject({ status: 409 });
+    const id = await w.contact({ phone: "+13055550161", name: "Test caller" });
+    await w.call(id); await w.visit(id, ago(3));
+    const other = await w.contact({ phone: "+13055550162" });
+    await expect(deleteContact(w.context, { ...w.actor, userId: await w.member("scheduler"), contactId: id })).rejects.toThrow();
+    await expect(deleteContact(w.context, { ...w.actor, contactId: id })).resolves.toBe("removed");
+
+    const list = await listContacts(w.context, { ...w.actor, limit: 100 });
+    expect(list.contacts.map((row) => row.id)).toEqual([other]);
+    expect(list).toMatchObject({ counts: { all: 1 }, pagination: { total: 1 } });
+    expect((await listContacts(w.context, { ...w.actor, search: "Test caller" })).contacts).toEqual([]);
+    // Opening the person from an old call still works.
+    expect(await getContactDetail(w.context, { ...w.actor, contactId: id })).toMatchObject({ leadStatus: "removed", activityCounts: { calls: 1, appointments: 1 } });
+
+    await w.call(id, new Date(Date.now() + 1_000));
+    expect(await w.status(id)).toBe("open");
+  });
+
+  it("lists a removed person again when they are restored or booked", async () => {
+    const w = await workspace();
+    const restored = await w.contact({ phone: "+13055550163" }); await w.call(restored);
+    const booked = await w.contact({ phone: "+13055550164" }); await w.call(booked);
+    for (const contactId of [restored, booked]) await deleteContact(w.context, { ...w.actor, contactId });
+    expect([await w.status(restored), await w.status(booked)]).toEqual([undefined, undefined]);
+    await setLeadOutcome(w.context, { ...w.actor, contactId: restored, outcome: null });
+    await w.visit(booked, new Date(Date.now() + 86_400_000));
+    expect([await w.status(restored), await w.status(booked)]).toEqual(["open", "booked"]);
+  });
+
+  it("keeps a blocked person blocked when they are taken off the list", async () => {
+    const w = await workspace();
+    const id = await w.contact({ phone: "+13055550165", operatorBlockedAt: ago(1) }); await w.call(id);
+    await deleteContact(w.context, { ...w.actor, contactId: id });
+    expect(await w.status(id)).toBeUndefined();
+    expect((await getContactDetail(w.context, { ...w.actor, contactId: id })).contact?.operatorBlockedAt).not.toBeNull();
+    await w.call(id, new Date(Date.now() + 1_000));
+    expect(await w.status(id)).toBe("blocked");
+  });
+
+  it("deletes a person with no history, and never another business's", async () => {
+    const w = await workspace(); const other = await workspace();
+    const id = await w.contact({ phone: "+13055550166" });
+    await expect(deleteContact(other.context, { ...other.actor, contactId: id })).resolves.toBeNull();
+    await expect(deleteContact(w.context, { ...w.actor, contactId: id })).resolves.toBe("deleted");
+    expect(await admin.db.select().from(contacts).where(eq(contacts.id, id))).toEqual([]);
+  });
+
+  it("keeps the emails of someone taken off the list, and lists them again once combined", async () => {
+    const w = await workspace();
+    const emailer = await w.contact({ email: "tom@example.invalid" }); await w.email(emailer, "Hello");
+    await expect(deleteContact(w.context, { ...w.actor, contactId: emailer })).resolves.toBe("removed");
+    expect(await admin.db.select().from(lmcLeads).where(eq(lmcLeads.contactId, emailer))).toHaveLength(1);
+    const caller = await w.contact({ phone: "+13055550167" }); await w.call(caller);
+    await combineContacts(w.context, { ...w.actor, contactId: caller, otherContactId: emailer });
+    expect(await w.status(caller)).toBe("open");
   });
 
   it("keeps businesses apart", async () => {

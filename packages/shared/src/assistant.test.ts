@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { EMERGENCY_REPLY, detectEmergency, guessLanguage, isAffirmativeReply, isWithinContactWindow, localMinutes, missedCallGreeting, renderTextBack, tierAllows } from "./assistant";
+import { EMERGENCY_REPLY, detectEmergency, guessLanguage, isAffirmativeReply, isWithinContactWindow, localMinutes, looksPortuguese, missedCallGreeting, renderTextBack, tierAllows } from "./assistant";
 
 describe("tierAllows", () => {
   it("gives each tier its own features and everything below it", () => {
@@ -93,4 +93,36 @@ describe("missedCallGreeting", () => {
     expect(missedCallGreeting({ businessName: "X", voiceCallbackEnabled: true, callbackMode: "automatic" })).toContain("call you back");
     expect(missedCallGreeting({ businessName: "X", voiceCallbackEnabled: true, callbackMode: "ask_first" })).not.toContain("call you back");
   });
+});
+
+describe("detectEmergency in Portuguese", () => {
+  it.each([
+    ["tem um cheiro de gás aqui", "gas"],
+    ["acho que é vazamento de gás", "gas"],
+    ["está pegando fogo!", "fire"],
+    ["Fogo! Socorro", "fire"],
+    ["tem muita fumaça saindo do forno", "fire"],
+    ["a tomada está soltando faísca", "electrical"],
+    ["caiu água no quadro de luz", "electrical"],
+    ["o esgoto está voltando pelo ralo", "sewage"],
+  ])("flags %j as %s", (text, kind) => {
+    expect(detectEmergency(text)).toBe(kind);
+    expect(looksPortuguese(text)).toBe(true);
+  });
+
+  it.each(["meu fogão não acende", "quero instalar detector de fumaça", "vocês trocam alarme de incêndio?"])("leaves %j alone", (text) => {
+    expect(detectEmergency(text)).toBeNull();
+  });
+});
+
+describe("safety products", () => {
+  it.each(["do you install smoke detectors?", "how much is a new CO detector", "can you replace our fire extinguisher", "¿instalan detectores de humo?"])("leaves %j alone", (text) => {
+    expect(detectEmergency(text)).toBeNull();
+  });
+
+  it.each([
+    ["the smoke detector is going off, can you come?", "fire"],
+    ["our carbon monoxide alarm keeps beeping, how much to fix it", "carbon_monoxide"],
+    ["my smoke alarm!", "fire"],
+  ])("still flags %j as %s", (text, kind) => expect(detectEmergency(text)).toBe(kind));
 });

@@ -895,11 +895,16 @@
       },
       "emergency": {
         "title": "Emergency reported",
-        "description": "When a customer mentions gas, sparks, smoke or sewage. Text alerts are on by default for this one, if you've agreed to SMS alerts."
+        "description": "When a customer mentions gas, sparks, smoke or sewage.",
+        "smsDefault": "Text alerts are on by default for this one, if you've agreed to SMS alerts."
       },
       "ownerBrief": {
         "title": "Daily owner brief",
         "description": "Lead My Company's 6 PM summary, when the Tier 3 automation is on."
+      },
+      "appointment": {
+        "title": "New or changed appointment",
+        "description": "When a customer books, moves or cancels an appointment."
       }
     },
     "systemIssues": {
@@ -911,7 +916,13 @@
       "cancel": "Cancel",
       "accept": "I agree, enable SMS"
     },
-    "loadFailed": "Your notification settings couldn't load"
+    "loadFailed": "Your notification settings couldn't load",
+    "dailySummary": {
+      "title": "Daily summary",
+      "label": "Morning email",
+      "description": "Yesterday's calls and bookings, who is waiting for a call back, and today's appointments with addresses.",
+      "time": "Send at"
+    }
   },
   "secretReveal": {
     "copy": "Copy",

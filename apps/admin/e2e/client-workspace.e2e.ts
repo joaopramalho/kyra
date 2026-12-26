@@ -1,4 +1,4 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -180,6 +180,81 @@ for (const viewport of viewports) {
       await page.waitForTimeout(400);
       await check(name);
     }
+    expect(problems, problems.join("\n")).toEqual([]);
+  });
+}
+
+for (const viewport of viewports) {
+  test(`the team books, moves and corrects by hand on ${viewport.name}`, async ({ page, baseURL }) => {
+    test.setTimeout(120_000);
+    const size = { width: viewport.width, height: viewport.height };
+    const problems: string[] = [];
+    const check = async (name: string) => {
+      problems.push(...(await pageProblems(page, viewport.name === "mobile")).map((problem) => `${name}: ${problem}`));
+      const width = await page.evaluate(() => document.documentElement.scrollWidth);
+      if (width > viewport.width + 1) problems.push(`${name}: ${width}px wide`);
+      await capture(page, `${name}-${viewport.name}`, size, false);
+    };
+    await page.setViewportSize(size);
+    await signIn(page, full, baseURL!);
+    const dialog = page.getByRole("dialog");
+    // Next Wednesday or later, so the business is open whatever day this runs.
+    const day = new Date(Date.now() + 8 * 86_400_000);
+    while (day.getUTCDay() !== 3) day.setUTCDate(day.getUTCDate() + 1);
+    const date = day.toISOString().slice(0, 10);
+    const caller = `Nora ${viewport.name}`;
+
+    await page.goto("/appointments");
+    await settle(page);
+    await page.getByRole("button", { name: "New appointment" }).click();
+    await dialog.getByLabel("Date").fill(date);
+    await dialog.locator("label", { hasText: viewport.name === "mobile" ? /^2:00/ : /^10:00/ }).click();
+    await dialog.getByLabel("Customer name").fill(caller);
+    await dialog.getByLabel("Customer phone").fill(viewport.name === "mobile" ? "(305) 555-0193" : "(305) 555-0192");
+    await check("new-appointment");
+    if (await dialog.getByLabel("Address", { exact: true }).count()) {
+      await dialog.getByLabel("Address", { exact: true }).fill("88 Palm Avenue");
+      await dialog.getByLabel("City").fill("Miami");
+      await dialog.getByLabel("State / region").fill("FL");
+      await dialog.getByLabel("Postal / ZIP code").fill("33101");
+    }
+    await dialog.getByRole("button", { name: "Book appointment" }).click();
+    await expect(dialog).toHaveCount(0);
+    const visit = page.locator("li, article, tr").filter({ hasText: caller }).first();
+    await expect(visit).toBeVisible();
+    await expect(page.getByText("Appointment booked")).toHaveCount(0, { timeout: 15_000 });
+
+    await visit.getByRole("button", { name: /^Reschedule/ }).click();
+    await expect(dialog.getByLabel("Date")).toHaveValue(date);
+    await dialog.locator("label", { hasText: viewport.name === "mobile" ? /^3:30/ : /^12:00/ }).click();
+    await check("reschedule");
+    await dialog.getByRole("button", { name: "Save new time" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(visit).toContainText(viewport.name === "mobile" ? /3:30/ : /12:00/);
+
+    await page.goto(`/contacts/${full.contactId}`);
+    await settle(page);
+    await page.getByRole("button", { name: /^Edit/ }).first().click();
+    await dialog.getByLabel("Notes").fill(`Gray gate, ${viewport.name}`);
+    await check("edit-contact");
+    await dialog.getByRole("button", { name: /^Save/ }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.locator("main")).toContainText(`Gray gate, ${viewport.name}`);
+
+    for (const [path, header] of [["/contacts", "Maria Alvarez"], ["/calls", "Maria Alvarez"]] as const) {
+      await page.goto(path);
+      await settle(page);
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: /^(Export|Download)/ }).first().click();
+      expect(await readFile(await (await download).path(), "utf8")).toContain(header);
+    }
+    await page.goto("/settings/notifications");
+    await settle(page);
+    await check("notifications");
+    await expect(page.locator("main")).not.toContainText(/SMS|text alert/i);
+    const saved = page.waitForResponse((response) => response.url().includes("/api/notification-preferences") && response.request().method() === "PUT");
+    await page.getByRole("switch", { name: /^Morning email/ }).click();
+    expect((await saved).status()).toBe(200);
     expect(problems, problems.join("\n")).toEqual([]);
   });
 }
