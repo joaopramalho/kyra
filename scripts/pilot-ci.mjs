@@ -218,6 +218,9 @@ try {
     const base = `http://127.0.0.1:${appPort}`;
     const version = randomUUID();
     const contextEnvironment = { ...httpEnvironment, LMC_PILOT_MODE: String(context.pilot),
+      // A throwaway token, so the Twilio webhooks can be probed with a real signature.
+      TWILIO_AUTH_TOKEN: secrets.INTERNAL_SERVICE_TOKEN,
+      TWILIO_SMS_WEBHOOK_URL: `${base}/api/webhooks/twilio/sms`, TWILIO_STATUS_CALLBACK_URL: `${base}/api/webhooks/twilio/status`,
       ADMIN_PORT: String(appPort), APP_BASE_URL: base, AUTH_TRUSTED_ORIGINS: base,
       LMC_PUBLIC_BASE_URL: base, LMC_TEST_HTTP_BASE_URL: base, SERVICE_VERSION: version,
       TRUSTED_CLIENT_IP_HEADER: context.name === "pilot" ? "x-real-ip" : "",

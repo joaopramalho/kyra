@@ -50,8 +50,32 @@ export async function probePilotWebhookContext(context: HttpAuditContext) {
       check(isDeepStrictEqual(foreignBefore,await scopedSnapshot(context,foreignKey)), "PILOT_WEBHOOK_FOREIGN_TENANT_CHANGED");
     }
     probed.push("POST /api/webhooks/lmc-email");
+    await probeTwilioWebhooks(context);
   } finally {
     for(const reference of references)registry.events.delete(reference);
     save();
+  }
+}
+
+/** Twilio's signature is the only capability. A session or tenant claim adds nothing, and an unknown number or message reaches no tenant. */
+async function probeTwilioWebhooks(context: HttpAuditContext) {
+  const { b, cookieA, base, check, probed } = context;
+  const authToken = process.env.TWILIO_AUTH_TOKEN;
+  if (!authToken) throw new Error("PILOT_TWILIO_TEST_TOKEN_REQUIRED");
+  const sid = `SM${randomUUID().replaceAll("-", "")}`;
+  for (const [path, url, params] of [
+    ["/api/webhooks/twilio/sms", process.env.TWILIO_SMS_WEBHOOK_URL, { MessageSid: sid, From: "+15005550001", To: "+15005550002", Body: "Pilot probe" }],
+    ["/api/webhooks/twilio/status", process.env.TWILIO_STATUS_CALLBACK_URL, { MessageSid: sid, MessageStatus: "delivered" }],
+  ] as const) {
+    const signed = url ?? new URL(path, base).toString();
+    const signature = createHmac("sha1", authToken).update(signed + Object.entries(params).sort(([x], [y]) => (x < y ? -1 : 1)).map(([key, value]) => key + value).join("")).digest("base64");
+    const before = await scopedSnapshot(context);
+    for (const [value, expected] of [["invalid", 401], [signature, 200]] as const) {
+      const response = await fetch(new URL(path, base), { method: "POST", redirect: "error", signal: AbortSignal.timeout(15000), headers: { cookie: cookieA, "x-business-id": b.tenantId, "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": value }, body: new URLSearchParams(params).toString() });
+      check(response.status === expected, `PILOT_TWILIO_WEBHOOK_STATUS:${response.status}`);
+      await response.arrayBuffer();
+    }
+    check(isDeepStrictEqual(before, await scopedSnapshot(context)), "PILOT_TWILIO_WEBHOOK_CHANGED_A_TENANT");
+    probed.push(`POST ${path}`);
   }
 }

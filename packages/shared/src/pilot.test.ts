@@ -59,3 +59,11 @@ describe("pilot route allowlist for service intake", () => {
     expect(pilotAdminRoute("/api/appointments/not-a-uuid")).toBeUndefined();
   });
 });
+
+describe("pilot Twilio texting webhooks", () => {
+  it("lets Twilio post replies and delivery status, and nothing else under Twilio", () => {
+    expect(pilotAdminRoute("/api/webhooks/twilio/sms")?.methods).toEqual(["POST"]);
+    expect(pilotAdminRoute("/api/webhooks/twilio/status")?.methods).toEqual(["POST"]);
+    expect(pilotAdminRoute("/api/webhooks/twilio/voice")).toBeUndefined();
+  });
+});

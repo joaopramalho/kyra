@@ -82,6 +82,9 @@ export const PILOT_ADMIN_ROUTES: readonly PilotAdminRoute[] = [
   { pattern: "/api/lmc/capture/[token]", match: /^\/api\/lmc\/capture\/[A-Za-z0-9_-]+$/, methods: post },
   { pattern: "/api/lmc/unsubscribe/[token]", match: /^\/api\/lmc\/unsubscribe\/[A-Za-z0-9_.-]+$/, methods: ["GET", "POST", "OPTIONS"] },
   { pattern: "/api/webhooks/lmc-email", match: /^\/api\/webhooks\/lmc-email$/, methods: post },
+  // Replies, STOP and delivery status for texts. Both handlers require Twilio's signature.
+  { pattern: "/api/webhooks/twilio/sms", match: /^\/api\/webhooks\/twilio\/sms$/, methods: ["POST"] },
+  { pattern: "/api/webhooks/twilio/status", match: /^\/api\/webhooks\/twilio\/status$/, methods: ["POST"] },
   { pattern: "/api/calendar/google/callback", match: /^\/api\/calendar\/google\/callback$/, methods: ["GET", "OPTIONS"] },
   { pattern: "/api/calendar/google/start", match: /^\/api\/calendar\/google\/start$/, methods: ["GET", "OPTIONS"] },
   { pattern: "/api/integrations", match: /^\/api\/integrations$/, methods: [...apiRead, "PATCH", "POST", "DELETE"] },
