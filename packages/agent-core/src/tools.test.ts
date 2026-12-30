@@ -2,7 +2,7 @@ import { demoSnapshot, type BookingMode, type BusinessContextSnapshot } from "@l
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const domainMocks = vi.hoisted(() => ({ bookForCaller: vi.fn(), findOpenings: vi.fn(), lookupCallerAppointments: vi.fn(), rescheduleForCaller: vi.fn(), cancelForCaller: vi.fn(), verifyCallerForChange: vi.fn() }));
-vi.mock("@lobbystack/domain", () => ({ verifyCallerForChange: domainMocks.verifyCallerForChange, rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments }));
+vi.mock("@lobbystack/domain", () => ({ verifyCallerForChange: domainMocks.verifyCallerForChange, rescheduleForCaller: domainMocks.rescheduleForCaller, cancelForCaller: domainMocks.cancelForCaller, bookForCaller: domainMocks.bookForCaller, findOpenings: domainMocks.findOpenings, lookupCallerAppointments: domainMocks.lookupCallerAppointments, sharedSmsSender: () => null }));
 
 import { ActionLedger } from "./actions";
 import { createReceptionistTools, type AgentToolContext } from "./tools";

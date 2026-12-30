@@ -2,10 +2,11 @@ import { createHash,randomInt,timingSafeEqual } from "node:crypto";
 
 import { and,eq,gt,inArray,lt,or } from "drizzle-orm";
 
-import { appointmentChangeVerifications,appointments,auditLogs,contacts,enqueueOutbox,phoneNumbers,receptionistProfiles,services,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
+import { appointmentChangeVerifications,appointments,auditLogs,businesses,contacts,enqueueOutbox,phoneNumbers,receptionistProfiles,services,withBusinessTransaction,type DatabaseTransaction } from "@lobbystack/db";
 import { normalizeAppointmentChangePolicy } from "@lobbystack/shared";
 
 import { contactPhoneMatchesCallerValue } from "./contactPhone";
+import { sharedSmsSender } from "./smsSender";
 import { findAppointmentChangeMatches } from "./appointmentChangeLookup";
 
 import type { DomainContext } from "./context";
@@ -105,7 +106,8 @@ export async function issueAppointmentChangeOtp(
       return { ok: true, status: current.status, verificationId: current.id, otpPhone: maskPhone(current.contactPhone) };
     }
     if (current.status !== "otp_pending") return { ok: false, status: current.status, reason: "This verification session cannot send a new code." };
-    const sender = (await tx.select({ e164: phoneNumbers.e164 }).from(phoneNumbers).where(and(eq(phoneNumbers.businessId, input.businessId), eq(phoneNumbers.status, "active"), eq(phoneNumbers.smsEnabled, true))).limit(1))[0];
+    const shared = sharedSmsSender();
+    const sender = shared ? { e164: shared } : (await tx.select({ e164: phoneNumbers.e164 }).from(phoneNumbers).where(and(eq(phoneNumbers.businessId, input.businessId), eq(phoneNumbers.status, "active"), eq(phoneNumbers.smsEnabled, true))).limit(1))[0];
     if (!sender) return { ok: false, status: "unavailable", reason: "SMS delivery is not configured for this business." };
     if (!current.contactPhone) return { ok: false, status: "unavailable", reason: "The saved contact has no phone number for verification." };
     const code = newOtp();
@@ -135,11 +137,13 @@ export async function claimAppointmentChangeOtp(
 export async function loadAppointmentChangeOtpTarget(
   context: DomainContext,
   input: { businessId: string; verificationId: string; to: string; from: string; code: string },
-): Promise<{ to: string; from: string; code: string } | null> {
+): Promise<{ to: string; from: string; code: string; businessName?: string } | null> {
   return await withBusinessTransaction(context.db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     const row = (await tx.select({ id: appointmentChangeVerifications.id, expiresAt: appointmentChangeVerifications.expiresAt, status: appointmentChangeVerifications.status }).from(appointmentChangeVerifications).innerJoin(contacts, and(eq(contacts.id, appointmentChangeVerifications.contactId), eq(contacts.businessId, input.businessId))).where(and(eq(appointmentChangeVerifications.id, input.verificationId), eq(appointmentChangeVerifications.businessId, input.businessId), eq(contacts.phone, input.to), eq(appointmentChangeVerifications.status, "otp_sending"))).limit(1))[0];
     if (!row || row.expiresAt <= new Date()) return null;
-    return { to: input.to, from: input.from, code: input.code };
+    // A shared number says nothing about who is texting, so the code has to.
+    const businessName = sharedSmsSender() ? (await tx.select({ name: businesses.name }).from(businesses).where(eq(businesses.id, input.businessId)).limit(1))[0]?.name : undefined;
+    return { to: input.to, from: input.from, code: input.code, ...(businessName ? { businessName } : {}) };
   });
 }
 

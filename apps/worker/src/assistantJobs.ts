@@ -15,6 +15,7 @@ import {
   type CallbackTarget,
   type DomainContext,
   type SmsReplyPlan,
+  sharedSmsSender,
 } from "@lobbystack/domain";
 import type { RuntimeStorageProvider } from "@lobbystack/providers/storage/provider";
 import type { TwilioProvider } from "@lobbystack/providers/twilio/twilioProvider";
@@ -120,8 +121,9 @@ export async function handleAssistantJob(job: JobEnvelope, dependencies: Assista
     case "assistant.emergencyPage": {
       const to = String(job.payload.to ?? "");
       const body = String(job.payload.body ?? "");
-      if (!dependencies.twilio || !dependencies.twilioAlertsFrom || !/^\+[1-9]\d{7,14}$/.test(to) || !body) return { status: "skipped" };
-      await dependencies.twilio.sendSms({ to, from: dependencies.twilioAlertsFrom, body });
+      const from = sharedSmsSender() ?? dependencies.twilioAlertsFrom;
+      if (!dependencies.twilio || !from || !/^\+[1-9]\d{7,14}$/.test(to) || !body) return { status: "skipped" };
+      await dependencies.twilio.sendSms({ to, from, body });
       return { status: "completed" };
     }
     case "assistant.sweep": {

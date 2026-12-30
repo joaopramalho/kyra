@@ -3,6 +3,7 @@ import {
   cancelForCaller,
   findOpenings,
   issueAppointmentChangeOtp,
+  sharedSmsSender,
   lookupCallerAppointments,
   rescheduleForCaller,
   searchKnowledgeEvidence,
@@ -52,7 +53,7 @@ export type AgentToolContext = {
 
 /** Texting needs a provider in this runtime and a number the operator allowed to text. */
 export function canTextCustomers(context: Pick<AgentToolContext, "snapshot" | "textingReady">): boolean {
-  return Boolean(context.textingReady && context.snapshot.contactChannels.smsNumber);
+  return Boolean(context.textingReady && (sharedSmsSender() || context.snapshot.contactChannels.smsNumber));
 }
 
 // Other callers book too, so an availability answer is only reused briefly.

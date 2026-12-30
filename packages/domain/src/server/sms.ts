@@ -1,9 +1,10 @@
-import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 
-import { contacts, conversationSessions, conversations, enqueueOutbox, messages, phoneNumbers, providerEvents, smsConsentEvents, withBusinessTransaction, type Database,type DatabaseTransaction } from "@lobbystack/db";
+import { businesses, contacts, conversationSessions, conversations, enqueueOutbox, messages, phoneNumbers, providerEvents, smsConsentEvents, withBusinessTransaction, type Database,type DatabaseTransaction } from "@lobbystack/db";
 import { isTerminalTwilioMessageStatus, mapTwilioStatusToMessageStatus, normalizeTwilioMessageStatus, shouldApplyMessageStatusTransition } from "@lobbystack/shared";
 
 import type { DomainContext } from "./context";
+import { sharedSmsSender, withBusinessName } from "./smsSender";
 import { contentExpiryForPlan, isContentRetentionEnabled, resolveBusinessBillingPlan } from "./contentRetentionPolicy";
 import { queueOperatorAlertInTransaction } from "./notifications";
 import { emitWebhookEventInTransaction } from "./publicApi/webhooks";
@@ -161,16 +162,50 @@ export async function claimSmsDelivery(context: DomainContext, input: { business
 export async function loadSmsDeliveryTarget(db: Database, input: { businessId: string; messageId: string }): Promise<{ to: string; from: string; body: string } | null> {
   return await withBusinessTransaction(db, { businessId: input.businessId, actorType: "worker" }, async (tx) => {
     if (!await isTenantCapabilityEnabled(tx, input.businessId, "sms")) return null;
-    const row = (await tx.select({ to: contacts.phone, from: phoneNumbers.e164, body: messages.body })
+    const shared = sharedSmsSender();
+    const row = (await tx.select({ to: contacts.phone, body: messages.body, kind: messages.providerStatus, businessName: businesses.name })
       .from(messages)
       .innerJoin(conversations, and(eq(conversations.id, messages.conversationId), eq(conversations.businessId, input.businessId)))
       .innerJoin(contacts, and(eq(contacts.id, conversations.contactId), eq(contacts.businessId, input.businessId)))
-      .innerJoin(phoneNumbers, and(eq(phoneNumbers.businessId, input.businessId), eq(phoneNumbers.status, "active"), eq(phoneNumbers.smsEnabled, true)))
+      .innerJoin(businesses, eq(businesses.id, messages.businessId))
       .where(and(eq(messages.id, input.messageId), eq(messages.businessId, input.businessId), eq(messages.direction, "outbound"), eq(messages.channel, "sms"), isNull(contacts.operatorBlockedAt), isNotNull(contacts.phone), or(eq(contacts.smsConsentStatus, "subscribed"), eq(messages.providerStatus, "compliance_reply")), inArray(messages.status, ["queued", "sending"])))
       .limit(1))[0];
     if (!row || row.to === null) return null;
-    return { to: row.to, from: row.from, body: row.body };
+    const from = shared ?? (await tx.select({ e164: phoneNumbers.e164 }).from(phoneNumbers).where(and(eq(phoneNumbers.businessId, input.businessId), eq(phoneNumbers.status, "active"), eq(phoneNumbers.smsEnabled, true))).limit(1))[0]?.e164;
+    if (!from) return null;
+    // Compliance replies already name the platform.
+    const body = shared && row.kind !== "compliance_reply" ? withBusinessName(row.body, row.businessName) : row.body;
+    return { to: row.to, from, body };
   });
+}
+
+/**
+ * A text to the shared number. It belongs to the tenant that texted this phone
+ * last, while STOP and START apply to every tenant that knows the phone.
+ */
+export async function receiveSharedSms(
+  context: DomainContext,
+  input: Omit<Parameters<typeof receiveInboundSms>[1], "businessId">,
+): Promise<{ businessId?: string; messageId?: string; duplicate: boolean }> {
+  const resolved = await context.db.execute<{ business_id: string; last_sent_at: Date | string | null }>(sql`select business_id, last_sent_at from app.resolve_businesses_by_sms_contact(${input.from})`);
+  const owner = resolved.rows.find((row) => row.last_sent_at !== null)?.business_id;
+  const optOutType = typeof input.payload.OptOutType === "string" && input.payload.OptOutType ? input.payload.OptOutType : undefined;
+  const update = classifySmsConsentUpdate({ body: input.body, ...(optOutType !== undefined ? { optOutType } : {}) });
+  if (update) {
+    for (const { business_id: businessId } of resolved.rows) {
+      // The owner records its own change along with the message.
+      if (businessId === owner) continue;
+      await withBusinessTransaction(context.db, { businessId, actorType: "worker" }, async (tx) => {
+        const now = new Date();
+        const changed = await tx.update(contacts).set({ smsConsentStatus: update.status, smsConsentSource: update.source, smsConsentUpdatedAt: now, updatedAt: now })
+          .where(and(eq(contacts.businessId, businessId), eq(contacts.phone, input.from), or(isNull(contacts.smsConsentStatus), ne(contacts.smsConsentStatus, update.status))))
+          .returning({ id: contacts.id });
+        for (const contact of changed) await tx.insert(smsConsentEvents).values({ businessId, contactId: contact.id, phone: input.from, recipientType: "contact", action: update.status === "opted_out" ? "opted_out" : "resubscribed", source: update.source });
+      });
+    }
+  }
+  if (!owner) return { duplicate: false };
+  return { businessId: owner, ...await receiveInboundSms(context, { ...input, businessId: owner }) };
 }
 
 export async function setContactSmsManualBlock(

@@ -467,7 +467,7 @@ async function dispatchJob(job: JobEnvelope, dependencies: WorkerDependencies, e
         return { status: "skipped", entityId: verificationId };
       }
       try {
-        await dependencies.twilio.sendSms({ to: target.to, from: target.from, body: `Lead My Company verification code: ${target.code}. It expires in 10 minutes.` });
+        await dependencies.twilio.sendSms({ to: target.to, from: target.from, body: `${target.businessName ?? "Lead My Company"} verification code: ${target.code}. It expires in 10 minutes.` });
         await markAppointmentChangeOtpSent(dependencies.domain, { businessId, verificationId });
         return { status: "completed", entityId: verificationId };
       } catch (error) {

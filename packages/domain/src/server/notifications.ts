@@ -11,6 +11,7 @@ import { enqueueUsageSyncInTransaction } from "./usage";
 import { applyNonAiUsageInTransaction } from "./billing";
 import { recordUnitEconomicsEventInTransaction } from "./unitEconomics";
 import { loadSuspendedOwner, suspendedAlert } from "./tenant-billing";
+import { sharedSmsSender } from "./smsSender";
 
 // Caller must hold the appointment row lock, and commit the schedule change in
 // this same transaction. A new delivery ID fences even legacy queued jobs.
@@ -157,7 +158,8 @@ export async function resolveNotificationDelivery(
     if (row.channel !== "sms" && row.channel !== "email") {
       return { kind: "skipped", notificationId: row.notificationId };
     }
-    if (row.channel === "sms" && (row.smsConsentStatus !== "subscribed" || row.operatorBlockedAt !== null || !row.senderPhone || !row.contactPhone)) {
+    const senderPhone = sharedSmsSender() ?? row.senderPhone;
+    if (row.channel === "sms" && (row.smsConsentStatus !== "subscribed" || row.operatorBlockedAt !== null || !senderPhone || !row.contactPhone)) {
       return { kind: "skipped", notificationId: row.notificationId };
     }
     if (row.channel === "email" && !row.contactEmail) {
@@ -181,7 +183,7 @@ export async function resolveNotificationDelivery(
         kind: row.kind,
         relatedId: row.relatedId,
         to: row.channel === "sms" ? row.contactPhone! : row.contactEmail!,
-        ...(row.channel === "sms" && row.senderPhone ? { from: row.senderPhone } : {}),
+        ...(row.channel === "sms" && senderPhone ? { from: senderPhone } : {}),
         subject: message.subject,
         // The public text messages page quotes these; keep both the same.
         body: row.channel === "sms" ? `${message.body} ${locale === "fr" ? "Repondez STOP pour ne plus recevoir de textos." : "Reply STOP to opt out."}` : message.body,
@@ -374,6 +376,8 @@ function dailySummaryEmail(summary: Awaited<ReturnType<typeof loadDailySummary>>
 }
 
 async function resolveOperatorSmsSender(tx: DatabaseTransaction, businessId: string): Promise<string | null> {
+  const shared = sharedSmsSender();
+  if (shared) return shared;
   const account = (await tx.select({ plan: billingAccounts.plan }).from(billingAccounts).where(eq(billingAccounts.businessId, businessId)).limit(1))[0];
   const business = (await tx.select({ deploymentMode: businesses.deploymentMode }).from(businesses).where(eq(businesses.id, businessId)).limit(1))[0];
   const selfHosted = account?.plan ? account.plan === "self_hosted_standard" : business?.deploymentMode !== "cloud";

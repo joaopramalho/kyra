@@ -16,6 +16,7 @@ import { getPostHogDistinctIdForBusinessSystem } from "@lobbystack/telemetry";
 import { advanceOnboardingStageInTransaction } from "./onboarding";
 import { recordProductEvent } from "./productEvents";
 import { effectiveServiceIntakePolicy } from "./service-intake";
+import { sharedSmsSender } from "./smsSender";
 
 const ragMeter = getMeter("lobbystack-rag");
 const searchDuration = ragMeter.createHistogram("rag.search.duration_ms", { unit: "ms" });
@@ -533,7 +534,7 @@ export async function refreshBusinessSnapshot(
     const numbers = await tx.select().from(phoneNumbers).where(and(eq(phoneNumbers.businessId, input.businessId), eq(phoneNumbers.status, "active"))).orderBy(desc(phoneNumbers.createdAt), asc(phoneNumbers.id));
     const currentProfile = profile[0];
     const phoneNumber = numbers.find((number) => number.status === "active" && number.voiceEnabled)?.e164;
-    const smsNumber = numbers.find((number) => number.status === "active" && number.smsEnabled)?.e164;
+    const smsNumber = sharedSmsSender() ?? numbers.find((number) => number.status === "active" && number.smsEnabled)?.e164;
     const version = `${Date.now()}`;
     builtSnapshot = buildBusinessContextSnapshot({
       businessId: input.businessId,
