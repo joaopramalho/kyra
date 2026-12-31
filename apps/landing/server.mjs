@@ -18,6 +18,8 @@ const types = {
   ".png": "image/png",
   ".woff2": "font/woff2",
   ".mp4": "video/mp4",
+  ".mp3": "audio/mpeg",
+  ".webp": "image/webp",
 }
 const compressible = new Set([".html", ".css", ".js", ".txt", ".xml", ".svg"])
 
@@ -84,8 +86,8 @@ export async function createSiteServer(directory) {
       if (encoding) { body = file[encoding]; headers["content-encoding"] = encoding }
     }
     let status = found ? 200 : 404
-    // Safari plays video only from a server that answers byte ranges.
-    if (file.type === "video/mp4") {
+    // Safari plays audio and video only from a server that answers byte ranges.
+    if (file.type === "video/mp4" || file.type === "audio/mpeg") {
       headers["accept-ranges"] = "bytes"
       const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.range ?? "")
       if (range && (range[1] || range[2])) {
