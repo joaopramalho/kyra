@@ -1,0 +1,180 @@
+---
+import Layout from "../layouts/pilot.astro"
+import Calculator from "../components/Calculator.astro"
+import { bookingUrl, demoPhone } from "../../site.config.mjs"
+
+// DRAFT: the build refuses to publish while any [FILL] marker is left on this page.
+const trades = [
+  {
+    name: "HVAC",
+    audio: "/audio/example-call.mp3",
+    lines: [
+      ["Receptionist", "Thanks for calling Northside HVAC. I’m an AI assistant, and this call is recorded. How can I help?"],
+      ["Caller", "Hi, our AC just stopped working."],
+      ["Receptionist", "I can help. What’s it doing?"],
+      ["Caller", "It’s blowing warm air."],
+      ["Receptionist", "Got it. Who’s calling, and when works for you?"],
+      ["Caller", "It’s Mike, 555-0142. Tomorrow morning’s best."],
+      ["Receptionist", "Thanks, Mike. I’ll pass this along so they can call you back."],
+    ],
+  },
+  {
+    name: "Plumbing",
+    lines: [
+      ["Receptionist", "Thanks for calling Harbor Plumbing. I’m an AI assistant, and this call is recorded. How can I help?"],
+      ["Caller", "There’s water coming through my kitchen ceiling."],
+      ["Receptionist", "Let’s get someone on it. Is there a bathroom above the kitchen?"],
+      ["Caller", "Yes, upstairs."],
+      ["Receptionist", "Got it. What’s your name and number?"],
+      ["Caller", "Dana, 555-0117."],
+      ["Receptionist", "Thanks, Dana. I’m marking this as urgent and passing it to the team."],
+    ],
+  },
+  {
+    name: "Garage Doors",
+    lines: [
+      ["Receptionist", "Thanks for calling Summit Garage Doors. I’m an AI assistant, and this call is recorded. How can I help?"],
+      ["Caller", "My garage door is stuck halfway and my car is inside."],
+      ["Receptionist", "I can help. Did you hear a loud bang before it stopped?"],
+      ["Caller", "Yes, this morning."],
+      ["Receptionist", "Please leave the door where it is. Who’s calling, and what’s the best number?"],
+      ["Caller", "Chris, 555-0188."],
+      ["Receptionist", "Thanks, Chris. I’ll pass this along as someone who can’t get their car out."],
+    ],
+  },
+]
+const included = [
+  "Personalized implementation",
+  "A receptionist that answers when you can’t",
+  "Lead qualification",
+  "Appointment scheduling",
+  "Call transfers",
+  "Direct founder support",
+  "Continuous optimization",
+  "No commitment for the first 90 days",
+]
+const questions = [
+  ["Do I have to change my number?", "No. Keep your number. You ask your phone company to forward the calls you miss."],
+  ["Will callers know it’s an AI?", "Yes. It says so at the start of the call, along with a notice that the call is recorded."],
+  ["Does it speak Spanish?", "Yes. If a caller speaks Spanish, it switches to Spanish."],
+  ["Can it book jobs for me?", "It can book into your open times, take a request for you to confirm, or only take messages. You pick."],
+  ["What happens after the first 90 days?", "[FILL] contract terms, notice period and price after 90 days"],
+  ["How much usage is included?", "[FILL] minutes or calls included in $300 a month, and the price above that"],
+]
+---
+<Layout interactive title="Founding Customer Program" description="Be one of the first five home service businesses to work directly with the Lead My Company founding team. $300 a month plus a $200 one-time setup.">
+  <section class="hero">
+    <div class="copy">
+      <p class="status">Now accepting 5 founding customers</p>
+      <h1>Stop losing jobs to missed calls.</h1>
+      <p class="lede">Your AI receptionist answers calls, qualifies leads and books appointments when you can’t. Personally configured for your business by our founding team.</p>
+      <div class="actions"><a class="button" href={bookingUrl}>Book a 15-minute demo</a><a class="ghost" href={demoPhone.href}>Call it now: {demoPhone.label}</a></div>
+    </div>
+    <div class="rings" aria-hidden="true"><i></i><i></i><i></i><span>Incoming call</span></div>
+  </section>
+
+  <section class="band light" aria-labelledby="hear">
+    <h2 id="hear">Hear your next receptionist in action.</h2>
+    <p class="note">Example calls with made-up businesses and callers. To hear the real receptionist, call <a href={demoPhone.href}>{demoPhone.label}</a>.</p>
+    <div class="demos">
+      {trades.map((trade, index) => (
+        <details name="trade" open={index === 0}>
+          <summary>{trade.name}</summary>
+          <div class="panel">
+            {trade.audio && <audio controls preload="none" src={trade.audio} aria-label={`${trade.name} example call`}></audio>}
+            <ol>{trade.lines.map(([who, text]) => <li class:list={{ caller: who === "Caller" }}><span>{who}</span><p>{text}</p></li>)}</ol>
+          </div>
+        </details>
+      ))}
+    </div>
+  </section>
+
+  <Calculator />
+
+  <section class="band light program" aria-labelledby="program">
+    <div>
+      <h2 id="program">Be one of our first five partners.</h2>
+      <p class="intro">Work directly with our founding team and help shape AI customer service for home service businesses.</p>
+      <p class="price"><strong>$300</strong> a month <span>+ $200 one-time setup</span></p>
+      <p class="note">$500 to start: your first month and setup.</p>
+      <a class="button dark" href={bookingUrl}>Book a 15-minute demo</a>
+    </div>
+    <ul>{included.map(item => <li>{item}</li>)}</ul>
+  </section>
+
+  <section class="band founder" aria-labelledby="founder">
+    <div class="photo">[FILL] founder photo</div>
+    <div>
+      <h2 id="founder">Meet the founder</h2>
+      <p>Hi, I’m João. When you join as a founding customer, you work with me.</p>
+      <p>I’ll set up your receptionist around your services, your hours and the way you talk to customers. When something sounds wrong on a call, tell me and I’ll fix it.</p>
+      <p>We’re starting with five businesses so each one gets that attention.</p>
+      <p class="note">[FILL] review this message and add your full name</p>
+    </div>
+  </section>
+
+  <section class="band light" aria-labelledby="faq">
+    <h2 id="faq">Questions before you book</h2>
+    <div class="faq">{questions.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}</div>
+  </section>
+
+  <section class="band close" aria-labelledby="book">
+    <h2 id="book">See it work for your business.</h2>
+    <p>Pick a time for a 15-minute demo.</p>
+    <a class="button" href={bookingUrl}>Book a 15-minute demo</a>
+  </section>
+</Layout>
+
+<style>
+  .hero { min-height: 92vh; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: 48px; padding: 128px var(--gutter) 72px; background: radial-gradient(70% 80% at 80% 40%, #13204a, transparent); }
+  .copy > * { animation: rise 700ms var(--ease-out) both; }
+  .copy > :nth-child(2) { animation-delay: 80ms; }
+  .copy > :nth-child(3) { animation-delay: 160ms; }
+  .copy > :nth-child(4) { animation-delay: 240ms; }
+  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
+  .status { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 24px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 999px; font-size: 14px; }
+  .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; }
+  h1 { margin: 0; font-size: clamp(44px, 6.4vw, 96px); font-weight: 600; line-height: 1.02; letter-spacing: -0.04em; }
+  .lede { max-width: 34em; margin: 24px 0 32px; color: var(--mist); font-size: clamp(17px, 1.5vw, 21px); line-height: 1.55; }
+  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+  .ghost { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--signal-soft); border-radius: 999px; color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; }
+  .rings { position: relative; justify-self: center; display: grid; place-items: center; width: min(380px, 70vw); aspect-ratio: 1; }
+  .rings i { position: absolute; inset: 0; border: 2px solid var(--signal); border-radius: 50%; animation: ring 3s var(--ease-out) infinite; }
+  .rings i:nth-child(2) { animation-delay: 1s; }
+  .rings i:nth-child(3) { animation-delay: 2s; }
+  @keyframes ring { from { opacity: 0.9; transform: scale(0.35); } to { opacity: 0; transform: scale(1); } }
+  .band { padding: clamp(72px, 12vh, 136px) var(--gutter); }
+  .light { background: #f4f6fc; color: var(--night); }
+  h2 { margin: 0 0 16px; font-size: clamp(28px, 3.4vw, 52px); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; }
+  .note { font-size: 14px; opacity: 0.75; }
+  .note a { color: inherit; }
+  .demos, .faq { max-width: 760px; margin-top: 32px; }
+  details { border-top: 1px solid #cfd6ea; }
+  summary { min-height: 44px; padding: 16px 0; font-size: 19px; font-weight: 600; cursor: pointer; }
+  .panel { padding-bottom: 24px; }
+  audio { width: 100%; margin-bottom: 16px; }
+  ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
+  li span { font-size: 13px; font-weight: 600; color: #3452e0; }
+  li p { margin: 4px 0 0; line-height: 1.5; }
+  li.caller span { color: #5b6482; }
+  .program { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 48px; }
+  .intro { max-width: 30em; font-size: 18px; line-height: 1.55; }
+  .price { margin: 32px 0 0; font-size: 20px; }
+  .price strong { font-family: var(--font-serif); font-weight: 400; font-size: clamp(72px, 9vw, 128px); line-height: 1; }
+  .price span { display: block; font-weight: 600; }
+  .button.dark { background: var(--night); color: #fff; margin-top: 16px; }
+  .program ul { margin: 0; padding: 0; list-style: none; align-self: center; }
+  .program li { padding: 16px 0; border-top: 1px solid #cfd6ea; font-size: 18px; }
+  .founder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 48px; align-items: center; }
+  .founder p { margin: 0 0 16px; max-width: 36em; color: var(--mist); font-size: 18px; line-height: 1.6; }
+  .photo { display: grid; place-items: center; width: min(360px, 100%); aspect-ratio: 4 / 5; border: 1px dashed var(--signal-soft); border-radius: 12px; color: var(--mist); }
+  .faq p { margin: 0 0 24px; line-height: 1.6; }
+  .close { text-align: center; }
+  .close p { margin: 0 0 24px; }
+  @media (max-width: 860px) { .hero { grid-template-columns: minmax(0, 1fr); } .rings { width: min(260px, 70vw); } }
+  @media (prefers-reduced-motion: reduce) { .copy > *, .rings i { animation: none; } .rings i:nth-child(2) { transform: scale(0.7); } }
+</style>
+
+<script>
+  import "../scripts/calculator"
+</script>
