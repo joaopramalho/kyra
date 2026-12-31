@@ -13,7 +13,8 @@ if (film && video) {
   const label = () => {
     film.toggleAttribute("data-paused", video.paused)
     toggle.setAttribute("aria-label", video.paused ? "Play the film" : "Pause the film")
-    sound.textContent = video.muted ? "Watch with sound" : "Mute"
+    film.toggleAttribute("data-loud", !video.muted)
+    sound.querySelector("[data-sound-label]")!.textContent = video.muted ? "Watch with sound" : "Mute"
   }
   sound.addEventListener("click", () => {
     video.muted = !video.muted

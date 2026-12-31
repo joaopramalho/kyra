@@ -21,15 +21,15 @@ const lost = missedWork(EXAMPLE)
   <p class="basis">We start with {EXAMPLE.calls} missed calls a week, {EXAMPLE.booked} in 10 booking, at {dollars(EXAMPLE.value)} a job. That’s an example, not an average. Put in your own numbers. The result is an estimate, not a promise.</p>
 </section>
 <style>
-  .calculator { padding: clamp(72px, 12vh, 136px) var(--gutter); background: #edf1ff; color: var(--night); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px clamp(40px, 8vw, 128px); grid-template-areas: "title title" "answer controls" "bars controls" "basis controls"; }
-  h2 { grid-area: title; margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
+  .calculator { padding: clamp(72px, 12vh, 136px) var(--gutter); background: #edf1ff; color: var(--night); display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 40px clamp(40px, 8vw, 115px); grid-template-areas: "title title" "answer controls" "bars controls" "basis controls"; }
+  h2 { grid-area: title; margin: 0; font-size: clamp(32px, 4.2vw, 60px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
   .answer { grid-area: answer; }
   .answer p { margin: 0; }
-  .month { font-size: clamp(20px, 2vw, 30px); }
-  .month strong { display: block; color: #3452e0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(76px, 10.8vw, 184px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
-  .month :global(strong.long) { font-size: clamp(54px, 8.4vw, 144px); }
-  .answer .year { margin-top: 16px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; }
-  .answer .covers { margin-top: 12px; color: #3452e0; font-size: clamp(17px, 1.4vw, 21px); font-weight: 600; }
+  .month { font-size: clamp(20px, 2vw, 29px); }
+  .month strong { display: block; color: #3452e0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(76px, 10.8vw, 156px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
+  .month :global(strong.long) { font-size: clamp(54px, 8.4vw, 121px); }
+  .answer .year { margin-top: 16px; font-size: clamp(17px, 1.4vw, 20px); line-height: 1.5; }
+  .answer .covers { margin-top: 12px; color: #3452e0; font-size: clamp(17px, 1.4vw, 20px); font-weight: 600; }
   .year span { font-weight: 600; }
   .bars { grid-area: bars; display: flex; align-items: flex-end; height: 96px; }
   .bars:empty { display: none; }
