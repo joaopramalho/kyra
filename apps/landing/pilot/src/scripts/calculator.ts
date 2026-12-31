@@ -21,6 +21,8 @@ if (root) {
     pick("year").textContent = dollars(lost.year)
     pick("jobs").textContent = lost.jobsPerMonth === 1 ? "1 job" : `${lost.jobsPerMonth} jobs`
     pick("total").textContent = `${lost.callsPerMonth} missed calls`
+    const covers = Math.ceil(300 / numbers.value)
+    pick("covers").textContent = `${["One extra job covers", "Two extra jobs cover", "Three extra jobs cover"][covers - 1]} your $300 month.`
     while (bars.childElementCount > lost.callsPerMonth) bars.lastElementChild!.remove()
     while (bars.childElementCount < lost.callsPerMonth) bars.append(document.createElement("i"))
     // Spread the lost jobs evenly through the month.

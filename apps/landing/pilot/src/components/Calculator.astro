@@ -5,8 +5,9 @@ const lost = missedWork(EXAMPLE)
 <section class="calculator" data-calculator aria-labelledby="calculator-title">
   <h2 id="calculator-title">What could you recover?</h2>
   <div class="answer" aria-live="polite" aria-atomic="true">
-    <p class="month"><strong data-month>{dollars(lost.month)}</strong> a month you could recover</p>
+    <p class="month"><strong data-month>{dollars(lost.month)}</strong> a month</p>
     <p class="year">That’s <span data-jobs>{lost.jobsPerMonth} jobs</span> out of <span data-total>{lost.callsPerMonth} missed calls</span>, or <span data-year>{dollars(lost.year)}</span> a year.</p>
+    <p class="covers" data-covers>One extra job covers your $300 month.</p>
   </div>
   <div class="bars" data-bars aria-hidden="true"></div>
   <div class="controls" data-controls hidden>
@@ -28,6 +29,7 @@ const lost = missedWork(EXAMPLE)
   .month strong { display: block; color: #3452e0; font-family: var(--font-serif); font-weight: 400; font-size: clamp(76px, 10.8vw, 184px); line-height: 0.95; letter-spacing: -0.045em; font-variant-numeric: lining-nums; }
   .month :global(strong.long) { font-size: clamp(54px, 8.4vw, 144px); }
   .answer .year { margin-top: 16px; font-size: clamp(17px, 1.4vw, 21px); line-height: 1.5; }
+  .answer .covers { margin-top: 12px; color: #3452e0; font-size: clamp(17px, 1.4vw, 21px); font-weight: 600; }
   .year span { font-weight: 600; }
   .bars { grid-area: bars; display: flex; align-items: flex-end; height: 96px; }
   .bars:empty { display: none; }

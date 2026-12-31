@@ -3,7 +3,7 @@ import { demoPhone } from "../../site.config.mjs"
 import peaks from "../scripts/example-call-peaks.json"
 
 type Line = { who: "Receptionist" | "Caller"; text: string; from?: number; to?: number }
-type Call = { id: string; trade: string; audio?: string; lines: Line[]; lead: [label: string, value: string, line: number][] }
+type Call = { id: string; trade: string; title?: string; audio?: string; lines: Line[]; lead: [label: string, value: string, line: number][] }
 
 // Made-up businesses and callers. A call without `audio` plays as timed text.
 const calls: Call[] = [
@@ -34,17 +34,17 @@ const calls: Call[] = [
     lead: [["Service", "Leak", 1], ["Problem", "Water through the kitchen ceiling", 1], ["Preferred time", "Right now", 3], ["Contact", "Dana, 555-0117", 5]],
   },
   {
-    id: "garage", trade: "Garage doors",
+    id: "garage", trade: "Garage doors", title: "The job on your calendar",
     lines: [
       { who: "Receptionist", text: "Thanks for calling Summit Garage Doors. I’m an AI assistant, and this call is recorded. How can I help?" },
       { who: "Caller", text: "My garage door’s stuck halfway and my car’s inside." },
       { who: "Receptionist", text: "I can help with that. Did you hear anything before it stopped?" },
       { who: "Caller", text: "A loud bang, this morning." },
-      { who: "Receptionist", text: "Okay. Who’s calling, and when could someone come by?" },
-      { who: "Caller", text: "Chris, 555-0188. Any time after two." },
-      { who: "Receptionist", text: "Thanks, Chris. I’ll pass this along so they can call you back." },
+      { who: "Receptionist", text: "Okay. I have today at 2:30 open. Want me to book it?" },
+      { who: "Caller", text: "Yes, please. It’s Chris, 555-0188." },
+      { who: "Receptionist", text: "You’re booked for today at 2:30, Chris. I’ll let the team know." },
     ],
-    lead: [["Service", "Garage door repair", 1], ["Problem", "Stuck halfway after a loud bang", 3], ["Contact", "Chris, 555-0188", 5], ["Preferred time", "Today after 2", 5]],
+    lead: [["Service", "Garage door repair", 1], ["Problem", "Stuck halfway after a loud bang", 3], ["Contact", "Chris, 555-0188", 5], ["Appointment", "Today at 2:30 PM", 6]],
   },
 ]
 
@@ -86,7 +86,7 @@ const demos = calls.map((call) => {
           ))}
         </ol>
         <div class="lead">
-          <h4>The lead you get</h4>
+          <h4>{call.title ?? "The lead you get"}</h4>
           <dl>{call.lead.map(({ label, value, at }) => <div data-at={at.toFixed(2)}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
         </div>
       </div>
@@ -164,9 +164,15 @@ const demos = calls.map((call) => {
   .kind { margin: 20px 0 0; color: var(--mist); font-size: 14px; }
   .live { margin-top: clamp(72px, 11vh, 120px); padding-top: clamp(40px, 6vh, 64px); border-top: 1px solid #1f2a4a; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 16px 48px; }
   .live p { max-width: 17em; margin: 0; font-size: clamp(20px, 1.8vw, 26px); line-height: 1.35; }
-  .live a { color: #fff; font-family: var(--font-serif); font-size: clamp(46px, 8.4vw, 136px); line-height: 1; letter-spacing: -0.04em; white-space: nowrap; text-decoration: none; transition: color 160ms var(--ease-out); }
+  .live a { color: #fff; font-family: var(--font-serif); font-size: clamp(44px, 8vw, 130px); line-height: 1; letter-spacing: -0.02em; white-space: nowrap; text-decoration: none; transition: color 160ms var(--ease-out); }
   .live a:hover { color: var(--signal-soft); }
-  @media (max-width: 900px) { .stage { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 900px) {
+    .stage { grid-template-columns: minmax(0, 1fr); }
+    /* Play comes first when the transcript would push it off the screen. */
+    .call:not([hidden]) { display: flex; flex-direction: column; }
+    .player:not([hidden]) { order: -2; margin-top: 0; }
+    .kind { order: -1; margin: 12px 0 40px; }
+  }
   @media (max-width: 640px) {
     .tabs:not([hidden]) { width: 100%; } .tabs button { flex: 1 1 auto; padding: 0 10px; }
     li { grid-template-columns: minmax(0, 1fr); gap: 2px; }
