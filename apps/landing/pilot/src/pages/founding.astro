@@ -1,180 +1,229 @@
 ---
 import Layout from "../layouts/pilot.astro"
+import CallDemo from "../components/CallDemo.astro"
 import Calculator from "../components/Calculator.astro"
-import { bookingUrl, demoPhone } from "../../site.config.mjs"
+import { bookingEmbedUrl, bookingUrl, contactEmail, demoPhone } from "../../site.config.mjs"
 
-// DRAFT: the build refuses to publish while any [FILL] marker is left on this page.
-const trades = [
-  {
-    name: "HVAC",
-    audio: "/audio/example-call.mp3",
-    lines: [
-      ["Receptionist", "Thanks for calling Northside HVAC. I’m an AI assistant, and this call is recorded. How can I help?"],
-      ["Caller", "Hi, our AC just stopped working."],
-      ["Receptionist", "I can help. What’s it doing?"],
-      ["Caller", "It’s blowing warm air."],
-      ["Receptionist", "Got it. Who’s calling, and when works for you?"],
-      ["Caller", "It’s Mike, 555-0142. Tomorrow morning’s best."],
-      ["Receptionist", "Thanks, Mike. I’ll pass this along so they can call you back."],
-    ],
-  },
-  {
-    name: "Plumbing",
-    lines: [
-      ["Receptionist", "Thanks for calling Harbor Plumbing. I’m an AI assistant, and this call is recorded. How can I help?"],
-      ["Caller", "There’s water coming through my kitchen ceiling."],
-      ["Receptionist", "Let’s get someone on it. Is there a bathroom above the kitchen?"],
-      ["Caller", "Yes, upstairs."],
-      ["Receptionist", "Got it. What’s your name and number?"],
-      ["Caller", "Dana, 555-0117."],
-      ["Receptionist", "Thanks, Dana. I’m marking this as urgent and passing it to the team."],
-    ],
-  },
-  {
-    name: "Garage Doors",
-    lines: [
-      ["Receptionist", "Thanks for calling Summit Garage Doors. I’m an AI assistant, and this call is recorded. How can I help?"],
-      ["Caller", "My garage door is stuck halfway and my car is inside."],
-      ["Receptionist", "I can help. Did you hear a loud bang before it stopped?"],
-      ["Caller", "Yes, this morning."],
-      ["Receptionist", "Please leave the door where it is. Who’s calling, and what’s the best number?"],
-      ["Caller", "Chris, 555-0188."],
-      ["Receptionist", "Thanks, Chris. I’ll pass this along as someone who can’t get their car out."],
-    ],
-  },
-]
+// The build refuses to publish while any [FILL] marker is left on this page.
 const included = [
   "Personalized implementation",
-  "A receptionist that answers when you can’t",
+  "24/7 AI receptionist",
   "Lead qualification",
   "Appointment scheduling",
   "Call transfers",
   "Direct founder support",
   "Continuous optimization",
-  "No commitment for the first 90 days",
+]
+const terms = [
+  ["First 90 days", "No commitment."],
+  ["After 90 days", "[FILL] contract terms, notice period and price"],
+  ["Included usage", "[FILL] minutes or calls a month, and the price above that"],
 ]
 const questions = [
-  ["Do I have to change my number?", "No. Keep your number. You ask your phone company to forward the calls you miss."],
-  ["Will callers know it’s an AI?", "Yes. It says so at the start of the call, along with a notice that the call is recorded."],
-  ["Does it speak Spanish?", "Yes. If a caller speaks Spanish, it switches to Spanish."],
+  ["What does it cost to start?", "$500: your first month at $300 and the $200 one-time setup. After that it’s $300 a month."],
+  ["Who sets it up?", "We do, with you. You tell us your services, hours, service area and the questions customers always ask. We configure the receptionist and test it with you before it takes a call."],
+  ["Do I have to change my number?", "No. Keep your number, the one your customers already have. You ask your phone company to forward the calls you miss, or all of them if you prefer."],
+  ["Will callers know it’s an AI?", "Yes. It says so at the start of the call, along with a notice that the call is recorded. It never pretends to be a person."],
   ["Can it book jobs for me?", "It can book into your open times, take a request for you to confirm, or only take messages. You pick."],
-  ["What happens after the first 90 days?", "[FILL] contract terms, notice period and price after 90 days"],
-  ["How much usage is included?", "[FILL] minutes or calls included in $300 a month, and the price above that"],
+  ["What if a caller wants a person?", "They can ask for one. You choose the number and when transfers are allowed. If nobody can take the call, it offers to take a message."],
+  ["Does it speak Spanish?", "Yes. If a caller speaks Spanish, it switches to Spanish."],
 ]
 ---
-<Layout interactive title="Founding Customer Program" description="Be one of the first five home service businesses to work directly with the Lead My Company founding team. $300 a month plus a $200 one-time setup.">
+<Layout interactive light frames="https://calendar.google.com" title="Founding Customer Program" description="An AI receptionist for home service businesses, personally configured by our founding team. Now accepting 5 founding customers. $300 a month plus a $200 one-time setup.">
   <section class="hero">
     <div class="copy">
+      <h1>Never lose another job to a missed call.</h1>
+      <p class="lede">Your AI receptionist answers calls, qualifies leads and books appointments 24/7. Personally configured for your business by our founding team.</p>
+      <div class="actions">
+        <a class="button cta" href={bookingUrl} data-book>Book a 15-minute demo</a>
+        <a class="text-link" href={demoPhone.href}>Or call it now: {demoPhone.label}</a>
+      </div>
       <p class="status">Now accepting 5 founding customers</p>
-      <h1>Stop losing jobs to missed calls.</h1>
-      <p class="lede">Your AI receptionist answers calls, qualifies leads and books appointments when you can’t. Personally configured for your business by our founding team.</p>
-      <div class="actions"><a class="button" href={bookingUrl}>Book a 15-minute demo</a><a class="ghost" href={demoPhone.href}>Call it now: {demoPhone.label}</a></div>
     </div>
-    <div class="rings" aria-hidden="true"><i></i><i></i><i></i><span>Incoming call</span></div>
+    <div class="film" data-film>
+      <video muted loop playsinline preload="metadata" width="1280" height="720" poster="/img/founding-film.webp" aria-label="Lead My Company film: a missed call becomes a job">
+        <source src="/film/lmc-film-wide-hd.mp4" type="video/mp4" media="(min-width: 1400px)" />
+        <source src="/film/lmc-film-wide.mp4" type="video/mp4" />
+      </video>
+      <div class="film-controls" data-film-controls hidden>
+        <button class="round" type="button" data-film-toggle aria-label="Play the film">
+          <svg class="play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4.500v15l12-7.500Z" /></svg>
+          <svg class="pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.500v14H7zM13.500 5H17v14h-3.500z" /></svg>
+        </button>
+        <button class="pill" type="button" data-sound>Watch with sound</button>
+      </div>
+    </div>
   </section>
 
-  <section class="band light" aria-labelledby="hear">
-    <h2 id="hear">Hear your next receptionist in action.</h2>
-    <p class="note">Example calls with made-up businesses and callers. To hear the real receptionist, call <a href={demoPhone.href}>{demoPhone.label}</a>.</p>
-    <div class="demos">
-      {trades.map((trade, index) => (
-        <details name="trade" open={index === 0}>
-          <summary>{trade.name}</summary>
-          <div class="panel">
-            {trade.audio && <audio controls preload="none" src={trade.audio} aria-label={`${trade.name} example call`}></audio>}
-            <ol>{trade.lines.map(([who, text]) => <li class:list={{ caller: who === "Caller" }}><span>{who}</span><p>{text}</p></li>)}</ol>
-          </div>
-        </details>
-      ))}
+  <CallDemo />
+
+  <section class="dashboard" aria-labelledby="dashboard-title">
+    <div class="words">
+      <h2 id="dashboard-title">Finish the job. The next ones are waiting.</h2>
+      <p>Every caller, what they needed and how the call ended. Open one for the transcript, or tap the number to call back.</p>
+      <p class="fine">Screens from the Lead My Company dashboard, showing an example business.</p>
+    </div>
+    <div class="screens">
+      <img class="calls" src="/img/founding-calls.webp" width="1916" height="1360" loading="lazy" alt="The Calls page. Six callers from today and yesterday, each with a phone number, a one-line summary and whether a job was booked." />
+      <img class="job" src="/img/founding-job.webp" width="736" height="1012" loading="lazy" alt="A new job booked: Priya Nair, AC repair, Wednesday, December 16 at 1:00 PM. Confirmed." />
     </div>
   </section>
 
   <Calculator />
 
-  <section class="band light program" aria-labelledby="program">
-    <div>
-      <h2 id="program">Be one of our first five partners.</h2>
-      <p class="intro">Work directly with our founding team and help shape AI customer service for home service businesses.</p>
-      <p class="price"><strong>$300</strong> a month <span>+ $200 one-time setup</span></p>
-      <p class="note">$500 to start: your first month and setup.</p>
-      <a class="button dark" href={bookingUrl}>Book a 15-minute demo</a>
+  <section class="program" aria-labelledby="program-title">
+    <div class="offer">
+      <h2 id="program-title">Be one of our first five partners.</h2>
+      <p class="intro">Work directly with our founding team and help shape the future of AI-powered customer service for home service businesses.</p>
     </div>
-    <ul>{included.map(item => <li>{item}</li>)}</ul>
-  </section>
-
-  <section class="band founder" aria-labelledby="founder">
-    <div class="photo">[FILL] founder photo</div>
-    <div>
-      <h2 id="founder">Meet the founder</h2>
-      <p>Hi, I’m João. When you join as a founding customer, you work with me.</p>
-      <p>I’ll set up your receptionist around your services, your hours and the way you talk to customers. When something sounds wrong on a call, tell me and I’ll fix it.</p>
-      <p>We’re starting with five businesses so each one gets that attention.</p>
-      <p class="note">[FILL] review this message and add your full name</p>
+    <div class="price">
+      <p><strong>$300</strong><span>/month</span></p>
+      <p class="setup">+ $200 one-time setup</p>
+      <a class="button cta" href={bookingUrl} data-book>Book a 15-minute demo</a>
+    </div>
+    <div class="details">
+      <ul>{included.map((item) => <li><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>{item}</li>)}</ul>
+      <dl>{terms.map(([name, value]) => <div><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     </div>
   </section>
 
-  <section class="band light" aria-labelledby="faq">
-    <h2 id="faq">Questions before you book</h2>
-    <div class="faq">{questions.map(([question, answer]) => <details><summary>{question}</summary><p>{answer}</p></details>)}</div>
+  <section class="founder" aria-labelledby="founder-title">
+    <img src="/img/founding-joao.webp" width="800" height="800" loading="lazy" alt="João Pedro da Silva Ramalho" />
+    <div>
+      <h2 id="founder-title">Meet the founder</h2>
+      <blockquote>
+        <p>When you join as a founding customer, you work with me.</p>
+        <p>I’ll set up your receptionist around your services, your hours and the way you talk to customers. If something sounds wrong on a call, tell me and I’ll fix it.</p>
+        <p>We’re starting with five businesses so each one gets that kind of attention.</p>
+      </blockquote>
+      <p class="name">João Pedro da Silva Ramalho</p>
+      <p class="role">Founder, Lead My Company. <a href={`mailto:${contactEmail}`}>{contactEmail}</a></p>
+    </div>
   </section>
 
-  <section class="band close" aria-labelledby="book">
-    <h2 id="book">See it work for your business.</h2>
-    <p>Pick a time for a 15-minute demo.</p>
-    <a class="button" href={bookingUrl}>Book a 15-minute demo</a>
+  <section class="faq" aria-labelledby="faq-title">
+    <h2 id="faq-title">Before you book</h2>
+    <div>{questions.map(([question, answer]) => (
+      <details><summary>{question}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg></summary><p>{answer}</p></details>
+    ))}</div>
+  </section>
+
+  <section class="book" id="book" aria-labelledby="book-title">
+    <div>
+      <h2 id="book-title">Fifteen minutes. Bring your toughest call.</h2>
+      <p>We’ll run it live, then talk through how it would work for your business. If it isn’t a fit, we’ll say so.</p>
+    </div>
+    <div class="calendar" data-booking={bookingEmbedUrl}>
+      <p>Pick a day and time that works for you.</p>
+      <a class="button cta" href={bookingUrl} data-book>See available times</a>
+      <p class="fine">This opens Google Calendar, which may set its own cookies.</p>
+    </div>
   </section>
 </Layout>
 
-<style>
-  .hero { min-height: 92vh; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); align-items: center; gap: 48px; padding: 128px var(--gutter) 72px; background: radial-gradient(70% 80% at 80% 40%, #13204a, transparent); }
-  .copy > * { animation: rise 700ms var(--ease-out) both; }
-  .copy > :nth-child(2) { animation-delay: 80ms; }
-  .copy > :nth-child(3) { animation-delay: 160ms; }
-  .copy > :nth-child(4) { animation-delay: 240ms; }
-  @keyframes rise { from { opacity: 0; transform: translateY(16px); } }
-  .status { display: inline-flex; align-items: center; gap: 10px; margin: 0 0 24px; padding: 8px 16px; border: 1px solid var(--border); border-radius: 999px; font-size: 14px; }
-  .status::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: #3ddc84; }
-  h1 { margin: 0; font-size: clamp(44px, 6.4vw, 96px); font-weight: 600; line-height: 1.02; letter-spacing: -0.04em; }
-  .lede { max-width: 34em; margin: 24px 0 32px; color: var(--mist); font-size: clamp(17px, 1.5vw, 21px); line-height: 1.55; }
-  .actions { display: flex; flex-wrap: wrap; gap: 12px; }
-  .ghost { display: inline-flex; align-items: center; min-height: 44px; padding: 0 20px; border: 1px solid var(--signal-soft); border-radius: 999px; color: #fff; font-size: 15px; font-weight: 600; text-decoration: none; }
-  .rings { position: relative; justify-self: center; display: grid; place-items: center; width: min(380px, 70vw); aspect-ratio: 1; }
-  .rings i { position: absolute; inset: 0; border: 2px solid var(--signal); border-radius: 50%; animation: ring 3s var(--ease-out) infinite; }
-  .rings i:nth-child(2) { animation-delay: 1s; }
-  .rings i:nth-child(3) { animation-delay: 2s; }
-  @keyframes ring { from { opacity: 0.9; transform: scale(0.35); } to { opacity: 0; transform: scale(1); } }
-  .band { padding: clamp(72px, 12vh, 136px) var(--gutter); }
-  .light { background: #f4f6fc; color: var(--night); }
-  h2 { margin: 0 0 16px; font-size: clamp(28px, 3.4vw, 52px); font-weight: 600; line-height: 1.08; letter-spacing: -0.03em; }
-  .note { font-size: 14px; opacity: 0.75; }
-  .note a { color: inherit; }
-  .demos, .faq { max-width: 760px; margin-top: 32px; }
-  details { border-top: 1px solid #cfd6ea; }
-  summary { min-height: 44px; padding: 16px 0; font-size: 19px; font-weight: 600; cursor: pointer; }
-  .panel { padding-bottom: 24px; }
-  audio { width: 100%; margin-bottom: 16px; }
-  ol { margin: 0; padding: 0; list-style: none; display: grid; gap: 16px; }
-  li span { font-size: 13px; font-weight: 600; color: #3452e0; }
-  li p { margin: 4px 0 0; line-height: 1.5; }
-  li.caller span { color: #5b6482; }
-  .program { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 48px; }
-  .intro { max-width: 30em; font-size: 18px; line-height: 1.55; }
-  .price { margin: 32px 0 0; font-size: 20px; }
-  .price strong { font-family: var(--font-serif); font-weight: 400; font-size: clamp(72px, 9vw, 128px); line-height: 1; }
-  .price span { display: block; font-weight: 600; }
-  .button.dark { background: var(--night); color: #fff; margin-top: 16px; }
-  .program ul { margin: 0; padding: 0; list-style: none; align-self: center; }
-  .program li { padding: 16px 0; border-top: 1px solid #cfd6ea; font-size: 18px; }
-  .founder { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 48px; align-items: center; }
-  .founder p { margin: 0 0 16px; max-width: 36em; color: var(--mist); font-size: 18px; line-height: 1.6; }
-  .photo { display: grid; place-items: center; width: min(360px, 100%); aspect-ratio: 4 / 5; border: 1px dashed var(--signal-soft); border-radius: 12px; color: var(--mist); }
-  .faq p { margin: 0 0 24px; line-height: 1.6; }
-  .close { text-align: center; }
-  .close p { margin: 0 0 24px; }
-  @media (max-width: 860px) { .hero { grid-template-columns: minmax(0, 1fr); } .rings { width: min(260px, 70vw); } }
-  @media (prefers-reduced-motion: reduce) { .copy > *, .rings i { animation: none; } .rings i:nth-child(2) { transform: scale(0.7); } }
-</style>
-
 <script>
-  import "../scripts/calculator"
+  import "../scripts/founding"
 </script>
+
+<style>
+  h2 { margin: 0; font-size: clamp(32px, 4.2vw, 64px); font-weight: 600; line-height: 1.05; letter-spacing: -0.035em; }
+  .cta { min-height: 52px; padding: 0 26px; font-size: 17px; }
+  .fine { color: var(--muted-foreground); font-size: 14px; }
+
+  .hero { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(32px, 4.5vw, 80px); align-items: center; min-height: min(860px, 100svh); padding: 104px 0 56px var(--gutter); }
+  h1 { margin: 0; font-size: clamp(42px, 4.9vw, 80px); font-weight: 600; line-height: 1.02; letter-spacing: -0.045em; }
+  .lede { max-width: 30em; margin: 24px 0 32px; color: var(--muted-foreground); font-size: clamp(17px, 1.35vw, 20px); line-height: 1.55; }
+  .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 16px 24px; }
+  .text-link { padding-block: 10px; color: var(--foreground); font-size: 16px; font-weight: 500; text-underline-offset: 5px; text-decoration: underline; text-decoration-color: #b4bfdc; }
+  .text-link:hover { text-decoration-color: currentColor; }
+  .status { display: flex; align-items: center; gap: 10px; margin: 40px 0 0; font-size: 15px; }
+  .status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #17a673; }
+  .film { position: relative; overflow: hidden; border-radius: 28px 0 0 28px; background: var(--night); }
+  .film video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; }
+  .film-controls:not([hidden]) { position: absolute; left: 20px; bottom: 20px; display: flex; gap: 8px; }
+  .film-controls button { height: 44px; border: 0; border-radius: 999px; background: rgb(255 255 255 / 0.16); backdrop-filter: blur(12px); color: #fff; font-size: 15px; font-weight: 500; cursor: pointer; transition: background-color 160ms var(--ease-out); }
+  .film-controls button:hover { background: rgb(255 255 255 / 0.28); }
+  .film-controls button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .round { display: grid; place-items: center; width: 44px; }
+  .round svg { width: 20px; height: 20px; fill: currentColor; }
+  .pill { padding: 0 18px; }
+  .round .play, .film[data-paused] .pause { display: none; }
+  .film[data-paused] .play { display: block; }
+
+  .dashboard { overflow: hidden; padding: clamp(80px, 14vh, 152px) var(--gutter); background: #fbfbfe; }
+  .words { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 16px clamp(40px, 7vw, 112px); align-items: end; }
+  .words h2 { grid-row: span 2; max-width: 11em; }
+  .words p { margin: 0; line-height: 1.55; }
+  .words p:not(.fine) { font-size: 18px; }
+  .screens { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; margin-top: clamp(48px, 8vh, 88px); }
+  .screens img { width: 100%; height: auto; }
+  .calls { grid-area: 1 / 1 / 2 / 10; }
+  .job { grid-area: 1 / 10 / 2 / 13; min-width: 264px; justify-self: end; border-radius: 22px; box-shadow: 0 32px 64px rgb(6 12 27 / 0.28); }
+
+  .program { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(48px, 8vh, 88px) clamp(40px, 7vw, 112px); padding: clamp(80px, 14vh, 152px) var(--gutter); background: #3452e0; color: #fff; }
+  .offer h2 { max-width: 10em; }
+  .intro { max-width: 32em; margin: 24px 0 0; color: #e3e9ff; font-size: 19px; line-height: 1.55; }
+  .price p { margin: 0; }
+  .price strong { font-family: var(--font-serif); font-size: clamp(96px, 11vw, 176px); font-weight: 400; line-height: 0.85; letter-spacing: -0.05em; font-variant-numeric: lining-nums; }
+  .price span { margin-left: 8px; font-size: 22px; }
+  .price .setup { margin: 20px 0 28px; font-size: 22px; font-weight: 600; }
+  .program .button { background: #fff; color: var(--night); }
+  .program .button:hover { background: #dbe2ff; }
+  .details { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; padding-top: clamp(40px, 6vh, 64px); border-top: 1px solid #7f95f5; }
+  .details ul { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; align-content: start; }
+  .details li { display: flex; gap: 12px; font-size: 18px; line-height: 1.35; }
+  .details li svg { flex: none; width: 22px; height: 24px; fill: none; stroke: #c6d1ff; stroke-width: 2.25; stroke-linecap: round; stroke-linejoin: round; }
+  .details dl { margin: 0; display: grid; gap: 18px; }
+  .details dt { color: #d3dcff; font-size: 15px; }
+  .details dd { margin: 2px 0 0; font-size: 18px; font-weight: 500; line-height: 1.4; }
+
+  .founder { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 48px clamp(40px, 7vw, 112px); align-items: center; padding: clamp(80px, 14vh, 152px) var(--gutter); }
+  .founder img { width: 100%; max-width: 440px; height: auto; border-radius: 50%; }
+  .founder h2 { font-size: 20px; letter-spacing: -0.01em; line-height: 1.3; }
+  blockquote { margin: 20px 0 32px; font-family: var(--font-serif); font-size: clamp(23px, 2.15vw, 33px); line-height: 1.32; letter-spacing: -0.012em; }
+  blockquote p { max-width: 28em; margin: 0 0 0.7em; }
+  .name { margin: 0; font-size: 18px; font-weight: 600; }
+  .role { margin: 4px 0 0; color: var(--muted-foreground); }
+  .role a { color: #3452e0; }
+
+  .faq { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: 32px clamp(40px, 7vw, 112px); padding: 0 var(--gutter) clamp(80px, 14vh, 152px); }
+  details { border-top: 1px solid var(--border); overflow: hidden; }
+  details:last-child { border-bottom: 1px solid var(--border); }
+  details::details-content { height: 0; overflow: hidden; transition: height 260ms var(--ease-out), content-visibility 260ms allow-discrete; }
+  details[open]::details-content { height: auto; }
+  summary { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 68px; font-size: 19px; font-weight: 600; list-style: none; cursor: pointer; }
+  summary::-webkit-details-marker { display: none; }
+  summary:focus-visible { outline: 2px solid #3452e0; outline-offset: -2px; border-radius: 6px; }
+  summary svg { flex: none; width: 22px; height: 22px; fill: none; stroke: #3452e0; stroke-width: 2; stroke-linecap: round; transition: transform 260ms var(--ease-out); }
+  details[open] summary svg { transform: rotate(45deg); }
+  details p { max-width: 38em; margin: 0; padding: 0 48px 26px 0; color: var(--muted-foreground); font-size: 17px; line-height: 1.6; }
+
+  .book { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px clamp(40px, 5vw, 88px); align-items: center; padding: clamp(80px, 14vh, 152px) var(--gutter); background: radial-gradient(80% 120% at 85% 110%, #1b2f86, transparent), var(--night); color: #fff; }
+  .book > div > p { max-width: 28em; margin: 24px 0 0; color: #c3cce4; font-size: 19px; line-height: 1.55; }
+  .calendar { min-height: 380px; display: grid; justify-items: center; align-content: center; gap: 20px; overflow: hidden; border-radius: 28px; background: #fff; color: var(--night); text-align: center; }
+  .book .calendar > p { margin: 0; padding: 0 24px; color: var(--night); }
+  .book .calendar > .fine { color: #55607f; font-size: 14px; }
+  .calendar :global(iframe) { width: 100%; height: 680px; border: 0; }
+
+  @media (max-width: 1000px) {
+    .hero { grid-template-columns: minmax(0, 1fr); min-height: 0; padding: 112px 0 0; }
+    .copy { padding-inline: var(--gutter); }
+    .film { border-radius: 0; }
+    .words, .program, .founder, .faq, .book { grid-template-columns: minmax(0, 1fr); }
+    .words h2 { grid-row: auto; }
+    .details { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+    .founder img { max-width: 240px; }
+  }
+  @media (max-width: 640px) {
+    .actions { flex-direction: column; align-items: flex-start; }
+    .actions .button { width: 100%; justify-content: center; }
+    .status { margin-top: 24px; }
+    .film-controls:not([hidden]) { left: 12px; bottom: 12px; }
+    /* The full call list is too small to read on a phone. */
+    .calls { display: none; }
+    .job { grid-area: 1 / 1 / 2 / 13; justify-self: start; max-width: 340px; }
+    .details ul { grid-template-columns: minmax(0, 1fr); }
+    .calendar { min-height: 300px; }
+  }
+  @media (prefers-reduced-motion: reduce) { details::details-content, summary svg { transition: none; } }
+</style>

@@ -7,10 +7,10 @@ import test from "node:test";
 import { verifyPilotStatic } from "./verify-pilot-static.mjs";
 
 const source=fileURLToPath(new URL("../dist",import.meta.url));
-test("published pilot artifact has seven finished pages and preserved attribution",async()=>{
+test("published pilot artifact has eight finished pages and preserved attribution",async()=>{
   const report=await verifyPilotStatic(source);
-  assert.equal(report.pages,7);assert.equal(report.requiredAttributions,5);
-  assert.equal(report.scripts,1);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
+  assert.equal(report.pages,8);assert.equal(report.requiredAttributions,5);
+  assert.equal(report.scripts,2);assert.equal(report.serverFiles,0);assert.equal(report.externalRequests,0);
 });
 
 for(const [name,mutate,reason] of [
@@ -26,6 +26,7 @@ for(const [name,mutate,reason] of [
   ["a script on another host",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace(/src="\/_astro\/([^"]+\.js)"/,'src="https://example.invalid/_astro/$1"'));},/ACTIVE_PUBLIC_ELEMENT/],
   ["inherited company claims",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8"))+"LobbyStack");},/INHERITED_PUBLIC_TEXT/],
   ["external images",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace("/brand/lmc-logo.svg","https://example.invalid/logo.svg"));},/EXTERNAL_STATIC_REFERENCE/],
+  ["a 24/7 claim outside the founding page",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replace("</h1>"," 24/7</h1>"));},/INHERITED_PUBLIC_TEXT/],
   ["an unfinished page",async root=>{const file=join(root,"cookie-policy/index.html");await writeFile(file,(await readFile(file,"utf8")).replace("Cookie Policy</h1>","[FILL]</h1>"));},/UNRESOLVED_PLACEHOLDER/],
   ["a changed booking link",async root=>{const file=join(root,"index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("calendar.app.google/","calendar.app.google/x"));},/EXTERNAL_STATIC_REFERENCE/],
   ["a changed contact detail",async root=>{const file=join(root,"contact/index.html");await writeFile(file,(await readFile(file,"utf8")).replaceAll("tel:+17542191002","tel:+15550100"));},/EXTERNAL_STATIC_REFERENCE/],

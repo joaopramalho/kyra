@@ -1,6 +1,6 @@
 # Lead My Company pilot public site
 
-This app builds six static HTML pages: home, contact, privacy, terms, cookie policy and 404. Home and contact are prebuilt HTML from a design export, in `pilot-public/` with their CSS, script, image and example call; edit them there. The other four are Astro pages in `pilot/src/pages/`, so a change to the shared header or footer has to be made in both places. The cookie policy deliberately contains `[FILL]` until the LMC operator supplies approved details. All pages remain noindex and robots disallows crawling during the pilot.
+This app builds eight static HTML pages: home, contact, founding, privacy, terms, text messages, cookie policy and 404. Home and contact are prebuilt HTML from a design export, in `pilot-public/` with their CSS, script, image and example call; edit them there. The others are Astro pages in `pilot/src/pages/`, so a change to the shared header or footer has to be made in both places. `/founding/` is the Founding Customer Program page: it is the only page that may frame another site (Google Calendar, on request, allowed in `_headers`), and a `[FILL]` marker on it stops the build. The cookie policy deliberately contains `[FILL]` until the LMC operator supplies approved details. All pages remain noindex and robots disallows crawling during the pilot.
 
 Run from the repository root:
 

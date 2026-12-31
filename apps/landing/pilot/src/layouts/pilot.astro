@@ -3,21 +3,21 @@ import "../styles/global.css"
 import { brand } from "@lobbystack/shared/brand"
 import { bookingUrl, signInUrl } from "../../site.config.mjs"
 
-interface Props { title: string; description: string; interactive?: boolean; indexable?: boolean }
-const { title, description, interactive = false, indexable = true } = Astro.props
+interface Props { title: string; description: string; interactive?: boolean; indexable?: boolean; light?: boolean; frames?: string }
+const { title, description, interactive = false, indexable = true, light = false, frames } = Astro.props
 const canonicalPath = Astro.url.pathname === "/404/" ? "/404.html" : Astro.url.pathname
 // Only pages that ship a bundled script may run one.
 const scriptSource = interactive ? "'self'" : "'none'"
-const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'`
+const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'${frames ? `; frame-src ${frames}` : ""}`
 ---
 <!doctype html>
-<html lang="en">
+<html lang="en" class:list={[{ light }]}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="description" content={description} />
     {!indexable && <meta name="robots" content="noindex, nofollow" />}
-    <meta name="theme-color" content="#060C1B" />
+    <meta name="theme-color" content={light ? "#FFFFFF" : "#060C1B"} />
     <meta http-equiv="Content-Security-Policy" content={csp} />
     <link rel="canonical" href={new URL(canonicalPath, brand.url).toString()} />
     <meta property="og:type" content="website" />
@@ -37,8 +37,8 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
   <body>
     <a class="skip-link" href="#main-content">Skip to main content</a>
     <header class="top-bar">
-      <a class="wordmark" href="/" aria-label="Lead My Company home"><img src={brand.logoPath} width="139" height="40" alt="" /></a>
-      <nav aria-label="Main navigation"><a class="sign-in" href={signInUrl}>Sign in</a><a class="button" href={bookingUrl}>Book a demo</a></nav>
+      <a class="wordmark" href="/" aria-label="Lead My Company home"><img src={light ? "/brand/lmc-logo-dark.svg" : brand.logoPath} width="139" height="40" alt="" /></a>
+      <nav aria-label="Main navigation">{!light && <a class="sign-in" href={signInUrl}>Sign in</a>}<a class="button" href={bookingUrl} data-book>Book a demo</a></nav>
     </header>
     <main id="main-content" class:list={[{ document_page: !interactive }]}><slot /></main>
     <footer class="site-footer">
@@ -56,6 +56,7 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
     --background: var(--night); --foreground: #fff; --muted-foreground: var(--mist); --border: #1f2a4a;
     --gutter: clamp(20px, 5vw, 80px);
   }
+  :global(:root.light) { --background: #fff; --foreground: var(--night); --muted-foreground: #4d587a; --border: #dde3f1; }
   :global(html) { scroll-padding-top: 96px; color-scheme: dark; background: var(--night); }
   :global(body) { margin: 0; color: var(--foreground); background: var(--night); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   :global(a:focus-visible) { outline: 2px solid var(--signal-soft); outline-offset: 4px; }
@@ -79,5 +80,12 @@ const csp = `default-src 'self'; script-src ${scriptSource}; style-src 'self'; i
   :global(.document a) { color: var(--signal-soft); }
   :global(.document dt) { margin-top: 24px; font-weight: 500; }
   :global(.document dd) { margin: 8px 0 0; }
+  :global(html.light) { color-scheme: light; background: #fff; }
+  :global(html.light body) { background: #fff; }
+  :global(.light .button) { background: var(--night); color: #fff; }
+  :global(.light .button:hover) { background: #1c2a5c; }
+  :global(.light) .top-bar { padding-block: 10px; border-bottom: 1px solid var(--border); background: #fff; }
+  :global(.light) .site-footer, :global(.light) .site-footer nav a:not(.button) { color: var(--muted-foreground); }
+  :global(.light) .site-footer nav a:not(.button):hover { color: var(--night); }
   @media (max-width: 640px) { .sign-in { display: none; } .wordmark img { height: 32px; } }
 </style>

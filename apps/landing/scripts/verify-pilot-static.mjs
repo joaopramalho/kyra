@@ -11,9 +11,9 @@ const scriptPages = new Set(["index.html","founding/index.html"]);
 const scriptFile = /^_astro\/[a-zA-Z0-9_.-]+\.js$/;
 // The brand film, loaded only when a visitor plays it.
 const films = ["film/lmc-film-tall.mp4","film/lmc-film-wide.mp4","film/lmc-film-wide-hd.mp4"];
-// The home page's example call and illustration.
+// The example call, and the home and founding page images.
 const audio = "audio/example-call.mp3";
-const imageFile = /^img\/home-[a-f0-9]{8}\.webp$/;
+const imageFile = /^img\/(?:home-[a-f0-9]{8}|founding-[a-z]+)\.webp$/;
 const attributionFiles = new Map([["attributions/LICENSE.txt","LICENSE"],["attributions/NOTICE.txt","NOTICE"],["attributions/THIRD_PARTY_NOTICES.txt","THIRD_PARTY_NOTICES.md"],["attributions/GEIST-SERIF-OFL.txt","apps/landing/node_modules/@fontsource/geist-serif/LICENSE"],["attributions/GEIST-OFL.txt","apps/admin/node_modules/@fontsource-variable/geist/LICENSE"]]);
 const upstream = /lobbystack|kyra|key 20 consultations|app\.cal\.com|cal\.com\/|posthog|cloudflareinsights|pravatar|unsplash|30 browser voice minutes|unlimited concurrent calls|24\/7|free trial/i;
 const site = "https://leadmycompany.com";
@@ -44,7 +44,7 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
   const html=files.filter(file=>file.endsWith(".html")).sort();
   if(JSON.stringify(html)!==JSON.stringify([...pilotPages].sort()))fail("UNEXPECTED_PUBLIC_PAGE_INVENTORY");
   const fileSet=new Set(files);
-  const publicFiles=new Set(["_headers","_redirects","robots.txt","sitemap.xml","brand/share.png",audio,...films,"favicon.svg","brand/lmc-logo.svg",...fonts.keys(),...attributionFiles.keys()]);
+  const publicFiles=new Set(["_headers","_redirects","robots.txt","sitemap.xml","brand/share.png",audio,...films,"favicon.svg","brand/lmc-logo.svg","brand/lmc-logo-dark.svg",...fonts.keys(),...attributionFiles.keys()]);
   for(const file of files)if(!pilotPages.includes(file)&&!publicFiles.has(file)&&!/^_astro\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.css$/.test(file)&&!scriptFile.test(file)&&!imageFile.test(file))fail(`UNDECLARED_STATIC_ASSET:${file}`);
   for(const [path,source] of fonts)if(!(await readFile(join(root,path))).equals(await readFile(join(repo,source))))fail("ALTERED_LOCAL_FONT");
   for(const [path,source] of attributionFiles){
@@ -65,7 +65,8 @@ export async function verifyPilotStatic(directory=resolve(fileURLToPath(new URL(
   for(const file of files){
     if(attributionFiles.has(file)||/\.(?:woff2?|png|webp|mp3|mp4)$/.test(file))continue;
     const text=await readFile(join(root,file),"utf8");
-    if(upstream.test(text))fail(`INHERITED_PUBLIC_TEXT:${file}`);
+    // The founding page alone may say the receptionist answers 24/7.
+    if(upstream.test(file==="founding/index.html"?text.replaceAll("24/7",""):text))fail(`INHERITED_PUBLIC_TEXT:${file}`);
     if(/DATABASE_URL|postgres(?:ql)?:|REDIS_URL|GOOGLE_CLIENT_SECRET|RESEND_API_KEY|OPENAI_API_KEY/.test(text))fail(`RUNTIME_CONFIGURATION_IN_STATIC_ARTIFACT:${file}`);
     if(file.endsWith(".css")){
       for(const match of text.matchAll(/url\(\s*["']?([^\s)"']+)/g)){
